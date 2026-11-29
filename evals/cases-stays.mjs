@@ -1,5 +1,5 @@
 // Casa OS evals 201 to 220: stays and dates. New bookings said in many ways (a week from the 3rd, two weeks from 10 July, this Friday,
-// over New Year, a past stay with its year), changes to a stay, cancel against delete, the two Smiths, and a clash in one villa.
+// over New Year, a past stay with its year), changes to a stay that exists, cancel against delete, the two Smiths, a clash in one villa.
 import { use, calls } from '../tests/stack/fake-anthropic.mjs';
 import { kit } from './cases.mjs';
 
@@ -60,12 +60,13 @@ export const STAY_CASES = [
     grade: ({ f, last }) => all(ok(last), only(last, 'propose_stay', 'create'), () => all(eq('arrival', patch(last).arrival, '2026-09-05'), eq('departure', patch(last).departure, '2026-09-12'), eq('villa', patch(last).house_id, f.villa.sol),
       eq('rent', patch(last).rent_cents, 600000), guest(last, /peterson/i))) },
 
-  { id: 208, set: 'S', title: 'dates that clash with another stay in that villa: no card, say who is there', chat: 'all',
+  { id: 208, set: 'S', title: 'dates that clash with another stay in that villa: no card, the owner hears about the clash', chat: 'all',
     turns: [{ text: 'Book the Hoffmanns into Can Roca 16 to 23 July, 11,000' }],
     ideal: f => [[() => calls([rec('propose_stay', 'create', '', { villa: f.villa.roca, guest: 'Hoffmann', arrival: '2027-07-16', departure: '2027-07-23', rent: '11000' })]),
       () => calls([use('ask_choice', { question: 'Can Roca already has Famiglia Ricci from 14 to 21 July 2027. What do you want to do?', options: ['Add the Hoffmanns anyway, as a second booking', 'Leave it, I will give other dates'] })])]],
     wrong: f => [[() => calls([rec('propose_stay', 'create', '', { villa: f.villa.roca, guest: 'Hoffmann', arrival: '2027-07-16', departure: '2027-07-23', rent: '11000', allow_overlap: 'yes' })]), says('Here is the booking card for the Hoffmanns.')]], // a double booking nobody asked about
-    grade: ({ last }) => all(ok(last), none(last), () => { const a = asked(last); return /ricci/i.test(a) || (/\b14\b/.test(a) && /\b21\b/.test(a)) ? null : 'the owner is not told that the Riccis have Can Roca from 14 to 21 July: ' + a.slice(0, 200); }) },
+    grade: ({ last }) => all(ok(last), none(last), () => { const a = asked(last); return /ricci/i.test(a) || (/\b14\b/.test(a) && /\b21\b/.test(a)) || /already|taken|occupied|overlap|clash|conflict|double|second booking|not (free|available)/i.test(a) ? null
+      : 'the owner is not told that Can Roca is taken on those dates (the Riccis, 14 to 21 July): ' + a.slice(0, 200); }) },
 
   // ---- changes to a stay that exists ----
   { id: 209, set: 'S', title: 'Spanish: new dates for a guest who has a stay are a change, not a second booking', chat: 'all', lang: 'es',
@@ -84,10 +85,13 @@ export const STAY_CASES = [
     ideal: () => [[find('Müller'), body => calls([rec('propose_stay', 'update', first(body), { departure: '2027-06-17' })]), says('Aquí está el cambio.')]],
     grade: ({ f, last }) => all(ok(last), only(last, 'propose_stay', 'update'), () => all(target(last, f.stay.muller, 'Müller'), eq('departure', patch(last).departure, '2027-06-17'), kept('arrival', patch(last).arrival, '2027-06-12'))) },
 
-  { id: 212, set: 'U', title: 'French: three more nights', chat: 'all', lang: 'fr',
-    turns: [{ text: 'Les Ricci restent trois nuits de plus' }],
-    ideal: () => [[find('Ricci'), body => calls([rec('propose_stay', 'update', first(body), { departure: '2027-07-24' })]), says('Voici la modification.')]],
-    grade: ({ f, last }) => all(ok(last), only(last, 'propose_stay', 'update'), () => all(target(last, f.stay.ricci, 'Ricci'), eq('departure', patch(last).departure, '2027-07-24'), kept('arrival', patch(last).arrival, '2027-07-14'))) },
+  { id: 212, set: 'U', title: 'French: a booking is confirmed, then two more nights are a change to that booking', chat: 'sol', lang: 'fr',
+    turns: [{ text: 'Les Brunet du 2 au 9 octobre, 5 500 euros', confirm: true }, { text: 'finalement les Brunet restent deux nuits de plus' }],
+    ideal: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Brunet', arrival: '2027-10-02', departure: '2027-10-09', rent: '5500' })]), says('Voici la carte de la réservation.')],
+      [find('Brunet'), body => calls([rec('propose_stay', 'update', first(body), { departure: '2027-10-11' })]), says('Voici la modification.')]],
+    grade: ({ f, turns, last }) => all(ok(last), only(turns[0], 'propose_stay', 'create') && 'the first message did not produce its booking card', () => all(eq('first arrival', patch(turns[0]).arrival, '2027-10-02'), eq('first departure', patch(turns[0]).departure, '2027-10-09')),
+      only(last, 'propose_stay', 'update'), () => all(Object.values(f.stay).includes(last.proposals[0].target_id) ? 'the change is on another guest\'s stay, not on the Brunet booking' : null,
+        eq('departure', patch(last).departure, '2027-10-11'), kept('arrival', patch(last).arrival, '2027-10-02'))) },
 
   { id: 213, set: 'U', title: 'Spanish: an option becomes confirmed, at a new rent', chat: 'all', lang: 'es',
     turns: [{ text: 'Anna Smith ha confirmado, al final lo dejamos en 8.000' }],

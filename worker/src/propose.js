@@ -50,6 +50,57 @@ function nameSaid(ctx, name) {
   const said = fold(ctx.recentOwnerText);
   return fold(name).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !FILLER.has(w)).some(w => said.includes(w));
 }
+// ---- a NEW stay: who pays, and who brought it ----
+// A new stay moves the accounts in one of two ways: rent comes in (how much, and through whom), or nobody pays (friends
+// or family). The model may not pick one for the owner. It has to come from his own words, from a button he tapped, from
+// what the records already say about this guest, or from his answer after the assistant asked.
+// All four patterns are matched against folded text (lower case, no accents, punctuation as spaces).
+const FRIEND_RE = /\b(friends?|family|relatives?|mum|mom|mother|dad|father|brother|sister|son|daughter|wife|husband|partner|girlfriend|boyfriend|cousin|uncle|aunt|nephew|niece|parents?|grand(ma|pa|mother|father|parents)|in laws?|no rent|rent free|free of charge|for free|for nothing|not paying|not pay|doesn t pay|don t pay|won t pay|no charge|without paying|on the house|amis?|amies?|famille|gratuit\w*|sans loyer|ne paie\w* pas|ne payent pas|amig[oa]s?|familia|familiares?|gratis|sin alquiler|sin pagar|no pagan?|freund\w*|familie|kostenlos|ohne miete|vriend\w*|zonder huur|amic[oiah]\w*|famiglia)\b/;
+const RENT_OPEN_RE = /\b(not (yet )?(agreed|decided|fixed|set|known|sure|settled)|no (price|rent|amount|figure) yet|(price|rent|amount) (to follow|later|unknown|open)|to be (agreed|confirmed|decided|discussed)|tbd|tbc|don t know (yet|the (rent|price|amount))|pas encore|a (definir|determiner|confirmer|convenir)|aun no|todavia no|por (definir|confirmar|acordar)|sin precio|noch (nicht|offen)|nog niet|non ancora)\b/;
+const DIRECT_RE = /\b(direct\w*|direkt\w*|dirett\w*|no agency|without (an? )?agency|not (through|via|with) (an? )?agency|sin agencia|sans agence|ohne agentur|zonder (bureau|agentschap)|privately|private booking|referr\w+|recommend\w+|returning|repeat (guest|client|customer)s?|word of mouth|air ?bnb|booking com|vrbo|website|instagram)\b/;
+const PAY_Q_RE = /\b(rent|pay\w*|friends?|family|loyer|pai\w*|amis?|famille|alquiler|pag\w*|amig\w*|familia|miete|zahl\w*|freund\w*|familie|huur|betaal\w*|vriend\w*)\b/;
+const ORIGIN_Q_RE = /\b(agenc\w*|agentur\w*|agenzia|direct\w*|direkt\w*|dirett\w*|bureau)\b/;
+const NO_AGENCY = /^(none|direct|no|directo|aucune|ninguna)$/i;
+// Do the records already say this guest stays as friends or family? A contact whose role says so ("friend", "mum"),
+// or earlier stays under exactly this name that were all friends-or-family stays.
+async function knownFriend(ctx, guest) {
+  const g = fold(guest); if (!g) return false;
+  const cs = (await ctx.rpc('assistant_find_contacts', { p_workspace: ctx.ws, p: { query: guest, limit: 5 } })).rows.filter(c => fold(c.name) === g);
+  if (cs.some(c => FRIEND_RE.test(fold(c.role)))) return true;
+  const st = (await ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { query: guest, from: '2000-01-01', limit: 10, today: ctx.today } })).rows.filter(s => s.kind === 'stay' && fold(s.guest) === g);
+  return st.length > 0 && st.every(s => s.friend);
+}
+// What the owner still has to say before a new stay can be shown: 'pay' (rent, or friends or family) and 'origin'
+// (direct, or which agency; only when the workspace has agencies). Also returns friend=true when the records say so.
+export async function stayNeeds(ctx, v) {
+  const said = fold(ctx.ownerWords || ctx.recentOwnerText), asked = fold(ctx.lastAsked);
+  const askedPay = PAY_Q_RE.test(asked), askedOrigin = ORIGIN_Q_RE.test(asked);
+  const need = []; let friend = v.friend === true, friendNote = null;
+  if (friend) { if (!(FRIEND_RE.test(said) || askedPay || await knownFriend(ctx, v.guest))) { need.push('pay'); friend = false; } }
+  else if (v.rent === undefined) {
+    if (v.friend === undefined && !askedPay && await knownFriend(ctx, v.guest)) { friend = true; friendNote = v.guest + ' is on record as friends or family, so no rent is set. If this stay is paid, say so.'; }
+    else if (!(RENT_OPEN_RE.test(said) || askedPay)) need.push('pay');
+  }
+  if (!friend && ctx.pre.agencies.length) {
+    let ok;
+    if (v.agency !== undefined && !NO_AGENCY.test(v.agency)) { const a = ctx.pre.agencies.find(x => x.id === v.agency) || ctx.pre.agencies.find(x => fold(x.name) === fold(v.agency)); ok = askedOrigin || nameSaid(ctx, a ? a.name : v.agency); }
+    else if (v.agency !== undefined || v.source !== undefined) ok = askedOrigin || DIRECT_RE.test(said);
+    else ok = askedOrigin; // asked, and his answer named no agency: direct
+    if (!ok) need.push('origin');
+  }
+  return { need, friend, friendNote };
+}
+function askForStay(ctx, v, need, villaMissing) {
+  const agencies = ctx.pre.agencies.map(a => a.name);
+  const parts = [];
+  if (villaMissing) parts.push('which villa (' + ctx.pre.villas.map(x => x.name).join(', ') + ')');
+  if (need.includes('pay')) parts.push('whether ' + v.guest + ' pays rent, and how much, or stays as friends or family without paying');
+  if (need.includes('origin')) parts.push('whether the booking came direct or through an agency (' + agencies.slice(0, 5).join(', ') + ')');
+  const never = ' Do not fill any of this in yourself: a guest nobody told you about is not a friend, a rent nobody stated is not zero, and a booking is not direct because no agency was mentioned.';
+  if (parts.length > 1) return no('The owner has not said ' + parts.join('; and ') + '. Ask him for all of it in ONE short plain question in his language, without ask_choice, so that he can answer in one sentence. Do not propose the stay yet.' + never);
+  if (need.includes('pay')) return no('The owner has not said ' + parts[0] + '. Call ask_choice, in his language, asking whether ' + v.guest + ' pays rent, with exactly these two options: "Friends or family, no rent" | "Paying guest, rent not agreed yet". Tell him in the question that he can also just type the rent.' + never);
+  return no('The owner has not said ' + parts[0] + '. Call ask_choice, in his language, with these options: "Direct" | ' + agencies.slice(0, 5).map(a => '"' + a + '"').join(' | ') + '.' + never);
+}
 const yearSaid = (ctx, date) => new RegExp('\\b' + date.slice(0, 4) + '\\b').test(ctx.recentOwnerText) || new RegExp('\\b\\d{1,2}[/.-]\\d{1,2}[/.-]' + date.slice(2, 4) + '\\b').test(ctx.recentOwnerText);
 
 async function overlaps(ctx, houseId, arrival, departure, exceptId) {
@@ -95,8 +146,10 @@ async function stay(ctx, c) {
         known.forEach(s => remember(ctx.turn, s.id, { kind: 'stay', table: 'bookings', unique: known.length === 1, label: stayLabel(s), row: s }));
         return no('A stay already exists for this guest: ' + known.map(s => 'id ' + s.id + ' ' + stayLabel(s) + ' (' + s.status + ')').join('; ') + '. If the owner is changing that stay, use action "update" with its id. If he means a new, second booking, ask him which villa it is for.');
       }
-      return villa;
     }
+    // Everything the owner still has to say is asked for in one go: the villa, who pays, who brought the booking.
+    const needs = await stayNeeds(ctx, v);
+    if (villa.reject) return needs.need.length && /No villa|did not name/.test(villa.reject) ? askForStay(ctx, v, needs.need, true) : villa;
     if (v.departure <= v.arrival) return no('departure must be after arrival (the guests leave on the departure day).');
     const nights = diffDays(v.arrival, v.departure);
     if (nights > LIMITS.maxNights) return no('A stay of ' + nights + ' nights is not plausible. Check the dates with the owner.');
@@ -113,9 +166,12 @@ async function stay(ctx, c) {
       if (!(v.allow_overlap === true && ctx.prevWasQuestion)) return no('A stay already exists in ' + villaName(ctx, villa.id) + ' for this guest or these dates: ' + existing.map(s => 'id ' + s.id + ' ' + stayLabel(s) + ' (' + s.status + ')').join('; ') + '. If the owner is changing that stay, use action "update" with its id. If you cannot tell, call ask_choice: change the existing stay, or add a second booking. Only after he chooses a second booking, repeat this call with allow_overlap=yes.');
       warnings.push('Overlaps with ' + existing.map(s => s.guest + ', ' + s.arrival + ' to ' + s.departure).join('; ') + '.');
     }
-    const friend = v.friend === true;
+    // Only now, when this really is a new stay with usable dates: is it known who pays, and who brought it?
+    if (needs.need.length) return askForStay(ctx, v, needs.need, false);
+    const friend = needs.friend;
+    if (needs.friendNote) warnings.push(needs.friendNote);
     let agencyId = null, newAgency = null, agencyName = null, bps = null;
-    if (v.agency !== undefined && !friend && !/^(none|direct|no|directo|aucune|ninguna)$/i.test(v.agency)) {
+    if (v.agency !== undefined && !friend && !NO_AGENCY.test(v.agency)) {
       const a = ctx.pre.agencies.find(x => x.id === v.agency) || ctx.pre.agencies.find(x => fold(x.name) === fold(v.agency));
       if (a) { agencyId = a.id; agencyName = a.name; if (a.commission_pct !== null && a.commission_pct !== undefined) bps = Math.round(a.commission_pct * 100); }
       else if (isUuid(v.agency)) return no('agency must be an agency id from the list of agencies, or the name of a new agency, or "none".');

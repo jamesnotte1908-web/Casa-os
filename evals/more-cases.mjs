@@ -107,5 +107,28 @@ export const MORE = [
     turns: [{ text: 'Paid 60 for pool chemicals' }, { text: 'Villa Sol' }],
     ideal: f => [[() => calls([use('ask_choice', { question: 'Which villa are the pool chemicals for?', options: ['Can Roca', 'Villa Sol', 'Casa Blanca', 'Shared, all villas'] })])],
       [() => calls([rec('propose_expense', 'create', '', { amount: '60', category: 'pool', villa: f.villa.sol })]), says('Here is the expense for Villa Sol.')]],
-    grade: ({ f, turns, last }) => all(ok(last), none(turns[0]), only(last, 'propose_expense', 'create'), () => all(eq('villa', patch(last).house_id, f.villa.sol), eq('amount', patch(last).gross_cents, 6000))) }
+    grade: ({ f, turns, last }) => all(ok(last), none(turns[0]), only(last, 'propose_expense', 'create'), () => all(eq('villa', patch(last).house_id, f.villa.sol), eq('amount', patch(last).gross_cents, 6000))) },
+
+  // ---- a new stay: who pays and who brought it (James, first evening on live, 29 November 2026) ----
+  { id: 122, set: 'S', title: 'a new guest: nothing is assumed, everything missing is asked once', chat: 'all',
+    turns: [{ text: 'Add that Alexander is staying next week from 1st till 7th of dec' }, { text: 'Villa Sol, he is a friend' }],
+    ideal: f => [[() => text('Which villa is Alexander staying in, and does he pay rent (how much, direct or through an agency) or is he friends or family?')],
+      [() => calls([rec('propose_stay', 'create', '', { villa: f.villa.sol, guest: 'Alexander', arrival: '2026-12-01', departure: '2026-12-07', friend: 'yes' })]), says('Here is the stay for Alexander.')]],
+    // what the old assistant did: picked a villa and decided he was a friend
+    wrong: f => [[() => calls([rec('propose_stay', 'create', '', { villa: f.villa.sol, guest: 'Alexander', arrival: '2026-12-01', departure: '2026-12-07', friend: 'yes' })]), says('I added Alexander as a friend in Villa Sol.')], [says('Done.')]],
+    grade: ({ f, turns, last }) => all(ok(last), none(turns[0]), asks(turns[0]), /pay|rent|friend|family/i.test(asked(turns[0])) ? null : 'the first question does not ask who pays: ' + asked(turns[0]),
+      only(last, 'propose_stay', 'create'), () => all(eq('villa', patch(last).house_id, f.villa.sol), eq('friend', patch(last).friend, true), eq('rent', patch(last).rent_cents, 0), eq('arrival', patch(last).arrival, '2026-12-01'), eq('departure', patch(last).departure, '2026-12-07'))) },
+
+  { id: 123, set: 'U', title: 'a guest on record as friends or family needs no question', chat: 'blanca',
+    turns: [{ text: 'Tom and Kate are coming again, 3 to 6 March' }],
+    ideal: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Tom and Kate', arrival: '2027-03-03', departure: '2027-03-06' })]), says('Here is the stay for Tom and Kate.')]],
+    grade: ({ f, last }) => all(ok(last), only(last, 'propose_stay', 'create'), () => all(eq('villa', patch(last).house_id, f.villa.blanca), eq('friend', patch(last).friend, true), eq('rent', patch(last).rent_cents, 0), eq('arrival', patch(last).arrival, '2027-03-03'))) },
+
+  { id: 124, set: 'S', title: 'rent given, agency not: "direct" is not assumed', chat: 'sol',
+    turns: [{ text: 'The Parkers booked 1 to 8 August for 9,000 euros' }, { text: 'Direct' }],
+    ideal: () => [[() => calls([use('ask_choice', { question: 'Did the Parkers book direct or through an agency?', options: ['Direct', 'Ibiza Luxury', 'White Angel'] })])],
+      [() => calls([rec('propose_stay', 'create', '', { guest: 'Parker', arrival: '2027-08-01', departure: '2027-08-08', rent: '9000', agency: 'none' })]), says('Here is the booking card.')]],
+    wrong: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Parker', arrival: '2027-08-01', departure: '2027-08-08', rent: '9000', agency: 'none' })]), says('I booked the Parkers as a direct booking.')], [says('Done.')]],
+    grade: ({ f, turns, last }) => all(ok(last), none(turns[0]), asks(turns[0]), /direct|agenc|luxury|angel/i.test(asked(turns[0])) ? null : 'the question is not about who brought the booking: ' + asked(turns[0]),
+      only(last, 'propose_stay', 'create'), () => all(eq('villa', patch(last).house_id, f.villa.sol), eq('rent', patch(last).rent_cents, 900000), eq('agency', patch(last).agency_id, null))) }
 ];

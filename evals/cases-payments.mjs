@@ -66,8 +66,8 @@ export const PAYMENT_CASES = [
     grade: ({ f, last }) => all(ok(last), paidOn(last, f.stay.smithA, 'James Smith', 270000, 'card')) },
 
   { id: 226, set: 'U', title: 'a booking confirmed a moment ago takes its deposit', chat: 'blanca',
-    turns: [{ text: 'New booking: the Hoffmann family, 4 to 11 September, 11,000 euros, confirmed', confirm: true }, { text: 'they just paid the 30% deposit, 3,300 by transfer' }],
-    ideal: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Hoffmann family', arrival: '2027-09-04', departure: '2027-09-11', rent: '11000', status: 'confirmed' })]), says('Here is the booking card for the Hoffmanns.')],
+    turns: [{ text: 'New booking: the Hoffmann family, 4 to 11 September, 11,000 euros, direct, confirmed', confirm: true }, { text: 'they just paid the 30% deposit, 3,300 by transfer' }],
+    ideal: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Hoffmann family', arrival: '2027-09-04', departure: '2027-09-11', rent: '11000', agency: 'none', status: 'confirmed' })]), says('Here is the booking card for the Hoffmanns.')],
       [find('Hoffmann'), body => pay(first(body), { amount: '3300', method: 'transfer', label: 'Deposit' }), says('Here is the deposit card for the Hoffmanns.')]],
     grade: ({ f, turns, last }) => all(ok(turns[0]), only(turns[0], 'propose_stay', 'create'), ok(last), only(last, 'propose_payment', 'record'), () => all(
       patch(last).mode === 'income' ? 'this is money that belongs to no stay, not a payment on the new Hoffmann stay' : null,

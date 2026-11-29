@@ -157,8 +157,8 @@ test('starter case 10: "350.50" is 350.50; an amount the owner never said is ref
 });
 
 test('starter case 11: a new message never removes or replaces a waiting card', async () => {
-  const a = await t.say('Parkers, 1 to 8 August, Villa Sol, 9000', [
-    () => calls([use('propose_stay', { action: 'create', target_id: '', set: set({ villa: f.villa.sol, guest: 'Parker', arrival: '2027-08-01', departure: '2027-08-08', rent: '9000' }), summary: 'Parker, Villa Sol, 1 to 8 August' })]),
+  const a = await t.say('Parkers, 1 to 8 August, Villa Sol, 9000, direct', [
+    () => calls([use('propose_stay', { action: 'create', target_id: '', set: set({ villa: f.villa.sol, guest: 'Parker', arrival: '2027-08-01', departure: '2027-08-08', rent: '9000', agency: 'none' }), summary: 'Parker, Villa Sol, 1 to 8 August' })]),
     () => text('Here is the booking card.')]);
   assert.equal(a.proposals.length, 1);
   const b = await t.say('and I paid the gardener 120 cash', [
@@ -237,23 +237,24 @@ test('starter case 19: Bob\'s to-do list is read from the database, never typed 
 });
 
 test('the villa: taken from a villa chat, asked for in All villas; a past date needs the year or a yes', async () => {
-  const stay = (extra) => [() => calls([use('propose_stay', { action: 'create', target_id: '', set: set(Object.assign({ guest: 'Parker', arrival: '2027-08-01', departure: '2027-08-08' }, extra || {})), summary: 'Parker 1 to 8 August' })]), body => text(result(body).startsWith('REJECTED') ? 'Which villa is it for?' : 'Here is the card.')];
-  const inSol = await t.say('Add a booking for the Parkers, 1 to 8 August', stay(), { chat: f.villa.sol });
+  // (who pays and who brought it are said each time, so this test stays about the villa and the dates; tests/chat-who-pays.test.mjs covers the rest)
+  const stay = (extra) => [() => calls([use('propose_stay', { action: 'create', target_id: '', set: set(Object.assign({ guest: 'Parker', arrival: '2027-08-01', departure: '2027-08-08', agency: 'none' }, extra || {})), summary: 'Parker 1 to 8 August' })]), body => text(result(body).startsWith('REJECTED') ? 'Which villa is it for?' : 'Here is the card.')];
+  const inSol = await t.say('Add a booking for the Parkers, 1 to 8 August, direct, rent not agreed yet', stay(), { chat: f.villa.sol });
   assert.equal(inSol.proposals[0].patch.house_id, f.villa.sol);
   assert.deepEqual([inSol.proposals[0].patch.status, inSol.proposals[0].patch.needs_review], ['option', true], 'a booking nobody called confirmed is an option; no rent means it is flagged');
   assert.ok(inSol.proposals[0].warnings.some(w => /rent is not set/i.test(w)));
   await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: inSol.proposals[0].id });
-  const inAll = await t.say('Add a booking for the Parkers, 1 to 8 August', stay());
+  const inAll = await t.say('Add a booking for the Parkers, 1 to 8 August, direct, rent not agreed yet', stay());
   assert.deepEqual(inAll.proposals, []);
   assert.match(lastResults(inAll.requests[1].body)[0].content, /REJECTED: No villa: this is the All villas chat.*Can Roca \| Villa Sol \| Casa Blanca/);
-  const other = await t.say('Add a booking for the Parkers in Casa Blanca, 1 to 8 August', stay({ villa: f.villa.blanca }), { chat: f.villa.sol });
+  const other = await t.say('Add a booking for the Parkers in Casa Blanca, 1 to 8 August, direct, rent not agreed yet', stay({ villa: f.villa.blanca }), { chat: f.villa.sol });
   assert.equal(other.proposals[0].patch.house_id, f.villa.blanca);
   assert.ok(other.proposals[0].warnings.some(w => /Casa Blanca, not to this chat's villa Villa Sol/.test(w)), 'the card says the villa is not this chat\'s villa');
   await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: other.proposals[0].id });
-  const past = await t.say('Booking for the Lees, 12/06 to 19/06, Villa Sol', stay({ guest: 'Lee', villa: f.villa.sol, arrival: '2026-06-12', departure: '2026-06-19' }));
+  const past = await t.say('Booking for the Lees, 12/06 to 19/06, Villa Sol, direct, rent not agreed yet', stay({ guest: 'Lee', villa: f.villa.sol, arrival: '2026-06-12', departure: '2026-06-19' }));
   assert.deepEqual(past.proposals, []);
   assert.match(lastResults(past.requests[1].body)[0].content, /REJECTED: The arrival 2026-06-12 is in the past.*use 2027-06-12 or later/);
-  const pastWithYear = await t.say('The Lees stayed in Villa Sol from 12 to 19 June 2026', stay({ guest: 'Lee', villa: f.villa.sol, arrival: '2026-06-12', departure: '2026-06-19' }));
+  const pastWithYear = await t.say('The Lees stayed in Villa Sol from 12 to 19 June 2026, direct, rent not agreed yet', stay({ guest: 'Lee', villa: f.villa.sol, arrival: '2026-06-12', departure: '2026-06-19' }));
   assert.equal(pastWithYear.proposals.length, 1, 'the owner said the year, so a past stay can be entered (the real-season check needs this)');
   await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: pastWithYear.proposals[0].id });
 });

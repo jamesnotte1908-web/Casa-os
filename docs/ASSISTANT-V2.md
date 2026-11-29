@@ -280,12 +280,26 @@ Guards (section 8.7 of the master prompt), all in code:
 
 10. Migration 020 and the one booking on live with `ops_status = checked_in`: if its status is still "option" it becomes "confirmed" (a guest who has checked in has a confirmed stay), and its rent then counts as income. `sql/preview/020_status_preview.sql` shows the booking before anything changes.
 11. Migration 005 (run first): closes the rule that let a "can only look" member make himself owner. Managers can still change roles, as the app's Access screen intends. Say so if managers should not be able to.
+12. **A new stay is not shown before the owner has said who pays and who brought it** (James, 29 November 2026, after the old assistant made "Alexander" a friend in a villa it picked). Who pays: a rent, or friends or family, or "rent not agreed yet". Who brought it: direct or an agency, asked only when the workspace has agencies. Everything missing is asked in one question. A guest the records already show as friends or family (a contact whose role says so, or earlier stays under exactly that name that were all friends stays) gets a friends card without a question, and the card says why. This changes starter cases 7 and 26 of MASTER-PROMPT section 9: their first turn is a question now. Still open for James: should the number of guests be asked too? Today it is optional.
+
+## 7b. How long the owner waits (29 November 2026)
+
+Not measured on live yet: there is no API key in the build environment, so no seconds are claimed here. What was changed is everything around the model, none of which alters what the model reads or writes (`tests/chat-speed.test.mjs`):
+
+- **A card is sent the moment it is stored** (`{"type":"proposal"}` on the stream), not with the final answer one model call later. The screen shows it at once; a Confirm tapped on it is kept when the answer arrives.
+- **Lookups of one step run side by side**; cards are still written one after another.
+- **Usage is logged beside the work**, not in front of it, and every row is still written before the request ends.
+- **Every answer carries `timing`** (`setup_ms`, `photo_ms`, one figure per model call, `tools_ms`, `first_card_ms`, `total_ms`) and the Worker logs the same line (`chat timing {...}`), so a slow answer can be explained.
+- Old assistant: memory and the chat digest are read while membership is checked, and the function that does not exist before migration 052 is no longer asked for on every message.
+
+What decides the rest is the number of model calls in a turn and how long each takes. To be measured with `npm run evals:live` before anything is changed, because each of these changes what the model does: effort `low` instead of `medium` for the conversation (`ANTHROPIC_EFFORT`), looking up the stays a message names before the first model call (one call fewer on most changes and payments), and ending the turn in code after a card instead of asking the model for a closing sentence (one call fewer, but a second record in the same message could be lost if the model had not proposed it yet).
 
 ## 8. Guards added after the first design (each has a test in `tests/chat-guards.test.mjs` or `tests/chat-photo.test.mjs`)
 
 - **Only what the owner sent counts as his words.** His last three messages and the question he was just asked. A button he was offered does not count; the one he tapped arrives as his message.
 - **The villa is the owner's.** In All villas a card for a villa needs that villa in the owner's recent words or in a button he tapped. The model cannot pick one.
 - **The payer is the owner's.** A payment card on a stay needs a word of that guest's name (or the agency's) in the owner's recent words. "Got 500 cash" can never land on the next arrival.
+- **Who pays for a new stay is the owner's** (`tests/chat-who-pays.test.mjs`). `friend=yes`, a missing rent and "direct" are each refused unless the owner said so in this exchange (in English, Spanish, French, German or Dutch), tapped it, the records say it, or the assistant asked him about exactly that in its last turn. A question about something else ("which villa?") does not open the door, and a word from an earlier, finished matter does not count. An existing stay for the same guest or dates is reported first, so nobody is asked who pays for a booking that is already there.
 - **A photo survives one question.** If the assistant had to ask something about an invoice photo (which villa?), the file and the invoice figures stay attached for the next message only.
 - **On a photo turn code fills the invoice fields.** Vendor, number, date and the IVA split come from the reading, not from what the model retypes.
 - **A failed turn can be retried with the same request id; a model failure after a card was stored ends the turn with the card.**

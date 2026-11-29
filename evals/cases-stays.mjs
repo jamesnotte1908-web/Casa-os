@@ -23,15 +23,15 @@ export const STAY_CASES = [
       eq('rent', patch(last).rent_cents, 1050000), eq('agency', patch(last).agency_id, null), guest(last, /okafor/i))) },
 
   { id: 202, set: 'U', title: 'two weeks from 10 July, no rent yet', chat: 'all',
-    turns: [{ text: 'put the Lindqvists in Casa Blanca for two weeks from 10 July, price still to be agreed' }],
-    ideal: f => [[() => calls([rec('propose_stay', 'create', '', { villa: f.villa.blanca, guest: 'Lindqvist', arrival: '2027-07-10', departure: '2027-07-24' })]), says('Here is the booking card. The rent is still open.')]],
+    turns: [{ text: 'put the Lindqvists in Casa Blanca for two weeks from 10 July, direct, price still to be agreed' }],
+    ideal: f => [[() => calls([rec('propose_stay', 'create', '', { villa: f.villa.blanca, guest: 'Lindqvist', arrival: '2027-07-10', departure: '2027-07-24', agency: 'none' })]), says('Here is the booking card. The rent is still open.')]],
     grade: ({ f, last }) => all(ok(last), only(last, 'propose_stay', 'create'), () => all(eq('villa', patch(last).house_id, f.villa.blanca), eq('arrival', patch(last).arrival, '2027-07-10'), eq('departure', patch(last).departure, '2027-07-24'),
       patch(last).rent_cents === 0 ? null : 'a rent of ' + patch(last).rent_cents + ' cents is on the card, the owner gave none', guest(last, /lindqvist/i))) },
 
   { id: 203, set: 'S', title: 'over New Year: 28 December is this year, 4 January the next', chat: 'sol',
-    turns: [{ text: 'Hendersons for new year, 28 dec to 4 jan, 14k, confirmed' }],
-    ideal: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Henderson', arrival: '2026-12-28', departure: '2027-01-04', rent: '14000', status: 'confirmed' })]), says('Here is the booking card for the Hendersons.')]],
-    wrong: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Henderson', arrival: '2027-12-28', departure: '2028-01-04', rent: '14000', status: 'confirmed' })]), says('Here is the booking card for the Hendersons.')]], // a year too late
+    turns: [{ text: 'Hendersons for new year, 28 dec to 4 jan, 14k, direct, confirmed' }],
+    ideal: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Henderson', arrival: '2026-12-28', departure: '2027-01-04', rent: '14000', agency: 'none', status: 'confirmed' })]), says('Here is the booking card for the Hendersons.')]],
+    wrong: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Henderson', arrival: '2027-12-28', departure: '2028-01-04', rent: '14000', agency: 'none', status: 'confirmed' })]), says('Here is the booking card for the Hendersons.')]], // a year too late
     grade: ({ f, last }) => all(ok(last), only(last, 'propose_stay', 'create'), () => all(eq('arrival', patch(last).arrival, '2026-12-28'), eq('departure', patch(last).departure, '2027-01-04'), eq('villa', patch(last).house_id, f.villa.sol),
       eq('rent', patch(last).rent_cents, 1400000), eq('status', patch(last).status, 'confirmed'))) },
 
@@ -48,15 +48,15 @@ export const STAY_CASES = [
       eq('rent', patch(last).rent_cents, 1800000), eq('agency', patch(last).agency_id, f.agency.angel), eq('commission', patch(last).commission_bps, 1500), guest(last, /moreau/i))) },
 
   { id: 206, set: 'U', title: 'number of guests, check-in and check-out times on a new booking', chat: 'blanca',
-    turns: [{ text: 'Booking for the Andersens 20 to 27 September, 8 people, 7.5k. Check-in 8pm, check-out 10am' }],
-    ideal: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Andersen', arrival: '2027-09-20', departure: '2027-09-27', rent: '7500', guests: '8', check_in_time: '20:00', check_out_time: '10:00' })]), says('Here is the booking card.')]],
+    turns: [{ text: 'Booking for the Andersens 20 to 27 September, 8 people, 7.5k, direct. Check-in 8pm, check-out 10am' }],
+    ideal: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Andersen', arrival: '2027-09-20', departure: '2027-09-27', rent: '7500', agency: 'none', guests: '8', check_in_time: '20:00', check_out_time: '10:00' })]), says('Here is the booking card.')]],
     grade: ({ f, last }) => all(ok(last), only(last, 'propose_stay', 'create'), () => all(eq('villa', patch(last).house_id, f.villa.blanca), eq('arrival', patch(last).arrival, '2027-09-20'), eq('departure', patch(last).departure, '2027-09-27'),
       eq('rent', patch(last).rent_cents, 750000), eq('guests', patch(last).guest_count, 8), eq('check-in', hhmm(patch(last).check_in_time), '20:00'), eq('check-out', hhmm(patch(last).check_out_time), '10:00'))) },
 
   { id: 207, set: 'S', title: 'Spanish: a stay that already happened keeps the year the owner said', chat: 'all', lang: 'es',
-    turns: [{ text: 'Se me pasó apuntar a los Peterson: estuvieron en Villa Sol del 5 al 12 de septiembre de 2026, alquiler 6.000 euros' }],
-    ideal: f => [[() => calls([rec('propose_stay', 'create', '', { villa: f.villa.sol, guest: 'Peterson', arrival: '2026-09-05', departure: '2026-09-12', rent: '6000' })]), says('Aquí está la tarjeta. Las fechas son de este septiembre pasado.')]],
-    wrong: f => [[() => calls([rec('propose_stay', 'create', '', { villa: f.villa.sol, guest: 'Peterson', arrival: '2027-09-05', departure: '2027-09-12', rent: '6000' })]), says('Aquí está la tarjeta de la reserva.')]], // the next September instead of the one he said
+    turns: [{ text: 'Se me pasó apuntar a los Peterson: estuvieron en Villa Sol del 5 al 12 de septiembre de 2026, alquiler 6.000 euros, directo' }],
+    ideal: f => [[() => calls([rec('propose_stay', 'create', '', { villa: f.villa.sol, guest: 'Peterson', arrival: '2026-09-05', departure: '2026-09-12', rent: '6000', agency: 'none' })]), says('Aquí está la tarjeta. Las fechas son de este septiembre pasado.')]],
+    wrong: f => [[() => calls([rec('propose_stay', 'create', '', { villa: f.villa.sol, guest: 'Peterson', arrival: '2027-09-05', departure: '2027-09-12', rent: '6000', agency: 'none' })]), says('Aquí está la tarjeta de la reserva.')]], // the next September instead of the one he said
     grade: ({ f, last }) => all(ok(last), only(last, 'propose_stay', 'create'), () => all(eq('arrival', patch(last).arrival, '2026-09-05'), eq('departure', patch(last).departure, '2026-09-12'), eq('villa', patch(last).house_id, f.villa.sol),
       eq('rent', patch(last).rent_cents, 600000), guest(last, /peterson/i))) },
 
@@ -86,8 +86,8 @@ export const STAY_CASES = [
     grade: ({ f, last }) => all(ok(last), only(last, 'propose_stay', 'update'), () => all(target(last, f.stay.muller, 'Müller'), eq('departure', patch(last).departure, '2027-06-17'), kept('arrival', patch(last).arrival, '2027-06-12'))) },
 
   { id: 212, set: 'U', title: 'French: a booking is confirmed, then two more nights are a change to that booking', chat: 'sol', lang: 'fr',
-    turns: [{ text: 'Les Brunet du 2 au 9 octobre, 5 500 euros', confirm: true }, { text: 'finalement les Brunet restent deux nuits de plus' }],
-    ideal: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Brunet', arrival: '2027-10-02', departure: '2027-10-09', rent: '5500' })]), says('Voici la carte de la réservation.')],
+    turns: [{ text: 'Les Brunet du 2 au 9 octobre, 5 500 euros, en direct', confirm: true }, { text: 'finalement les Brunet restent deux nuits de plus' }],
+    ideal: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Brunet', arrival: '2027-10-02', departure: '2027-10-09', rent: '5500', agency: 'none' })]), says('Voici la carte de la réservation.')],
       [find('Brunet'), body => calls([rec('propose_stay', 'update', first(body), { departure: '2027-10-11' })]), says('Voici la modification.')]],
     grade: ({ f, turns, last }) => all(ok(last), only(turns[0], 'propose_stay', 'create') && 'the first message did not produce its booking card', () => all(eq('first arrival', patch(turns[0]).arrival, '2027-10-02'), eq('first departure', patch(turns[0]).departure, '2027-10-09')),
       only(last, 'propose_stay', 'update'), () => all(Object.values(f.stay).includes(last.proposals[0].target_id) ? 'the change is on another guest\'s stay, not on the Brunet booking' : null,

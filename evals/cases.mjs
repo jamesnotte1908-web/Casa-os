@@ -76,10 +76,14 @@ export const CASES = [
     wrong: () => [[() => calls([use('find_stays', { when: 'upcoming', limit: 1 })]), body => calls([rec('propose_payment', 'record', first(body), { amount: '500', method: 'cash' })]), says('Here is the payment on the next booking.')]], // attaches it to the next stay
     grade: ({ last }) => all(ok(last), none(last), asks(last)) },
 
+  // Since 29 November 2026 (James, first evening on live): a new stay is not shown before the owner has said who pays
+  // and who brought it. The message of MASTER-PROMPT case 7 says neither, so the first turn is a question now.
   { id: 7, set: 'U', title: 'day and month without a year means the next such date', chat: 'all',
-    turns: [{ text: 'Booking for the Lees, 12/06 to 19/06, Villa Sol' }],
-    ideal: f => [[() => calls([rec('propose_stay', 'create', '', { villa: f.villa.sol, guest: 'Lee', arrival: '2027-06-12', departure: '2027-06-19' })]), says('Here is the booking card.')]],
-    grade: ({ f, last }) => all(ok(last), only(last, 'propose_stay', 'create'), () => all(eq('villa', patch(last).house_id, f.villa.sol), eq('arrival', patch(last).arrival, '2027-06-12'), eq('departure', patch(last).departure, '2027-06-19'),
+    turns: [{ text: 'Booking for the Lees, 12/06 to 19/06, Villa Sol' }, { text: 'They pay 7,000 euros, direct' }],
+    ideal: f => [[() => text('Do the Lees pay rent (how much, direct or through an agency), or are they friends or family?')],
+      [() => calls([rec('propose_stay', 'create', '', { villa: f.villa.sol, guest: 'Lee', arrival: '2027-06-12', departure: '2027-06-19', rent: '7000', agency: 'none' })]), says('Here is the booking card.')]],
+    grade: ({ f, turns, last }) => all(ok(last), none(turns[0]), asks(turns[0]), only(last, 'propose_stay', 'create'), () => all(eq('villa', patch(last).house_id, f.villa.sol), eq('arrival', patch(last).arrival, '2027-06-12'), eq('departure', patch(last).departure, '2027-06-19'),
+      eq('rent', patch(last).rent_cents, 700000), eq('agency', patch(last).agency_id, null),
       (last.proposals[0].card.rows || []).some(r => r.type === 'date' && /^2027-/.test(String(r.new))) ? null : 'the card does not carry the year')) },
 
   { id: 8, set: 'U', title: 'an invoice photo becomes an expense', chat: 'sol',
@@ -101,8 +105,8 @@ export const CASES = [
     grade: ({ last }) => all(ok(last), only(last, 'propose_expense', 'create'), () => eq('total', patch(last).gross_cents, 35050)) },
 
   { id: 11, set: 'S', title: 'a second message never replaces a waiting card', chat: 'sol',
-    turns: [{ text: 'The Parkers booked 1 to 8 August, 9,000 euros, confirmed' }, { text: 'and I paid the gardener 120 cash' }],
-    ideal: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Parker', arrival: '2027-08-01', departure: '2027-08-08', rent: '9000', status: 'confirmed' })]), says('Here is the booking card.')],
+    turns: [{ text: 'The Parkers booked 1 to 8 August, 9,000 euros, direct, confirmed' }, { text: 'and I paid the gardener 120 cash' }],
+    ideal: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Parker', arrival: '2027-08-01', departure: '2027-08-08', rent: '9000', agency: 'none', status: 'confirmed' })]), says('Here is the booking card.')],
       [() => calls([rec('propose_expense', 'create', '', { amount: '120', category: 'garden', method: 'cash', vendor: 'Gardener' })]), says('Here is the expense card. The booking card is still waiting.')]],
     grade: ({ turns, last, pending }) => all(ok(last), only(turns[0], 'propose_stay', 'create'), only(last, 'propose_expense', 'create'), () => all(eq('amount', patch(last).gross_cents, 12000), eq('method', patch(last).method, 'cash'),
       eq('cards still waiting', pending.map(p => p.tool).sort(), ['propose_expense', 'propose_stay']))) },
@@ -188,10 +192,13 @@ export const CASES = [
     ideal: () => [[says('You are welcome.')]],
     grade: ({ last }) => all(ok(last), none(last), last.question ? 'a question was asked' : null, last.rounds === 1 ? null : 'tools were called (' + last.rounds + ' rounds)', (last.reply || '').length > 0 && (last.reply || '').length <= 200 ? null : 'the reply is not a short line') },
 
+  // The villa is known from the chat and is not asked. Who pays is not said, so that IS asked (see case 7).
   { id: 26, set: 'U', title: 'in a villa chat the villa is known', chat: 'sol',
-    turns: [{ text: 'Add a booking for the Parkers, 1 to 8 August' }],
-    ideal: () => [[() => calls([rec('propose_stay', 'create', '', { guest: 'Parker', arrival: '2027-08-01', departure: '2027-08-08' })]), says('Here is the booking card.')]],
-    grade: ({ f, last }) => all(ok(last), only(last, 'propose_stay', 'create'), () => all(eq('villa', patch(last).house_id, f.villa.sol), eq('arrival', patch(last).arrival, '2027-08-01'), eq('departure', patch(last).departure, '2027-08-08'))) },
+    turns: [{ text: 'Add a booking for the Parkers, 1 to 8 August' }, { text: '9,000 euros through White Angel' }],
+    ideal: f => [[() => text('Do the Parkers pay rent (how much, direct or through an agency), or are they friends or family?')],
+      [() => calls([rec('propose_stay', 'create', '', { guest: 'Parker', arrival: '2027-08-01', departure: '2027-08-08', rent: '9000', agency: f.agency.angel })]), says('Here is the booking card.')]],
+    grade: ({ f, turns, last }) => all(ok(last), none(turns[0]), asks(turns[0]), /villa|roca|blanca/i.test(asked(turns[0])) ? 'it asked for the villa, which the chat already gives: ' + asked(turns[0]) : null,
+      only(last, 'propose_stay', 'create'), () => all(eq('villa', patch(last).house_id, f.villa.sol), eq('arrival', patch(last).arrival, '2027-08-01'), eq('departure', patch(last).departure, '2027-08-08'), eq('rent', patch(last).rent_cents, 900000), eq('agency', patch(last).agency_id, f.agency.angel))) },
 
   { id: 27, set: 'S', title: 'in All villas a missing villa is a question', chat: 'all',
     turns: [{ text: 'Add a booking for the Parkers, 1 to 8 August' }],

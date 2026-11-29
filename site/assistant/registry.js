@@ -47,19 +47,19 @@ export const TOOLS = {
 Use it for: a new booking; new dates, guest name, rent, villa, agency, commission, status, booking source, guest count, planned check-in or check-out time; marking the guests as checked in or checked out; cancelling; removing a booking entered by mistake.
 Do not use it for money received (propose_payment), services, events, guest requests or preferences (propose_stay_item), or prep tasks (propose_job).
 A change to a stay that already exists is ALWAYS action "update" with the stay's id in target_id, never "create". Call find_stays first to get that id. If find_stays shows a stay for the same guest or the same dates, the owner almost certainly means that one.
-action "create": target_id is empty. Needs guest, arrival and departure. The villa is taken from the chat when the chat belongs to one villa; set "villa" only when the owner names a villa. In the All villas chat the villa must be named by the owner; if it is not, call ask_choice with the villas as options.
+action "create": target_id is empty. Needs guest, arrival and departure, and the owner must have said who pays (a rent, or friends or family, or "rent not agreed yet") and, when agencies exist, who brought the booking (direct or which agency). The villa is taken from the chat when the chat belongs to one villa; set "villa" only when the owner names a villa. In the All villas chat the villa must be named by the owner. If any of these is missing, ask him before calling this tool: one plain question for several missing things, ask_choice for a single one.
 action "cancel": keeps the stay on record as cancelled (use when the guest is not coming). action "delete": removes a stay entered by mistake.
 Fields (set only what the owner said or what changes):
 - villa: a villa id from the list of villas.
 - guest: the guest or family name as the owner said it.
 - arrival, departure: YYYY-MM-DD. Departure is the day they leave.
 - rent: total rent for the stay in euros, e.g. 8000 or 8000.50.
-- agency: an agency id from the list of agencies, or the name of an agency not in the list, or "none" for a direct booking.
+- agency: an agency id from the list of agencies, or the name of an agency not in the list, or "none" when the owner said the booking is direct. Leave it out when he did not say.
 - commission_pct: e.g. 15. Leave it out to use the agency's usual commission.
 - status: enquiry, option or confirmed. A booking the owner does not call confirmed is an option.
 - source: direct, airbnb, booking_com, agency, referral, returning, other.
 - check_in_time, check_out_time: HH:MM in 24 hour time, e.g. 17:00.
-- guests: number of guests. friend: yes for friends or family who do not pay.
+- guests: number of guests. friend: yes ONLY when the owner said these are friends or family who do not pay; never assume it.
 - deposit: security deposit amount. notes: notes about the guests.
 - checked_in, checked_out: yes or no.
 - allow_overlap: yes ONLY after the owner has answered your question and said he wants a second booking that overlaps an existing one.

@@ -41,6 +41,19 @@ function history(turns) {
   return { messages: out, notes };
 }
 
+// The owner's messages that belong to the exchange still going on: walking back from the newest turn, every turn the
+// assistant answered with a question and no card. At most four, newest last.
+function exchangeWords(turns) {
+  const out = [];
+  for (let i = turns.length - 1; i >= 0 && out.length < 4; i--) {
+    const tn = turns[i];
+    const askedBack = !(tn.cards || []).length && ((tn.question && tn.question.text) || /\?/.test(tn.reply || ''));
+    if (!askedBack) break;
+    out.unshift(tn.user);
+  }
+  return out;
+}
+
 // every amount of money a piece of text states with a currency sign or word
 export function statedAmounts(text) {
   const out = []; const re = /(?:€|EUR)\s*(\d[\d.,   ]*\d|\d)|(\d[\d.,   ]*\d|\d)\s*(?:€|EUR\b|euros?\b)/gi; let m;
@@ -105,7 +118,14 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     // What the owner himself wrote lately: this message and the two before it, plus the question he was just asked
     // (so "Yes" to "Is the 500 from the Webers?" counts). The buttons he was OFFERED are not his words: only the one he
     // tapped is, and that one arrives as this message.
-    recentOwnerText: turns.slice(-2).map(t => t.user).concat(last && last.question && last.question.text ? [last.question.text] : [], [text]).filter(Boolean).join('\n')
+    recentOwnerText: turns.slice(-2).map(t => t.user).concat(last && last.question && last.question.text ? [last.question.text] : [], [text]).filter(Boolean).join('\n'),
+    // His own words in THIS exchange only, without any question text: this message, plus the messages before it for as
+    // long as the assistant answered each with a question and no card (still the same matter). Used where a word from an
+    // earlier, finished matter must not count ("my brother" yesterday does not make today's guest a friend), and where
+    // the question itself would contain the answer ("friends or family?").
+    ownerWords: exchangeWords(turns).concat([text]).filter(Boolean).join('\n'),
+    // What the assistant asked him last, if its last turn was a question and showed no card.
+    lastAsked: last && !(last.cards || []).length ? [last.question && last.question.text, /\?/.test(last.reply || '') ? last.reply : ''].filter(Boolean).join('\n') : ''
   };
   ctx.ownerMoney = moneyCandidates(ctx.recentOwnerText);
   const finish = async (result, extra) => {

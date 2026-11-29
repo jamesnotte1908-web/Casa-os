@@ -25,7 +25,7 @@ Both deploys read this repository, so the site and the Worker always go out toge
 `SUPABASE_URL`, ...) survive every deploy. Secrets are never touched by a deploy. The same file adds a burst limit
 (30 assistant requests a minute per signed-in person); it needs nothing from you.
 
-After the first deploy, open `https://casa-ai.jamesnotte1908.workers.dev/health`. It must show `"v": 48`, your old
+After the first deploy, open `https://casa-ai.jamesnotte1908.workers.dev/health`. It must show `"v": 49`, your old
 model under `provider`, and `"chat": "anthropic:claude-sonnet-5-5"`.
 
 `ALLOWED_ORIGINS` must list the exact address people open (today `https://casa-os3.netlify.app`). The Worker

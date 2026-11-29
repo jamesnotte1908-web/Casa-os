@@ -1,0 +1,16 @@
+{
+  "name": "casa-os",
+  "private": true,
+  "type": "module",
+  "description": "Casa OS: villa bookkeeping by voice. The site has no build step; this file only holds test tooling.",
+  "scripts": {
+    "test": "node --test tests/"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "2.45.4",
+    "htm": "3.1.1",
+    "pg": "8.23.1",
+    "preact": "10.24.3",
+    "preact-render-to-string": "6.5.11"
+  }
+}

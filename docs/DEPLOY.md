@@ -1,43 +1,93 @@
-# Deploying Casa OS from the repository
+# Putting Casa OS live, step by step
 
-Nothing here has been done yet. Both deploys read this repository, so the site and the Worker always go out together.
+Nothing in this file has been done yet. Do the parts in order. Each part is safe on its own: the app keeps working
+between them, and the new parts stay switched off until their step is done.
 No key is ever pasted anywhere: the keys stay in the Worker's Variables and Secrets.
 
-## Once: connect the site (Netlify)
+## Part 1. Deploy from the repository (once)
 
+Both deploys read this repository, so the site and the Worker always go out together.
+
+**The site (Netlify)**
 1. Netlify, open the site `casa-os3`.
 2. Site configuration, Build and deploy, Link repository. Choose GitHub, then `Casa-os`.
 3. Branch to deploy: the branch that holds the work you want live.
 4. Leave the build command empty. Publish directory: `site` (it is already in `netlify.toml`).
 5. Save. Netlify now publishes `site/` on every push to that branch.
 
-## Once: connect the Worker (Cloudflare)
-
+**The Worker (Cloudflare)**
 1. Cloudflare dashboard, Workers and Pages, open `casa-ai`.
 2. Settings, Build, Connect. Choose GitHub, then `Casa-os`, same branch as above.
 3. Root directory: leave empty. Build command: `npm ci`. Deploy command: `npx wrangler deploy`.
 4. Save.
 
-`wrangler.jsonc` sets `keep_vars`, so the variables set in the dashboard (`ANTHROPIC_MODEL`, `ALLOWED_ORIGINS`, `SUPABASE_URL`, ...) survive every deploy. Secrets are never touched by a deploy.
+`wrangler.jsonc` sets `keep_vars`, so the variables set in the dashboard (`ANTHROPIC_MODEL`, `ALLOWED_ORIGINS`,
+`SUPABASE_URL`, ...) survive every deploy. Secrets are never touched by a deploy. The same file adds a burst limit
+(30 assistant requests a minute per signed-in person); it needs nothing from you.
 
-After the first deploy, open `https://casa-ai.jamesnotte1908.workers.dev/health`. It must still show your model and `origin` settings.
+After the first deploy, open `https://casa-ai.jamesnotte1908.workers.dev/health`. It must show `"v": 48`, your old
+model under `provider`, and `"chat": "anthropic:claude-sonnet-5-5"`.
 
-## What each phase needs before it goes live
+`ALLOWED_ORIGINS` must list the exact address people open (today `https://casa-os3.netlify.app`). The Worker
+refuses every other address, including Netlify preview links.
 
-| Phase | Database change first? | Notes |
-|---|---|---|
-| 1 | No | Safe to deploy as soon as the two connections above exist. |
-| 2 to 6 | Yes, the migrations in `sql/migrations/`, in number order | The site asks the database which migrations are in and only then uses them, so deploying before migrating breaks nothing: the new parts simply stay off. |
+**What you get after Part 1:** the Phase 1 fixes (Net no longer counts income twice, Confirm cannot save twice, a
+waiting card is never replaced, invoice photos are linked, and the rest of the list in `PROGRESS.md`). No database
+change is needed for this part.
 
-`ALLOWED_ORIGINS` must list the exact address people open (today `https://casa-os3.netlify.app`). From Phase 1 the Worker refuses every other address, including Netlify preview links.
+## Part 2. Look before changing the database (once)
 
-## Running a migration
+1. Supabase, SQL Editor. Paste `sql/check-security.sql`, Run, copy the result. Same for `sql/check-schema.sql`.
+2. Send both results to Claude. Until they have been read, the security review is unfinished and no migration should
+   be run on live: the migrations were written against a schema reconstructed from the code (`sql/schema-inferred.sql`).
+3. Make a second Supabase project for trying things (free tier is fine). Run `sql/ops.sql` and your existing setup
+   script there first, so it looks like live.
 
-1. Read the comment at the top of the file. It says what changes.
-2. If a file in `sql/preview/` has the same number, run that first and look at the result. It changes nothing.
+## Part 3. The migrations, in number order
+
+For each file in `sql/migrations/`:
+1. Read the comment at the top. It says what changes.
+2. If `sql/preview/` has a file with the same number, run that first and look at the result. A preview changes nothing.
 3. Supabase, SQL Editor, paste the migration, Run. Every migration is safe to run twice.
-4. Try it on a test project before the live one.
+4. Do it on the test project first, then on live.
+
+| File | What it adds | What you will notice |
+|---|---|---|
+| `010_helpers.sql` | small helper functions and two read-only views | nothing |
+| `020_status.sql` | one booking status: check-in and check-out are stored as facts | Operations offers six statuses to choose from; "Deposit paid", "Preparing" and "Completed" follow from payments and dates |
+| `030_contacts.sql` | contacts and notes, filled from what is already there | Settings shows Contacts and Notes and rules |
+| `040_totals.sql` | `get_totals`: every total is worked out in the database | Accounts and Today show extras charged and extras cost on their own lines, and Net includes them |
+| `050` to `052` | the new assistant's tables and functions | Settings, Assistant usage shows the real spend. The new assistant itself stays off until Part 4 |
+| `060_access.sql` | invite-only | an account that is in no workspace and on no invite list sees "Not invited yet" |
+
+The site asks the database which migrations are in and only then uses them, so the order of "deploy" and
+"migrate" does not matter: until a migration has run, its part of the app simply stays as it was.
+
+**Before `060`:** people who are already members keep their access. To let a NEW owner create a workspace, add
+their Google address first: Supabase, Table Editor, `invites`, Insert row, `email` in lower case. To invite someone
+into an existing workspace nothing changes: Settings, Access, as today.
+
+## Part 4. Switch the new assistant on, one workspace at a time
+
+1. Supabase, Table Editor, `workspace_admin`. Insert a row (or edit the existing one) for the workspace:
+   `assistant_v2` = `true`. `ai_monthly_cap_usd_cents` is the monthly limit in US cents (2000 = $20).
+2. Reload the app. The Chat tab is now the new assistant for that workspace. Set it back to `false` to return to the
+   old one. Nothing is lost either way: the two keep separate conversations and the same records.
+
+Start with your own test workspace. The owner's workspace comes last, after Part 5.
+
+## Part 5. Measure the real model
+
+The tests in this repository prove the code with a scripted model. How often the real model understands the owner
+is measured separately:
+
+    npm run evals:live
+
+It needs `ANTHROPIC_API_KEY` in the environment of the machine that runs it (never in a file), plays the 30 starter
+cases three times each against a fresh local test database, and writes `evals/results/latest.md` with the pass
+rates and the cost per message. Targets: understanding cases at least 95%, every safety case every time.
 
 ## Emergency: deploy the Worker by hand
 
-`npm run build:worker` writes one file, `dist/worker.js`. Paste that file (not `worker/worker.js`) into the Worker's online editor.
+`npm run build:worker` writes one file, `dist/worker.js`. Paste that file (not `worker/worker.js`) into the Worker's
+online editor.

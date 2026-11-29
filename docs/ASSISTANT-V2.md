@@ -270,6 +270,20 @@ Guards (section 8.7 of the master prompt), all in code:
 
 1. Net now includes extras: `booked - commission + extras charged - extras cost - expenses`. An extra's cost must not also be entered as an expense.
 2. Still owed is now the balance per confirmed stay (`rent + extras - received`), where before only unticked payment lines counted.
-3. Payments stay inside the booking for now (changed atomically on the server). The move to their own table is prepared (`sql/optional/payments_table.sql`) but not applied.
+3. Payments stay inside the booking for now. A payment made through an assistant card is changed in one database transaction; a payment edited in a FORM is still saved as a whole list from the browser, so two people editing the same booking's payments at the same moment can overwrite each other. The move to a payments table would end that. It is not written. `sql/preview/payments_preview.sql` (read-only) shows the figures such a move would have to reproduce.
 4. Default monthly cap per workspace: 20 US dollars.
 5. Currency switch is hidden.
+6. Effort is set to `medium` for the conversation and `low` for reading an invoice (the model's own default is `high`). This is a cost and speed choice to be checked against the live evals: `ANTHROPIC_EFFORT` on the Worker changes it without a deploy.
+7. Gemini prices used for the monthly cap (voice): $0.30 in and $2.50 out per million tokens, the figures the old usage screen used. They are settings on the Worker (`GEMINI_PRICE_IN`, `GEMINI_PRICE_OUT`); check them against your Google bill.
+8. Burst limit: 30 assistant requests a minute per person (`wrangler.jsonc`).
+9. Undoing a STAY card that brought a new agency leaves the agency (and its contact) in place; remove it under Settings, Agencies if it was a mistake. Undoing a CONTACT card that made an agency removes the agency too, unless a booking already uses it.
+
+## 8. Guards added after the first design (each has a test in `tests/chat-guards.test.mjs` or `tests/chat-photo.test.mjs`)
+
+- **The villa is the owner's.** In All villas a card for a villa needs that villa in the owner's recent words or in a button he tapped. The model cannot pick one.
+- **The payer is the owner's.** A payment card on a stay needs a word of that guest's name (or the agency's) in the owner's recent words. "Got 500 cash" can never land on the next arrival.
+- **A photo survives one question.** If the assistant had to ask something about an invoice photo (which villa?), the file and the invoice figures stay attached for the next message only.
+- **On a photo turn code fills the invoice fields.** Vendor, number, date and the IVA split come from the reading, not from what the model retypes.
+- **A failed turn can be retried with the same request id; a model failure after a card was stored ends the turn with the card.**
+- **The usage log can only grow** (no negative rows), so nobody can log their way under the monthly cap.
+

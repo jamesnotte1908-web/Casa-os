@@ -37,39 +37,45 @@ Migrations are in `sql/migrations/`, tried on the local test database only. NONE
 - [x] One booking status (`020_status.sql`, preview query in `sql/preview/`)
 - [x] Contacts table, filled from existing data (`030_contacts.sql`)
 - [x] `get_totals` in SQL, extras included (`040_totals.sql`); tested against a season worked out by hand
-- [ ] Accounts and Today read `get_totals` (site change, gated on the schema version)
-- [ ] Operations reads and writes the one status (site change, gated on the schema version)
-- [x] Payments: kept inside the booking, changed atomically on the server, read through the view `v_payments`. The move to a table is NOT done and needs James's OK.
+- [x] Accounts and Today read `get_totals` once migration 040 has run; before that, the browser's sums as before (`tests/accounts-totals.test.mjs`)
+- [x] Operations reads and writes the one status once migration 020 has run (`tests/ops-status.test.mjs`)
+- [x] Payments: kept inside the booking. Through a card they change in one database transaction; through a form the list is still saved from the browser. The move to a table is NOT written and needs James's OK (`sql/preview/payments_preview.sql` shows the figures).
 - [x] Proposals, turns and usage tables; `apply_proposal`, `undo_proposal` (`050` to `052`)
+- [x] Agencies and guests added in a form become contacts the assistant can find (triggers in `030`)
 - [ ] James approved and ran each migration on a test project, then on live
 
 ## Phase 3. New assistant: stays, payments, expenses
-- [ ] `/ai/chat` behind a per-workspace switch, request shape valid for `claude-sonnet-5-5`
-- [ ] Read tools, write tools, Worker guards
-- [ ] Invoice reading as a separate call
-- [ ] Caching hits (cache read tokens above zero)
-- [ ] Test runner, fixtures, fixed clock
-- [ ] Starter cases for these features at target; cost per message reported
+"Scripted" below means: the real Worker code and the real local database, with a stand-in for Claude that plays fixed answers
+and refuses what `claude-sonnet-5-5` refuses. It proves the code. It does not prove how often the real model gets it right.
+- [x] `/ai/chat` behind a per-workspace switch (`workspace_admin.assistant_v2`), request shape valid for `claude-sonnet-5-5` (scripted)
+- [x] Read tools, write tools, Worker guards (`tests/chat-guards.test.mjs`, 20 tests)
+- [x] Invoice reading as a separate call (`tests/chat-photo.test.mjs`)
+- [ ] Caching hits (cache read tokens above zero): the request is laid out for it; only a live run can show it
+- [x] Test runner, fixtures, fixed clock (`evals/run.mjs`, `tests/fixtures.mjs`, `ALLOW_TEST_CLOCK`)
+- [ ] Starter cases for these features at target with the LIVE model; cost per message reported (`npm run evals:live`, needs an Anthropic key)
 
 ## Phase 4. Every other feature
-- [ ] Jobs and prep tasks
-- [ ] Services, events, requests, preferences
-- [ ] Contacts and notes
-- [ ] Messages, including "send Bob his to-do list"
-- [ ] Export
-- [ ] Registry test passes; all 30 starter cases at target
+- [x] Jobs and prep tasks
+- [x] Services, events, requests, preferences
+- [x] Contacts and notes
+- [x] Messages, including "send Bob his to-do list"
+- [x] Export
+- [x] Registry test passes: all 24 assistant actions walked end to end (`tests/chat-registry.test.mjs`), and every form write mapped (`tests/form-writes.test.mjs`)
+- [x] All 30 starter cases pass with the scripted model, and the unsafe runs fail (`tests/starter-cases.test.mjs`)
+- [ ] All 30 starter cases at target with the LIVE model
 
 ## Phase 5. Chats and memory
-- [ ] One chat per villa plus "All villas"; named chats removed
-- [ ] History window, running summary, `search_history`
-- [ ] Card outcomes written into the history
-- [ ] Three example buttons
-- [ ] Ten-message conversation test passes
+- [x] One chat per villa plus "All villas" in the new chat screen (`site/chat2.js`). The old chat with its named chats stays until Phase 7 deletes it.
+- [x] History window (12 turns), running summary, `search_history`
+- [x] Card outcomes written into the history
+- [x] Three example buttons
+- [x] Ten-message conversation: message ten still carries message two (scripted). The live run is eval case 31.
 
 ## Phase 6. Access and cost
-- [ ] Invite-only sign-up
-- [ ] Monthly cap per workspace
-- [ ] Usage screen fed by the Worker
+- [x] Invite-only: `invites` table, uninvited accounts cannot create a workspace, "Not invited yet" screen (`060`). The sign-up hook `casa_before_user_created` is included but must be switched on in Supabase (Authentication, Hooks) to block sign-up itself.
+- [x] Monthly cap per workspace, on the new assistant, on voice and on the old assistant
+- [x] Usage screen fed by the Worker (Settings, Assistant usage)
+- [x] Burst limit per person (Cloudflare rate limiter binding in `wrangler.jsonc`)
 
 ## Phase 7. Prove it
 - [ ] One villa's real 2026 season entered through the assistant
@@ -87,3 +93,12 @@ Migrations are in `sql/migrations/`, tried on the local test database only. NONE
   - Tests: `npm test`. Database tests need the local Postgres (`pg_ctlcluster 16 main start`). `tests/helpers/app.mjs` boots the real site in a DOM with an in-memory backend.
   - The fix 19 Worker change landed inside the "Fix 17" commit, and fixes 1, 12, 2, 6, 8, 9 share one commit (one file). Each has its own named test.
   - Decisions still open for James are listed in `docs/ASSISTANT-V2.md` section 7.
+- 2026-11-29 (session 2, later): Phases 2 to 6 done in code. `npm test`: 227 tests, 223 pass, 4 marked todo (old-engine cases that the new assistant replaces). Nothing is deployed and no migration has run on live.
+  What a later session must know:
+  - The new assistant is `worker/src/` (chat loop, tools, guards, invoice reading) and `site/chat2.js` (screen). It is off until a workspace has `workspace_admin.assistant_v2 = true` AND migration 052 has run. `docs/DEPLOY.md` has the order of steps for James.
+  - Not yet measured with the real model: pass rates, cache hits, cost per message. `evals/` is ready; a live run needs `ANTHROPIC_API_KEY` in the environment. Read `evals/results/latest.md` after a run, and the transcripts of failures in the JSON next to it, before changing rules or tools.
+  - Effort is `medium` (chat) and `low` (invoice reading); the model default is `high`. Revisit with the live results.
+  - Guards added beyond the first design are listed in `docs/ASSISTANT-V2.md` section 8. Section 7 lists the decisions James still has to confirm.
+  - The migrations were edited in place during this session (they have never run anywhere but the local test database). Once one has run on live, never edit it again: add a new numbered file.
+  - `tests/stack/rest.mjs`, `schema-cache.mjs` and `storage.mjs` are unfinished and untracked on purpose; the tests use `tests/stack/mini.mjs`.
+  - Phase 7 has not started. Deleting the old endpoint and the 8.11 list needs James's OK (removing a feature).

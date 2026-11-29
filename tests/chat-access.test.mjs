@@ -219,3 +219,23 @@ test('the usage log can only grow: a negative row is refused, so nobody can log 
   assert.equal((await t.stack.rpc(f.owner.token, 'casa_ai_allowed', { p_workspace: f.ws })).over, true);
   await t.stack.sql('delete from ai_usage');
 });
+
+test('Phase 5: in a ten-message conversation, message ten still has message two and what became of its card', async () => {
+  const chat = f.villa.sol;
+  const set = obj => Object.entries(obj).map(([field, value]) => ({ field, value: String(value) }));
+  await t.say('Morning', [() => text('Good morning.')], { chat });
+  const two = await t.say('The pool man said the pump at Villa Sol is making a grinding noise', [
+    () => calls([use('propose_job', { action: 'create', target_id: '', set: set({ title: 'Check the grinding pool pump' }), summary: 'Job: check the pool pump' })]), () => text('Here is a job card for the pump.')], { chat });
+  await t.confirm(two.proposals[0].id);
+  for (let i = 3; i <= 9; i++) await t.say('Something else, number ' + i, [() => text('Noted, number ' + i + '.')], { chat });
+  let ten = null;
+  const r = await t.say('About the noise I mentioned earlier: who should look at it?', [body => { ten = body; return text('You said the pool man reported a grinding noise from the pump at Villa Sol. The job for it is saved.'); }], { chat });
+  const flat = ten.messages.map(m => m.content);
+  assert.equal(ten.messages.length, 9 * 2 + 1, 'nine earlier turns and this message');
+  assert.equal(flat[2], 'The pool man said the pump at Villa Sol is making a grinding noise', 'message two, word for word');
+  assert.equal(flat[4], '[App: the card "Job: check the pool pump" was CONFIRMED by the owner and is saved.]\n\nSomething else, number 3', 'and the outcome of its card, on the message that followed');
+  assert.equal(flat[flat.length - 1], 'About the noise I mentioned earlier: who should look at it?');
+  assert.match(r.reply, /grinding noise/);
+  assert.equal(r.summaryRequests.length, 0, 'ten messages fit in the window; nothing was summarised away');
+  await t.stack.rpc(f.owner.token, 'undo_proposal', { p_id: two.proposals[0].id });
+});

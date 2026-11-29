@@ -9,11 +9,21 @@
 --   net           = booked - commission + extras price - extras cost - expenses      (money received is NOT added)
 --   received      = payment lines received inside the period, on stays not deleted and not cancelled
 --   owed          = for every income stay, whatever its dates: rent + extras price - received lines, never below zero
+--   balance       = the same sum for ONE stay, also when it is still an option or an enquiry (not for a cancelled
+--                   or a friends stay). It is what that stay has left to pay; it is never part of a total.
+--
+-- TWO THINGS JAMES WILL SEE CHANGE ON THE DAY THIS RUNS (both follow from "one source for every total"):
+--   1. Net includes extras: + what guests are charged for extras, - what the extras cost (announced before).
+--   2. TODAY's "Income booked" also counts money received that belongs to no stay (the "Money received" rows the old
+--      chat files as an income row). Accounts has always counted them; Today did not. On live there were 2 such rows
+--      on 29 November 2026, so Today's figure for a month that contains one goes up by its amount.
+-- Not changed by this file: the "Still owed" card on Accounts still lists unticked payment lines. The assistant's
+-- "still owed" is the balance of every confirmed stay. See decision 2 in docs/ASSISTANT-V2.md section 7.
 
 -- Money per stay, used by get_totals, get_owed and the assistant's stay search.
 create or replace function public.casa_stay_money(p_workspace uuid)
 returns table (booking_id uuid, rent_cents bigint, extras_price_cents bigint, extras_cost_cents bigint,
-               received_cents bigint, unpaid_lines_cents bigint, owed_cents bigint)
+               received_cents bigint, unpaid_lines_cents bigint, owed_cents bigint, balance_cents bigint)
 language sql stable security invoker set search_path = public, pg_temp as $$
   select b.id,
          coalesce(b.rent_cents, 0)::bigint,
@@ -21,7 +31,13 @@ language sql stable security invoker set search_path = public, pg_temp as $$
          coalesce(x.cost, 0)::bigint,
          coalesce(p.received, 0)::bigint,
          coalesce(p.unpaid, 0)::bigint,
+         -- owed: what counts in a TOTAL of money still owed. Only stays that count as income.
          (case when b.status in ('confirmed','in_stay','completed') and not coalesce(b.friend, false)
+               then greatest(coalesce(b.rent_cents, 0) + coalesce(x.price, 0) - coalesce(p.received, 0), 0)
+               else 0 end)::bigint,
+         -- balance: what THIS stay has left to pay. An option with a rent and no deposit yet has its whole rent left;
+         -- showing 0 there would tell the owner "nothing to pay" and flag every first deposit as too much.
+         (case when b.status <> 'cancelled' and not coalesce(b.friend, false)
                then greatest(coalesce(b.rent_cents, 0) + coalesce(x.price, 0) - coalesce(p.received, 0), 0)
                else 0 end)::bigint
   from bookings b

@@ -57,14 +57,20 @@ For each file in `sql/migrations/`:
 |---|---|---|
 | `005_members_guard.sql` | closes a hole in the live rules: a person invited as "can only look" could make himself owner | nothing. Run this one first, also on its own |
 | `010_helpers.sql` | small helper functions and two read-only views | nothing |
-| `020_status.sql` | one booking status: check-in and check-out are stored as facts | Operations offers six statuses to choose from; "Deposit paid", "Preparing" and "Completed" follow from payments and dates |
-| `030_contacts.sql` | contacts and notes, filled from what is already there | Settings shows Contacts and Notes and rules |
-| `040_totals.sql` | `get_totals`: every total is worked out in the database | Accounts and Today show extras charged and extras cost on their own lines, and Net includes them |
+| `020_status.sql` | one booking status: check-in and check-out are stored as facts | Operations offers six statuses to choose from; "Deposit paid", "Preparing" and "Completed" follow from payments and dates. Run `sql/preview/020_status_preview.sql` first: one result, a few lines saying which bookings change and how the income total moves |
+| `030_contacts.sql` | contacts and notes, filled from what is already there (agencies, guests, and what the old assistant was told to remember) | Settings shows Contacts and Notes and rules. Safe to run again later: it only adds what is new |
+| `040_totals.sql` | `get_totals`: every total is worked out in the database | Accounts and Today show extras charged and extras cost on their own lines, and Net includes them. Today's "Income booked" also counts money received that belongs to no stay, as Accounts always did |
 | `050` to `052` | the new assistant's tables and functions | Settings, Assistant usage shows the real spend. The new assistant itself stays off until Part 4 |
 | `060_access.sql` | invite-only | an account that is in no workspace and on no invite list sees "Not invited yet" |
 
 The site asks the database which migrations are in and only then uses them, so the order of "deploy" and
 "migrate" does not matter: until a migration has run, its part of the app simply stays as it was.
+
+**Why the migrations carry `grant` lines:** since 30 October 2026 Supabase no longer opens a new table to the app by
+itself (changelog 45329). Each migration grants exactly what its row rules allow. The tests run with the same setting.
+
+**Between `040` and Part 4:** decide what "still owed" means (decision 2 in `docs/ASSISTANT-V2.md`, section 7). The
+query there shows the figure for your own data.
 
 **Before `060`:** people who are already members keep their access. To let a NEW owner create a workspace, add
 their Google address first: Supabase, Table Editor, `invites`, Insert row, `email` in lower case. To invite someone

@@ -55,6 +55,7 @@ language sql stable security invoker set search_path = public, pg_temp as $$
     'friend', coalesce(b.friend, false),
     'rent_cents', coalesce(b.rent_cents, 0),
     'paid_cents', coalesce(m_received, 0),
+    -- what this one stay has left to pay (casa_stay_money.balance_cents): also for an option, never for a total
     'owed_cents', coalesce(m_owed, 0),
     'agency_id', b.agency_id,
     'agency', (select a.name from agencies a where a.id = b.agency_id));
@@ -78,7 +79,7 @@ declare
 begin
   if not public.is_member(p_workspace) then raise exception 'not a member of this workspace' using errcode = '42501'; end if;
   with hits as (
-    select b, m.received_cents, m.owed_cents,
+    select b, m.received_cents, m.owed_cents, m.balance_cents,
            case when b.departure >= v_today then 0 else 1 end as bucket,
            case when b.departure >= v_today then b.arrival - v_today else v_today - b.departure end as dist
     from bookings b
@@ -97,7 +98,7 @@ begin
       and (v_from is not null or v_to is not null or v_when = 'past' or v_owing or b.departure >= (v_today - interval '12 months')::date)
       and (not v_owing or m.owed_cents > 0)
   )
-  select coalesce((select jsonb_agg(public.casa_stay_json(h.b, h.received_cents, h.owed_cents, v_today) order by h.bucket, h.dist, (h.b).arrival, (h.b).id)
+  select coalesce((select jsonb_agg(public.casa_stay_json(h.b, h.received_cents, h.balance_cents, v_today) order by h.bucket, h.dist, (h.b).arrival, (h.b).id)
                    from (select * from hits order by bucket, dist, (b).arrival, (b).id limit v_limit) h), '[]'::jsonb),
          (select count(*) from hits)
     into v_rows, v_total;
@@ -116,7 +117,7 @@ begin
   if not found then return null; end if;
   select * into m from casa_stay_money(p_workspace) where booking_id = b.id;
   if b.guest_id is not null then select * into g from guests where id = b.guest_id; end if;
-  v := public.casa_stay_json(b, m.received_cents, m.owed_cents, v_today) || jsonb_build_object(
+  v := public.casa_stay_json(b, m.received_cents, m.balance_cents, v_today) || jsonb_build_object(
     'extras_price_cents', m.extras_price_cents, 'extras_cost_cents', m.extras_cost_cents,
     'commission_bps', b.commission_bps, 'commission_cents', coalesce(b.commission_cents, 0),
     'deposit_cents', coalesce(b.deposit_cents, 0), 'guest_count', b.guest_count, 'notes', b.notes,

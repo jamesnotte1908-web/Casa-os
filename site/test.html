@@ -1,0 +1,64 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Casa OS — assistant test</title>
+<style>body{font-family:system-ui;padding:20px;max-width:640px;margin:0 auto;background:#F6F3EE;color:#1C1A17}button{min-height:48px;padding:0 16px;border-radius:12px;border:none;background:#1C1A17;color:#fff;font-size:16px;font-weight:700;margin:6px 6px 6px 0;cursor:pointer}pre{background:#fff;border:1px solid #E7E1D7;border-radius:12px;padding:12px;white-space:pre-wrap;word-break:break-word;font-size:13px}h1{font-size:22px}</style>
+</head><body>
+<h1>Assistant connection test</h1>
+<p>Press <b>Run all</b>. Each step says PASS or exactly what to fix.</p>
+<button id="run">Run all</button>
+<pre id="out">Loading…</pre>
+<script src="./config.js"></script>
+<script>
+(function () {
+  var out = document.getElementById('out');
+  var log = function (m) { out.textContent += '\n' + m; };
+  window.onerror = function (m, s, l) { log('PAGE ERROR: ' + m + ' (line ' + l + ')'); };
+  var cfg = window.CASA_CONFIG;
+  if (!cfg) { out.textContent = 'FAIL: config.js did not load. Is config.js in the same folder as test.html?'; return; }
+  out.textContent = 'WORKER_URL = ' + cfg.WORKER_URL + '\nSUPABASE_URL = ' + cfg.SUPABASE_URL + '\nThis page origin = ' + location.origin;
+
+  function getToken() {
+    // Supabase stores the session in localStorage under sb-<ref>-auth-token
+    var ref = (cfg.SUPABASE_URL.match(/https:\/\/([^.]+)\./) || [])[1];
+    var raw = localStorage.getItem('sb-' + ref + '-auth-token');
+    if (!raw) return null;
+    try { var s = JSON.parse(raw); return s.access_token || (s.currentSession && s.currentSession.access_token) || null; } catch (e) { return null; }
+  }
+
+  async function run() {
+    out.textContent = 'WORKER_URL = ' + cfg.WORKER_URL + '\nSUPABASE_URL = ' + cfg.SUPABASE_URL + '\nThis page origin = ' + location.origin;
+    // 1
+    log('\n[1] Worker reachable + CORS …');
+    var health;
+    try {
+      var r1 = await fetch(cfg.WORKER_URL + '/health');
+      health = await r1.json();
+      log('status ' + r1.status + ' → ' + JSON.stringify(health));
+      if (health.origin_ok === undefined) log('NOTE: Worker is running the OLD code. Paste the new worker.js and Deploy — then CORS will be reported here.');
+      else log(health.origin_ok === 'yes' ? 'PASS: Worker live, CORS allows this site. Filing model: ' + (health.provider || 'gemini') + '' : 'FAIL: ALLOWED_ORIGINS on Worker is "' + health.allowed + '" — set it to ' + location.origin + ' and Deploy.');
+    } catch (e) { log('FAIL: ' + e.message + '\nThe browser blocked the call. Either WORKER_URL is wrong, the Worker is not deployed, or ALLOWED_ORIGINS does not include ' + location.origin + '.'); return; }
+    // 2
+    log('\n[2] Signed in? …');
+    var token = getToken();
+    if (!token) { log('FAIL: no login found on this device. Open the main site, sign in with Google, then come back to /test.html in the SAME browser.'); return; }
+    var r2 = await fetch(cfg.SUPABASE_URL + '/auth/v1/user', { headers: { Authorization: 'Bearer ' + token, apikey: cfg.SUPABASE_ANON_KEY } });
+    if (!r2.ok) { log('FAIL: Supabase rejected the token (' + r2.status + '). Sign out and in again on the main site, then retry.'); return; }
+    var u = await r2.json(); log('PASS: signed in as ' + u.email);
+    // 3
+    log('\n[3] Ask Gemini through the Worker …');
+    var body = { messages: [{ role: 'user', text: 'paid the gardener 200 euros cash today' }], context: { today: new Date().toISOString().slice(0, 10), activeHouse: 'h1', houses: [{ id: 'h1', name: 'Test villa', short: 'Test' }], agencies: [], vendors: [], tasks: [], facts: [] }, draft: null, questionsAsked: 0 };
+    try {
+      var t0 = Date.now();
+      var r3 = await fetch(cfg.WORKER_URL + '/ai/intake', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(body) });
+      var txt = await r3.text();
+      log('status ' + r3.status + ' in ' + (Date.now() - t0) + 'ms\n' + txt.slice(0, 1500));
+      if (r3.status === 401) log('FAIL: Worker rejected the login. Worker secrets SUPABASE_URL / SUPABASE_ANON_KEY must equal the values in config.js.');
+      else if (r3.status === 500) log('FAIL: ' + txt);
+      else if (r3.status === 429 || r3.status === 503) log('BUSY: Google\u2019s servers are overloaded right now (free tier). Your setup is correct \u2014 press Run all again in a minute. Enabling billing at aistudio.google.com removes this.');
+      else if (r3.status === 502) log('FAIL: Gemini rejected the call — read the message above. Usually the API key or the GEMINI_MODEL name.');
+      else if (r3.ok) log('\nPASS: the assistant works end to end. Chat, microphone and photos all use this same door.');
+    } catch (e) { log('FAIL: ' + e.message + ' → browser blocked the POST. ALLOWED_ORIGINS must be exactly ' + location.origin + '.'); }
+  }
+  document.getElementById('run').onclick = function () { run().catch(function (e) { log('ERROR: ' + e.message); }); };
+  log('\nReady — press Run all.');
+})();
+</script></body></html>

@@ -1,0 +1,609 @@
+// Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
+import { html } from './h.js?vmud6uo9u';
+import { useState, useEffect, useRef } from 'preact/hooks';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today } from './lib.js?vmud6uo9u';
+import { Chips, Mic, Camera, Arrow, DateField } from './ui.js?vmud6uo9u';
+import { clashesFor, ClashSheet } from './forms.js?vmud6uo9u';
+import * as db from './db.js?vmud6uo9u';
+import * as ai from './ai.js?vmud6uo9u';
+import { ensureStayTasks, savePreference, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vmud6uo9u';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vmud6uo9u';
+
+function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
+const MAX_Q = 6;
+const fmtClock = s => String(Math.floor(s / 60)).padStart(1, '0') + ':' + String(s % 60).padStart(2, '0');
+
+function context(S) {
+  return {
+    today: today(),
+    language: LANG_NAME[getLang()] || 'English',
+    activeHouse: S.activeHouse === 'all' ? null : S.activeHouse,
+    houses: S.houses.map(h => ({ id: h.id, name: h.name, short: h.short_name })),
+    agencies: S.agencies.map(a => ({ name: a.name, commission_pct: a.commission_bps ? a.commission_bps / 100 : null })),
+    vendors: [...new Set(S.expenses.map(e => e.vendor).filter(Boolean))].slice(-40),
+    tasks: S.tasks.filter(t => t.status === 'open' && !t.deleted_at).slice(-40).map(t => ({ id: t.id, title: t.title, house: (S.houses.find(h => h.id === t.house_id) || {}).short_name, due: t.due, who: t.assignee })),
+    stays: S.bookings.filter(b => !b.deleted_at && b.status !== 'cancelled' && b.departure >= today()).slice(0, 20).map(b => ({ guest: b.guest_name, house: (S.houses.find(h => h.id === b.house_id) || {}).short_name, arrival: b.arrival, departure: b.departure, friend: !!b.friend, status: b.status })),
+    facts: S.facts.filter(f => f.active && !(f.value && f.value.people_name)).map(f => f.label),
+    people: S.facts.filter(f => f.active && f.value && f.value.people_name).map(f => ({ name: f.value.people_name, is: f.value.people_role })),
+    bookings: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && b.departure >= today()).map(b => ({ id: b.id, guest: b.guest_name, house: (S.houses.find(h => h.id === b.house_id) || {}).short_name, villa: (S.houses.find(h => h.id === b.house_id) || {}).short_name, arrival: b.arrival, departure: b.departure, check_in: b.check_in_time || '15:00', check_out: b.check_out_time || '11:00', friend: b.friend, ops_status: opsStatusOf(b, today()), source: b.source_channel || 'direct' })),
+    guests: (S.guests || []).map(g => ({ name: g.name, vip: g.vip, preferences: (g.preferences || []).map(p => p.key + ': ' + p.value) })),
+    ops: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && b.departure >= today()).slice(0, 12).map(b => { const bd = stayBundle(S, b); const tv = turnoverFor(S, b); return { booking_id: b.id, guest: b.guest_name, checkin_pending: bd.checkin.filter(x => x.status !== 'completed').map(x => x.title), checkout_pending: bd.checkout.filter(x => x.status !== 'completed').map(x => x.title), problems: bd.tasks.filter(x => x.status === 'problem').map(x => x.title), services: bd.services.map(s => ({ id: s.id, name: s.name, date: s.date, time: s.time, status: s.status })), events: bd.events.map(e => ({ id: e.id, name: e.name, date: e.date, time: e.start_time })), open_requests: bd.requests.filter(r => r.status !== 'completed').map(r => ({ id: r.id, text: r.text, status: r.status })), turnover_hours: tv && tv.hours !== null ? tv.hours : null }; }),
+    expenses: S.expenses.filter(e => !e.deleted_at).slice(-10).map(e => ({ id: e.id, vendor: e.vendor, amount: e.gross_cents / 100, date: e.date })),
+    money_summary: (() => { const T = today(); const y = T.slice(0, 4), m = T.slice(0, 7); const ex = S.expenses.filter(e => !e.deleted_at); const inc = S.bookings.filter(b => !b.deleted_at && !b.friend && ['confirmed', 'in_stay', 'completed'].includes(b.status)); const byCat = {}; ex.filter(e => (e.date || '').startsWith(y)).forEach(e => { byCat[e.category] = (byCat[e.category] || 0) + e.gross_cents / 100; }); const byHouse = {}; inc.filter(b => (b.arrival || '').startsWith(y)).forEach(b => { const h = (S.houses.find(x => x.id === b.house_id) || {}).short_name || '?'; byHouse[h] = (byHouse[h] || 0) + b.rent_cents / 100; }); const due = []; inc.forEach(b => (b.payments || []).forEach(p => { if (!p.received) due.push({ guest: b.guest_name, label: p.label, amount: (p.amount || 0) / 100, due: p.due }); })); return { year: y, expenses_by_category_this_year: byCat, expenses_this_month: ex.filter(e => (e.date || '').startsWith(m)).reduce((n, e) => n + e.gross_cents / 100, 0), income_by_villa_this_year: byHouse, payments_still_owed: due.slice(0, 10) }; })()
+  };
+}
+
+// what the card shows for a proposal
+function fieldRows(S, p) {
+  const f = p.fields || {}; const src = {}; (p.field_sources || []).forEach(x => { src[x.field] = x.source; });
+  const H = id => (S.houses.find(h => h.id === id) || {}).name;
+  const rows = [];
+  const add = (key, label, val, type, choices) => rows.push({ key, label, val, type: type || 'text', choices, source: src[key] });
+  const houseChoices = S.houses.map(h => ({ value: h.id, label: h.short_name }));
+  if (p.kind === 'create_booking') {
+    add('house_id', 'Villa', H(f.house_id) || 'Not set', 'choice', houseChoices);
+    add('arrival', 'First night', f.arrival ? fmtFull(f.arrival) : 'Not set', 'date');
+    add('departure', 'Leaves', f.departure ? fmtFull(f.departure) + (f.arrival ? ' · ' + diff(f.arrival, f.departure) + ' nights' : '') : 'Not set', 'date');
+    add('guest_name', 'Guest', f.guest_name || 'Not given yet', 'text');
+    add('friend', 'Who', f.friend ? 'Friends or family — no rent' : 'Paying guest', 'choice', [{ value: false, label: 'Paying guest' }, { value: true, label: 'Friend or family' }]);
+    if (!f.friend) {
+      add('rent', 'Rent', f.rent != null ? fmt(Math.round(f.rent * 100)) : 'Not set', 'money');
+      add('agency_name', 'Agency', f.agency_name || 'Direct', 'text');
+      add('commission_pct', 'Commission', f.commission_pct != null ? f.commission_pct + '%' + (f.rent != null ? ' · ' + fmt(applyBps(Math.round(f.rent * 100), Math.round(f.commission_pct * 100))) : '') : (f.agency_name ? 'Not set' : '—'), 'number');
+      add('deposit', 'Deposit', f.deposit != null ? fmt(Math.round(f.deposit * 100)) : 'None', 'money');
+    }
+    add('guest_count', 'Guests', f.guest_count != null ? String(f.guest_count) : 'Not set', 'number');
+    add('status', 'Status', f.status === 'confirmed' ? 'Confirmed' : f.status === 'enquiry' ? 'Enquiry' : 'Option', 'choice', [{ value: 'enquiry', label: 'Enquiry' }, { value: 'option', label: 'Option' }, { value: 'confirmed', label: 'Confirmed' }]);
+  } else if (p.kind === 'create_expense') {
+    add('amount', 'Total', f.amount != null ? (f.currency && f.currency !== 'EUR' ? f.currency + ' ' + f.amount + ' — not converted' : fmt(Math.round(f.amount * 100), true)) : 'Not set', 'money');
+    add('vendor', 'Paid to', f.vendor || 'Not set', 'text');
+    add('category', 'Category', cat(f.category).l, 'choice', Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l })));
+    add('house_id', 'Villa', H(f.house_id) || 'Not set', 'choice', houseChoices);
+    add('date', 'Date', f.date ? fmtFull(f.date) : 'Not set', 'date');
+    add('method', 'Paid by', f.method ? f.method.replace('_', ' ') : 'Not set', 'choice', [['cash', 'Cash'], ['transfer', 'Transfer'], ['card', 'Card'], ['direct_debit', 'Direct debit']].map(([value, label]) => ({ value, label })));
+    if (f.invoice_number) add('invoice_number', 'Invoice number', f.invoice_number, 'text');
+    if (f.net != null) add('net', 'Base imponible', fmt(Math.round(f.net * 100), true), 'readonly');
+    if (f.vat != null) add('vat', 'IVA' + (f.vat_pct != null ? ' ' + f.vat_pct + '%' : ''), fmt(Math.round(f.vat * 100), true), 'readonly');
+    add('description', 'Description', f.description || 'Not set', 'text');
+  } else if (p.kind === 'add_extra') {
+    const bk = S.bookings.find(b => b.id === f.booking_id);
+    add('extra_label', 'Extra', f.extra_label || 'Not set', 'text');
+    add('guest_name', 'For', bk ? bk.guest_name + ' · ' + fmtDay(bk.arrival) + ' to ' + fmtDay(bk.departure) : (f.guest_name || 'Not set'), bk ? 'readonly' : 'text');
+    add('extra_cost', 'Costs you', f.extra_cost != null ? fmt(Math.round(f.extra_cost * 100)) : 'Not set', 'money');
+    add('extra_price', 'You charge', f.extra_price != null ? fmt(Math.round(f.extra_price * 100)) : 'Not set', 'money');
+    add('margin_view', 'Margin', f.extra_cost != null && f.extra_price != null ? fmt(Math.round((f.extra_price - f.extra_cost) * 100)) : '—', 'readonly');
+    add('house_id', 'Villa', H(f.house_id) || 'Not set', 'choice', houseChoices);
+  } else if (p.kind === 'record_payment') {
+    add('amount', 'Received', f.amount != null ? (f.currency && f.currency !== 'EUR' ? f.currency + ' ' + f.amount + ' — not converted' : fmt(Math.round(f.amount * 100), true)) : 'Not set', 'money');
+    add('guest_name', 'From', f.guest_name || 'Not set', 'text');
+    add('payment_label', 'For', f.payment_label || 'Not set', 'choice', ['Deposit', 'Balance', 'Extra', 'Tip', 'Other'].map(v => ({ value: v, label: v })));
+    add('house_id', 'Villa', H(f.house_id) || 'Not set', 'choice', houseChoices);
+    add('date', 'Date', f.date ? fmtFull(f.date) : 'Not set', 'date');
+    add('method', 'Paid by', f.method ? f.method.replace('_', ' ') : 'Not set', 'choice', [['cash', 'Cash'], ['transfer', 'Transfer'], ['card', 'Card']].map(([value, label]) => ({ value, label })));
+    const bk = S.bookings.find(b => b.id === f.booking_id);
+    add('booking_view', 'Goes to', bk ? bk.guest_name + ' · ' + fmtDay(bk.arrival) : 'Recorded as income for the villa', 'readonly');
+  } else if (p.kind === 'send_message') {
+    add('channel', 'Send by', f.channel === 'whatsapp' ? 'WhatsApp' : f.channel === 'email' ? 'Email' : 'Not set', 'choice', [{ value: 'email', label: 'Email' }, { value: 'whatsapp', label: 'WhatsApp' }]);
+    add('to', f.channel === 'whatsapp' ? 'Number' : 'To', f.to || 'Not set', 'text');
+    if (f.channel !== 'whatsapp') add('subject', 'Subject', f.subject || 'Not set', 'text');
+    add('message', 'Message', f.message || 'Not set', 'text');
+  } else if (p.kind === 'add_service' || p.kind === 'add_event' || p.kind === 'add_request' || p.kind === 'set_status' || p.kind === 'set_source' || p.kind === 'remember_preference' || p.kind === 'update_service' || p.kind === 'update_request' || p.kind === 'update_stay_task') {
+    const stayChoices = S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && b.departure >= today()).map(b => ({ value: b.id, label: b.guest_name + ' · ' + (H(b.house_id) || '') }));
+    const bk = S.bookings.find(b => b.id === f.booking_id);
+    const stayLabel = bk ? bk.guest_name + ' · ' + H(bk.house_id) + ' · ' + fmtDay(bk.arrival) : 'Not set';
+    if (p.kind !== 'remember_preference' && p.kind !== 'update_service' && p.kind !== 'update_request' && p.kind !== 'update_stay_task') add('booking_id', 'Stay', stayLabel, 'choice', stayChoices);
+    if (p.kind === 'add_service') { add('service_name', 'Service', f.service_name || 'Not set', 'text'); add('date', 'Date', f.date ? fmtFull(f.date) : 'Not set', 'date'); add('time', 'Time', f.time || 'Not set', 'text'); add('provider', 'Provider', f.provider || 'Not set', 'text'); add('price', 'Charged to guest', f.price != null ? fmt(Math.round(f.price * 100)) : 'Not set', 'money'); add('cost', 'Costs you', f.cost != null ? fmt(Math.round(f.cost * 100)) : 'Not set', 'money'); }
+    if (p.kind === 'add_event') { add('event_name', 'Event', f.event_name || 'Not set', 'text'); add('date', 'Date', f.date ? fmtFull(f.date) : 'Not set', 'date'); add('start_time', 'Start', f.start_time || 'Not set', 'text'); add('end_time', 'End', f.end_time || 'Not set', 'text'); add('location', 'Where', f.location || 'Not set', 'text'); }
+    if (p.kind === 'add_request') { add('request_text', 'Request', f.request_text || 'Not set', 'text'); add('assignee', 'Who handles it', f.assignee || 'Not set', 'text'); }
+    if (p.kind === 'set_status') add('ops_status', 'New status', f.ops_status ? opsLabel(f.ops_status) : 'Not set', 'choice', ['inquiry','tentative','confirmed','deposit_paid','preparing','checked_in','checked_out','completed','cancelled'].map(v => ({ value: v, label: opsLabel(v) })));
+    if (p.kind === 'set_source') add('source_channel', 'Source', f.source_channel ? sourceLabel(f.source_channel) : 'Not set', 'choice', ['direct','airbnb','booking_com','agency','referral','returning','other'].map(v => ({ value: v, label: sourceLabel(v) })));
+    if (p.kind === 'remember_preference') { add('people_name', 'Guest', f.people_name || 'Not set', 'text'); add('preference_key', 'Type', f.preference_key || 'other', 'choice', ['allergy','diet','children','mobility','bedroom','drinks','temperature','privacy','birthday','anniversary','vip','other'].map(v => ({ value: v, label: v }))); add('preference_value', 'Remember', f.preference_value || 'Not set', 'text'); }
+    if (p.kind === 'update_service') { const sv = (S.guest_services || []).find(x => x.id === f.service_id); add('target', 'Service', sv ? sv.name : 'Not found', 'readonly'); add('service_status', 'Status', f.service_status || 'unchanged', 'choice', ['requested','booked','confirmed','delivered','cancelled'].map(v => ({ value: v, label: v }))); if (f.price != null) add('price', 'Charged to guest', fmt(Math.round(f.price * 100)), 'money'); }
+    if (p.kind === 'update_request') { const rq = (S.guest_requests || []).find(x => x.id === f.request_id); add('target', 'Request', rq ? rq.text : 'Not found', 'readonly'); add('request_status', 'Status', f.request_status || 'unchanged', 'choice', ['received','assigned','in_progress','completed'].map(v => ({ value: v, label: v.replace('_', ' ') }))); }
+    if (p.kind === 'update_stay_task') { const stt = (S.stay_tasks || []).find(x => x.id === f.stay_task_id); add('target', 'Task', stt ? stt.title : 'Not found', 'readonly'); add('stay_task_status', 'Status', f.stay_task_status || 'unchanged', 'choice', ['pending','in_progress','completed','problem'].map(v => ({ value: v, label: v.replace('_', ' ') }))); }
+  } else if (p.kind === 'create_task') {
+    add('title', 'Job', f.title || 'Not set', 'text');
+    add('house_id', 'Villa', H(f.house_id) || 'All villas', 'choice', houseChoices);
+    add('task_category', 'Type', f.task_category ? cat(f.task_category).l : 'Not set', 'choice', Object.keys(CATS).slice(0, 16).map(k => ({ value: k, label: CATS[k].l })));
+    add('due', 'Due', f.due ? fmtFull(f.due) : 'No date', 'date');
+    add('assignee', 'Who', f.assignee || 'Unassigned', 'text');
+  } else if (p.kind === 'complete_task') {
+    const t = S.tasks.find(x => x.id === f.task_id);
+    add('title', 'Job', t ? t.title : (f.title || 'Not matched'), 'readonly');
+    add('amount', 'Cost', f.amount != null ? fmt(Math.round(f.amount * 100)) : 'No cost', 'money');
+  } else if (p.kind === 'update_booking' || p.kind === 'delete_booking') {
+    const b = S.bookings.find(x => x.id === f.booking_id);
+    add('target', 'Booking', b ? b.guest_name + ' · ' + fmtDay(b.arrival) + ' to ' + fmtDay(b.departure) : 'Not found', 'readonly');
+    if (p.kind === 'update_booking') { if (f.arrival) add('arrival', 'New first night', fmtFull(f.arrival), 'date'); if (f.departure) add('departure', 'New last day', fmtFull(f.departure), 'date'); if (f.rent != null) add('rent', 'New rent', fmt(Math.round(f.rent * 100)), 'money'); if (f.guest_name) add('guest_name', 'New name', f.guest_name, 'text'); if (f.status) add('status', 'New status', f.status, 'text'); if (f.guest_count != null) add('guest_count', 'Guests', String(f.guest_count), 'number'); if (f.house_id) add('house_id', 'Move to', H(f.house_id), 'choice', houseChoices); }
+  } else if (p.kind === 'update_task' || p.kind === 'delete_task') {
+    const t = S.tasks.find(x => x.id === f.task_id);
+    add('target', 'Job', t ? t.title : 'Not found', 'readonly');
+    if (p.kind === 'update_task') { if (f.title) add('title', 'New title', f.title, 'text'); if (f.due) add('due', 'New date', fmtFull(f.due), 'date'); if (f.assignee) add('assignee', 'Who', f.assignee, 'text'); if (f.task_category) add('task_category', 'Type', cat(f.task_category).l, 'choice', Object.keys(CATS).slice(0, 16).map(k => ({ value: k, label: CATS[k].l }))); }
+  } else if (p.kind === 'update_expense' || p.kind === 'delete_expense') {
+    const e = S.expenses.find(x => x.id === f.expense_id);
+    add('target', 'Expense', e ? (e.vendor || 'Expense') + ' · ' + fmt(e.gross_cents) + ' · ' + fmtDay(e.date) : 'Not found', 'readonly');
+    if (p.kind === 'update_expense') { if (f.amount != null) add('amount', 'New total', fmt(Math.round(f.amount * 100), true), 'money'); if (f.vendor) add('vendor', 'Paid to', f.vendor, 'text'); if (f.category) add('category', 'Category', cat(f.category).l, 'choice', Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }))); if (f.date) add('date', 'Date', fmtFull(f.date), 'date'); if (f.method) add('method', 'Paid by', f.method, 'text'); }
+  } else if (p.kind === 'remember_fact') {
+    add('fact_label', 'Remember', f.fact_label || p.summary, 'text');
+    if (f.people_name) add('people_role', f.people_name + ' is', f.people_role || 'unknown', 'text');
+  } else if (p.kind === 'export_csv') {
+    add('house_id', 'Villa', f.house_id ? H(f.house_id) : 'All villas', 'choice', houseChoices.concat([{ value: null, label: 'All villas' }]));
+    add('period', 'Dates', f.period === 'year' ? 'This year' : f.period === 'all' ? 'All time' : 'This month', 'choice', [{ value: 'this_month', label: 'This month' }, { value: 'year', label: 'This year' }, { value: 'all', label: 'All time' }]);
+  } else if (p.kind === 'add_note') {
+    add('note', 'Note', f.note || p.summary, 'text');
+    add('house_id', 'Villa', H(f.house_id) || 'All villas', 'choice', houseChoices);
+  }
+  return rows;
+}
+const TITLES = { add_service: 'Guest service', add_event: 'Event', add_request: 'Guest request', remember_preference: 'Guest preference', set_status: 'Stay status', set_source: 'Booking source', update_service: 'Service update', update_request: 'Request update', update_stay_task: 'Prep task', add_extra: 'Extra for a guest', send_message: 'Message to send', record_payment: 'Money received', create_booking: 'Booking', create_expense: 'Expense', create_task: 'Job', complete_task: 'Job done', remember_fact: 'Remember this', export_csv: 'For your accountant', add_note: 'Note', update_booking: 'Change a booking', update_task: 'Change a job', update_expense: 'Change an expense', delete_booking: 'Remove a booking', delete_task: 'Remove a job', delete_expense: 'Remove an expense' };
+const SAVE = { add_service: 'Confirm service', add_event: 'Confirm event', add_request: 'Confirm request', remember_preference: 'Yes, remember it', set_status: 'Confirm status', set_source: 'Confirm source', update_service: 'Confirm', update_request: 'Confirm', update_stay_task: 'Confirm', add_extra: 'Add the extra', send_message: 'Open and send', record_payment: 'Confirm payment received', create_booking: 'Confirm booking', create_expense: 'Confirm expense', create_task: 'Confirm job', complete_task: 'Confirm', remember_fact: 'Yes, remember it', export_csv: 'Make the file', add_note: 'Keep the note', update_booking: 'Apply the change', update_task: 'Apply the change', update_expense: 'Apply the change', delete_booking: 'Yes, remove it', delete_task: 'Yes, remove it', delete_expense: 'Yes, remove it' };
+
+export function Chat({ S, open, toast }) {
+  const T = today();
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setBusy(false); }, []);
+  useEffect(() => { if (!busy) return; const t0 = setTimeout(() => { setBusy(false); toast(t('That took too long — try again')); }, 40000); return () => clearTimeout(t0); }, [busy]); // busy watchdog
+  useEffect(() => { if (session && session.cardMsgId && S.messages.length && !S.messages.some(m => m.id === session.cardMsgId) && !local.some(m => m.id === session.cardMsgId)) setSession(s => s ? Object.assign({}, s, { cardMsgId: null }) : s); }, [S.messages.length]);
+  const [rec, setRec] = useState(null);       // { locked }
+  const [transcriptReady, setTranscriptReady] = useState(false);
+  const [recSec, setRecSec] = useState(0);
+  useEffect(() => { if (!rec) { setRecSec(0); return; } const t0 = Date.now(); const iv = setInterval(() => setRecSec(Math.floor((Date.now() - t0) / 1000)), 250); return () => clearInterval(iv); }, [!!rec]);
+  const [atBottom, setAtBottom] = useState(true);
+  const atBottomRef = useRef(true);
+  useEffect(() => { const m = document.querySelector('.main'); if (!m) return; let raf = 0; const h = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; const v = m.scrollHeight - m.scrollTop - m.clientHeight < 200; if (atBottomRef.current !== v) { atBottomRef.current = v; setAtBottom(v); } }); }; m.addEventListener('scroll', h, { passive: true }); return () => { m.removeEventListener('scroll', h); if (raf) cancelAnimationFrame(raf); }; }, []);
+  const sessKey = 'casa.session.' + S.ws.id + '.' + (localStorage.getItem('casa.chat.' + S.ws.id) || 'general');
+  const sessKeyRef = useRef(sessKey);
+  const [session, setSessionRaw] = useState(() => { try { const s0 = JSON.parse(localStorage.getItem(sessKey) || 'null'); const s = s0 && s0.proposal && /^(remember_|answer|chat|unclear)/.test(s0.proposal.kind || '') ? null : s0; return s && s.proposal ? Object.assign(s, { image: null, pendingRetry: false }) : null; } catch (e) { return null; } });
+  const plain = (o) => { try { return JSON.parse(JSON.stringify(o, (k, v) => (k === 'image' || k === 'file' || k === 'blob' || (v && typeof v === 'object' && (v.nodeType || v.__v || v.constructor && /^(HTML|Event|Window)/.test(v.constructor.name || '')))) ? undefined : v)); } catch (e) { return null; } };
+  const setSession = (v) => { setSessionRaw(prev => { const next0 = typeof v === 'function' ? v(prev) : v; const next = next0 ? (plain(next0) || null) : null; try { if (next && next.proposal) localStorage.setItem(sessKey, JSON.stringify(next)); else localStorage.removeItem(sessKey); } catch (e) {} return next; }); };
+  const [clash, setClash] = useState(null);
+  const recorder = useRef(null); const pressAt = useRef(0); const fileRef = useRef(null); const taRef = useRef(null); const mainRef = useRef(null);
+  const wsId = S.ws.id, houseCtx = S.activeHouse === 'all' ? null : S.activeHouse;
+
+  const [local, setLocal] = useState([]); // messages shown instantly, before Supabase confirms
+  const merged = S.messages.concat(local.filter(l => !S.messages.some(m => m.id === l.id)));
+  const [localChats, setLocalChats] = useState([]);
+  const [hiddenChats, setHiddenChats] = useState([]);
+  const chats = (S.chats || []).concat(localChats.filter(l => !(S.chats || []).some(x => x.id === l.id))).slice().sort((a, b) => a.created_at < b.created_at ? -1 : 1).filter(x => !hiddenChats.includes(x.id));
+  const [chatId, setChatId] = useState(localStorage.getItem('casa.chat.' + S.ws.id) || null);
+  const currentChat = chats.find(x => x.id === chatId) || null;
+  useEffect(() => { if (chatId) localStorage.setItem('casa.chat.' + S.ws.id, chatId); else localStorage.removeItem('casa.chat.' + S.ws.id); }, [chatId]);
+  const [chatMenu, setChatMenu] = useState(false);
+  const [renaming, setRenaming] = useState(null);
+  const [newChat, setNewChat] = useState(null);
+  const [confirmChat, setConfirmChat] = useState(null);
+  async function createChat() { const name = (newChat || '').trim(); if (!name) { setNewChat(null); return; } const id = crypto.randomUUID(); const row = { id, workspace_id: wsId, name, created_by: S.user.id, created_at: new Date().toISOString() }; setLocalChats(l => l.concat([row])); setChatId(id); setNewChat(null); try { await db.insert('chats', row); } catch (e) { setLocalChats(l => l.filter(x => x.id !== id)); setChatId(null); toast(/chats|relation|schema|column/i.test(e.message) ? t('Run fix-3-chats-live.sql in Supabase first') : e.message); } }
+  const visible = merged.filter(m => (S.activeHouse === 'all' ? (!m.house_id || (m.role === 'app' && merged.some(u => u.role === 'user' && !u.house_id && Math.abs(new Date(u.created_at) - new Date(m.created_at)) < 120000))) : m.house_id === S.activeHouse) && ((m.chat_id || null) === (currentChat ? currentChat.id : null))).sort((a, b) => a.created_at < b.created_at ? -1 : 1);
+  const [hidden, setHidden] = useState({});
+  const [selMsg, setSelMsg] = useState(null); const pressT = useRef(null);
+  useEffect(() => { if (local.length && local.some(x => S.messages.some(m => m.id === x.id))) setLocal(l => l.filter(x => !S.messages.some(m => m.id === x.id))); }, [S.messages.length]);
+  const lastQ = visible.filter(m => m.kind === 'question').slice(-1)[0];
+  const toBottom = (smooth) => { const m = document.querySelector('.main'); if (m) m.scrollTo({ top: m.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); };
+  useEffect(() => { let n = 0; let id; const step = () => { toBottom(false); if (++n < 6) id = setTimeout(step, 120); }; id = setTimeout(step, 0); return () => clearTimeout(id); }, []);
+  const lastId = visible.length ? visible[visible.length - 1].id : null;
+  useEffect(() => { requestAnimationFrame(() => toBottom(true)); }, [lastId, busy]);
+  useEffect(() => { const t = taRef.current; if (!t) return; const prev = t.style.height; t.style.height = '46px'; const h = t.value ? Math.min(132, Math.max(46, t.scrollHeight)) : 46; const next = h + 'px'; t.style.height = prev && prev !== '46px' && !t.value ? '46px' : next; t.style.overflowY = h >= 132 ? 'auto' : 'hidden'; }, [input]);
+
+  const push = async (m) => {
+    const row = Object.assign({ id: crypto.randomUUID(), created_at: new Date().toISOString(), workspace_id: wsId, house_id: houseCtx, record_house: m.house_id !== undefined ? m.house_id : houseCtx, user_id: S.user.id, kind: 'text', body: {}, chat_id: currentChat ? currentChat.id : null }, m);
+    if (row.record_house && row.record_house !== row.house_id) row.body = Object.assign({}, row.body || {}, { record_house: row.record_house }); delete row.record_house;
+    setLocal(l => l.concat([row]));
+    db.insert('messages', row).catch(e => { console.warn('message not saved', e); if (!push.warned) { push.warned = true; toast('Working, but the thread is not being saved: ' + (e.message || 'database error')); } });
+    return row;
+  };
+  const patch = (id, changes) => {
+    setLocal(l => l.map(x => x.id === id ? Object.assign({}, x, changes, { body: Object.assign({}, x.body, changes.body || {}) }) : x));
+    if (S.messages.some(m => m.id === id)) setLocalOverride(id, changes);
+    return db.update('messages', id, changes).catch(e => console.warn('message not updated', e));
+  };
+  const [overrides, setOverrides] = useState({});
+  const setLocalOverride = (id, changes) => setOverrides(o => Object.assign({}, o, { [id]: Object.assign({}, o[id] || {}, changes, { body: Object.assign({}, (o[id] || {}).body || {}, changes.body || {}) }) }));
+  const logAi = (u) => db.insert('ai_log', { workspace_id: wsId, user_id: S.user.id, model: u.model, input_tokens: u.input, output_tokens: u.output, latency_ms: u.latency_ms }).catch(() => {});
+
+  const threadForSave = () => visible.slice(-12).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.kind === 'card' ? '(showed a card: ' + (m.body.summary || '') + ')' : m.kind === 'saved' ? '(saved: ' + (m.body.chip || '') + ')' : (m.body && m.body.text) || '' })).filter(m => m.text);
+  async function run(sess0) {
+    let sess = Object.assign({ messages: [], image: null, proposal: null, asked: 0, askedFields: [], answered: [], skipped: [] }, sess0 || {});
+    if (!Array.isArray(sess.messages)) sess.messages = [];
+    setBusy(true);
+    try {
+      const thread = visible.slice(-30).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.kind === 'card' ? '(showed a card to confirm: ' + (m.body.summary || '') + ')' : m.kind === 'saved' ? '(saved: ' + (m.body.chip || '') + ')' : m.kind === 'question' ? (m.body.text || '') : m.kind === 'photo' ? '(sent a photo of an invoice)' : (m.body && m.body.text) || '' })).filter(m => m.text);
+      const res = await ai.intake({ state: sess.state || null, workspaceId: S.ws.id, chatId: (typeof chatId !== 'undefined' && chatId) || localStorage.getItem('casa.chat.' + S.ws.id) || 'general', justSaved: !!sess.justSaved, messages: thread.concat(sess.messages.filter(m => !thread.some(t2 => t2.text === m.text))).slice(-40), image: sess.image, context: context(S), draft: sess.proposal ? sess.proposal.fields : null, draftKind: sess.proposal ? sess.proposal.kind : null, questionsAsked: sess.asked, answeredFields: sess.answered || [], skipped: sess.skipped || [], answerField: sess.answerField || null, answerValue: sess.answerValue || null, unresolved: sess.proposal ? sess.proposal.unresolved : [], askedFields: visible.filter(m => m.kind === 'question' && m.body && m.body.field).map(m => m.body.field), typedWhileOpen: sess.typedWhileOpen || null });
+      sess = Object.assign({}, sess, { answerField: null, answerValue: null });
+      logAi(res.usage);
+      const extra = Array.isArray(res.proposals) ? res.proposals.slice(1) : [];
+      sess.state = res.state || null; if (res.state && res.state.mode === 'idle') { sess.proposal = null; sess.cardMsgId = null; }
+      const p = res.proposal; if (!p || !p.kind) throw new Error('The assistant sent back something I could not read: ' + JSON.stringify(res).slice(0, 200));
+      if (['answer', 'chat', 'unclear'].includes(p.kind) && !(p.reply && p.reply.trim())) p.reply = p.summary || t('Ready when you are — a booking, a payment, an invoice photo or a job.');
+      if (!p.field_sources) p.field_sources = []; if (!p.fields) p.fields = {};
+      if (p.fields && !p.fields.house_id && houseCtx && ['create_booking', 'create_expense', 'create_task'].includes(p.kind)) { p.fields.house_id = houseCtx; (p.field_sources = p.field_sources || []).push({ field: 'house_id', source: 'inferred' }); }
+      const hid = p.fields.house_id || houseCtx;
+      const next = Object.assign({}, sess, { proposal: p, messages: sess.messages.concat([{ role: 'assistant', text: p.reply }]) });
+      if (p.kind === 'answer' || p.kind === 'unclear' || p.kind === 'chat') {
+        await push({ role: 'app', kind: 'text', body: { text: p.reply, memories: Array.isArray(p.memories) ? p.memories : undefined }, house_id: hid });
+        setSession(sess.proposal ? Object.assign({}, sess, { pendingRetry: false }) : null);
+      } else if (!p.done && p.question && sess.asked < MAX_Q) {
+        await push({ role: 'app', kind: 'question', body: { text: p.reply && p.reply.trim() && !p.reply.toLowerCase().includes(p.question.text.toLowerCase().replace(/\?$/, '')) ? p.reply.trim() + '\n' + p.question.text : p.question.text, options: (p.question.options || []).slice(0, 3), field: p.question.field }, house_id: hid });
+        setSession(next);
+      } else {
+        if (!p.done) p.unresolved = (p.unresolved || []).concat(['Some details are still missing — it will be flagged for review']);
+        const card = await push({ role: 'app', kind: 'card', body: { proposal: p, summary: p.summary, reply: p.reply }, house_id: hid });
+        if (card && sess.replaceCardId && sess.replaceCardId !== card.id && sess.proposal && p.kind === sess.proposal.kind) await patch(sess.replaceCardId, { kind: 'text', body: { text: t('Replaced by the version below.') } });
+        for (const q of extra) { q.done = true; q.question = null; await push({ role: 'app', kind: 'card', body: { proposal: q, summary: q.summary, reply: '' }, house_id: q.fields && q.fields.house_id || hid }); }
+        setSession(Object.assign({}, next, { cardMsgId: card.id }));
+      }
+    } catch (e) {
+      console.error('chat run failed', e); try { window.dispatchEvent(new CustomEvent('casa:chat-error', { detail: String(e && e.message || e) })); } catch (_) {}
+      await push({ role: 'app', kind: 'error', body: { text: e.message + ' Say it again or tap Retry.', retry: true } });
+      setSession(Object.assign({}, sess, { pendingRetry: true }));
+    } finally { setBusy(false); }
+    if (typeof window !== 'undefined') window.__casaBusyGuard = Date.now();
+  }
+
+  async function send() { try { await sendInner(); } catch (e) { setBusy(false); toast(e.message || 'Something went wrong — try again'); } }
+  async function sendInner() {
+    if (rec) { wantListening.current = false; if (speech.current) { try { speech.current.abort(); } catch (e) {} speech.current = null; } if (speech.current) { try { speech.current.stop(); } catch (e) {} speech.current = null; } if (recorder.current) { recorder.current.cancel(); recorder.current = null; } setRec(null); }
+    const text = (input || '').trim(); if (!text || busy) return;
+    speechText.current = ''; setInput(''); setTranscriptReady(false);
+    if (taRef.current) { taRef.current.value = ''; taRef.current.style.height = 'auto'; }
+    maybeGreet();
+    await push({ role: 'user', kind: 'text', body: { text } });
+    if (session && (session.changeMode || session.proposal || session.pendingRetry)) {
+      const isAnswer = !session.changeMode && session.proposal && !session.proposal.done;
+      if (session.proposal && session.proposal.done && !session.changeMode) session.changeMode = true; // the model is told a card is open and decides whether this edits it or is something new
+      const q = isAnswer && lastQ ? lastQ.body : null;
+      const labelled = q && q.field ? 'Answer to "' + q.text.split('\n').pop() + '" (' + q.field + '): ' + text : text;
+      const sess = Object.assign({}, session, { messages: session.messages.concat([{ role: 'user', text: labelled }]), asked: session.asked + (isAnswer ? 1 : 0), changeMode: false, pendingRetry: false, answered: (session.answered || []).concat(q && q.field ? [q.field] : []), answerField: null, answerValue: null, typedWhileOpen: q ? q.field : null });
+      const oldCard = session.cardMsgId;
+      run(Object.assign({}, sess, { cardMsgId: null })).then(() => { if (oldCard) patch(oldCard, { kind: 'text', body: { text: 'Replaced by the version below.' } }); });
+    } else {
+      const hist = visible.filter(m => (m.kind === 'text' || m.kind === 'saved') && m.body && (m.body.text || m.body.chip)).slice(-6).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: String(m.kind === 'saved' ? '(saved: ' + m.body.chip + ')' : m.body.text).slice(0, 300) }));
+      run({ messages: hist.concat([{ role: 'user', text }]), asked: 0, image: null, proposal: null });
+    }
+  }
+  async function answer(field, value, label) {
+    if (busy || !session) return;
+    if (value && typeof value === 'object') { label = label || value.label; value = value.id != null ? value.id : value.label; }
+    value = String(value == null ? '' : value); label = String(label == null ? value : label);
+    await push({ role: 'user', kind: 'text', body: { text: label || value, answerTo: (lastQ && lastQ.body.text ? lastQ.body.text.split('\n').pop() : field), tapped: true } });
+    run(Object.assign({}, session, { messages: session.messages.concat([{ role: 'user', text: 'Answer to "' + ((lastQ && lastQ.body.text) || field).split('\n').pop() + '" (' + field + '): ' + (label || value) }]), asked: session.asked + 1, pendingRetry: false, answered: (session.answered || []).concat([field]), answerField: field, answerValue: value }));
+  }
+  async function skip() {
+    if (!session) return;
+    await push({ role: 'user', kind: 'text', body: { text: 'Skip' } });
+    run(Object.assign({}, session, { messages: session.messages.concat([{ role: 'user', text: 'Skip that question (' + (lastQ ? lastQ.body.field : '') + '). Leave it empty, note it in unresolved, and move on.' }]), asked: session.asked + 1, skipped: (session.skipped || []).concat(lastQ ? [lastQ.body.field] : []), answerField: lastQ ? lastQ.body.field : null, answerValue: 'skip' }));
+  }
+
+  async function photo(file) {
+    if (!file || busy) return;
+    setBusy(true);
+    let img;
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+    try {
+      if (isPdf) { if (file.size > 8 * 1024 * 1024) throw new Error('That PDF is over 8 MB. Photograph the first page instead.'); img = { mime: 'application/pdf', data: await ai.blobToBase64(file), blob: file }; }
+      else img = await ai.shrinkImage(file, 1400);
+    }
+    catch (e) { toast(e.message || 'Could not read that file'); setBusy(false); return; }
+    let path = null;
+    const upload = db.uploadFile(wsId, 'receipts', img.blob, isPdf ? 'pdf' : 'jpg').then(p => { path = p; return p; }).catch(e => { console.warn('receipt upload failed', e); toast('Kept the details, but the photo could not be stored: ' + (e.message || 'storage error')); return null; });
+    const localUrl = URL.createObjectURL(img.blob);
+    try {
+      const m = await push({ role: 'user', kind: 'photo', body: { path: null, local: localUrl } });
+      upload.then(p => { if (p) patch(m.id, { body: { path: p } }).catch(() => {}); });
+      const sess = { messages: [{ role: 'user', text: 'Here is an invoice or receipt. Read every field. Villa: ' + (houseCtx ? 'the active one' : 'ask me if it is not obvious') + '.' }], image: { mime: img.mime, data: img.data }, asked: 0, proposal: null, get receipt_path() { return path; } };
+      await run(sess);
+    } catch (e) { toast(e.message); setBusy(false); }
+  }
+
+  // voice: hold to talk; quick tap locks recording until tapped again
+  const speech = useRef(null); const speechText = useRef(''); const wantListening = useRef(false);
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function startNative() {
+    const sr = new SR(); sr.lang = VOICE_LOCALE[getLang()] || navigator.language || 'en-GB'; sr.interimResults = true; sr.continuous = true; sr.maxAlternatives = 1;
+    sr.onresult = ev => { if (!wantListening.current) return; let interim = ''; for (let i = ev.resultIndex; i < ev.results.length; i++) { const r = ev.results[i]; if (r.isFinal) speechText.current += r[0].transcript + ' '; else interim += r[0].transcript; } setInput((speechText.current + interim).trim()); };
+    sr.onerror = ev => { if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { toast(t('Microphone is blocked. Allow it for this site in your browser settings.')); wantListening.current = false; setRec(null); } };
+    sr.onend = () => { if (wantListening.current) { try { sr.start(); return; } catch (e) { setTimeout(() => { if (wantListening.current) startNative(); }, 150); return; } } setRec(null); speech.current = null; if (speechText.current.trim()) setTranscriptReady(true); };
+    sr.start(); speech.current = sr;
+  }
+  async function micTap() {
+    if (busy) return;
+    if (rec) { await micStop(); return; }
+    speechText.current = input ? input.trim() + ' ' : '';
+    if (SR) {
+      try { wantListening.current = true; startNative(); setRec({ native: true }); return; }
+      catch (e) { wantListening.current = false; }
+    }
+    try { const r = new ai.Recorder(); await r.start(); recorder.current = r; setRec({ native: false }); }
+    catch (e) { toast(t('Microphone is blocked. Allow it for this site in your browser settings.')); }
+  }
+  async function micStop() {
+    if (speech.current) { wantListening.current = false; try { speech.current.stop(); } catch (e) {} setRec(null); if ((speechText.current || input).trim()) setTranscriptReady(true); return; }
+    const r = recorder.current; recorder.current = null; setRec(null);
+    if (!r) return;
+    const out = await r.stop();
+    if (!out || out.ms < 500) return;
+    setBusy(true);
+    try { const b64 = await ai.blobToBase64(out.blob); const res = await ai.transcribe(out.mime, b64, LANG_NAME[getLang()]); logAi(res.usage); setInput(res.text || ''); setTranscriptReady(!!res.text); if (!res.text) toast(t('I did not catch that. Try again a little closer to the phone.')); }
+    catch (e) { toast(plainErr(e)); } finally { setBusy(false); }
+  }
+  function micCancel() { wantListening.current = false; if (speech.current) { try { speech.current.abort(); } catch (e) {} speech.current = null; } if (recorder.current) { recorder.current.cancel(); recorder.current = null; } speechText.current = ''; setInput(''); setRec(null); }
+
+  // ---- confirm ----
+  async function confirmCard(msg) {
+    const p = msg.body.proposal, f = p.fields || {};
+    const flagged = !p.done || (p.confidence != null && p.confidence < 0.75) || (p.unresolved || []).length > 0;
+    try {
+      let ref = null, chip = '';
+      const H = id => S.houses.find(h => h.id === id);
+      if (p.kind === 'create_expense') {
+        const gross = f.amount != null ? Math.round(f.amount * 100) : null;
+        if (!gross || gross <= 0) { toast(t('Add an amount first — tap Total on the card')); return; }
+        if (f.invoice_number && f.vendor) { const dup = S.expenses.find(e => !e.deleted_at && e.invoice_number === f.invoice_number && (e.vendor || '').toLowerCase() === f.vendor.toLowerCase()); if (dup) { await push({ role: 'app', kind: 'error', body: { text: 'You already have this invoice — ' + f.vendor + ' ' + f.invoice_number + ', ' + fmt(dup.gross_cents) + ', filed on ' + fmtDay(dup.date) + '.', ref: { type: 'expense', id: dup.id } } }); return; } }
+        const row = await db.insert('expenses', { workspace_id: wsId, house_id: f.house_id || null, category: f.category || 'other', vendor: f.vendor || null, description: f.description || cat(f.category).l, gross_cents: gross, net_cents: f.net != null ? Math.round(f.net * 100) : null, vat_cents: f.vat != null ? Math.round(f.vat * 100) : null, vat_bps: f.vat_pct != null ? Math.round(f.vat_pct * 100) : null, method: f.method || null, date: f.date || T, invoice_number: f.invoice_number || null, receipt_path: session && session.receipt_path ? session.receipt_path : null, source: session && session.receipt_path ? 'photo' : 'chat', needs_review: flagged || f.category === 'other', created_by: S.user.id });
+        ref = { type: 'expense', id: row.id }; chip = 'Expense ' + fmt(gross) + ' · ' + cat(row.category).l + ' · ' + ((H(row.house_id) || {}).short_name || 'Shared');
+      } else if (p.kind === 'create_booking') {
+        if (!f.house_id) { toast(t('Pick a villa first — tap Villa on the card')); return; }
+        if (!f.arrival || !f.departure) { toast(t('Dates are missing — tap First night on the card')); return; }
+        const rent = f.friend ? 0 : (f.rent != null ? Math.round(f.rent * 100) : 0);
+        const cl = clashesFor(S.bookings, f.house_id, f.arrival, f.departure, null);
+        if (cl.length && !msg.body.allowOverlap) { setClash({ msg, clashes: cl }); return; }
+        let agencyId = null, bps = f.commission_pct != null ? Math.round(f.commission_pct * 100) : null;
+        if (!f.friend && f.agency_name) { const ag = await db.upsertAgency(wsId, f.agency_name, bps); agencyId = ag.id; if (bps == null && ag.commission_bps) bps = ag.commission_bps; }
+        const row = await db.insert('bookings', { workspace_id: wsId, house_id: f.house_id, status: f.status === 'confirmed' ? 'confirmed' : f.status === 'enquiry' ? 'enquiry' : 'option', guest_name: f.guest_name || (f.agency_name ? f.agency_name + ' guest' : 'No name yet'), guest_count: f.guest_count || null, friend: !!f.friend, agency_id: agencyId, arrival: f.arrival, departure: f.departure, rent_cents: rent, commission_bps: f.friend ? null : bps, commission_cents: !f.friend && bps ? applyBps(rent, bps) : 0, deposit_cents: f.deposit != null ? Math.round(f.deposit * 100) : 0, notes: f.note || null, source: 'chat', needs_review: flagged, created_by: S.user.id });
+        await ensureStayTasks(S, row);
+        for (const id of (msg.body.cancelIds || [])) await db.update('bookings', id, { status: 'cancelled' });
+        ref = { type: 'booking', id: row.id }; chip = (f.friend ? 'Friends' : 'Option ' + fmt(rent)) + ' · ' + (H(row.house_id) || {}).short_name + ' · ' + fmtDay(row.arrival) + ' to ' + fmtDay(row.departure);
+      } else if (p.kind === 'add_extra') {
+        const bk = S.bookings.find(b => b.id === f.booking_id && !b.deleted_at) || S.bookings.find(b => !b.deleted_at && f.guest_name && String(b.guest_name || '').toLowerCase().includes(String(f.guest_name).toLowerCase().split(' ')[0]) && ['option', 'confirmed', 'in_stay'].includes(b.status));
+        if (!bk) { toast(t('I could not find that guest\u2019s stay — add the extra from the booking on the calendar')); return; }
+        const extra = { id: crypto.randomUUID(), label: f.extra_label || 'Extra', vendor: f.vendor || '', cost: f.extra_cost != null ? Math.round(f.extra_cost * 100) : 0, price: f.extra_price != null ? Math.round(f.extra_price * 100) : 0, status: 'booked' };
+        await db.update('bookings', bk.id, { extras: (bk.extras || []).concat([extra]) });
+        ref = { type: 'extra', id: bk.id, xid: extra.id }; chip = extra.label + ' · ' + bk.guest_name + ' · ' + fmt(extra.price) + (extra.cost ? ' (costs ' + fmt(extra.cost) + ')' : '');
+      } else if (p.kind === 'record_payment') {
+        const amt = f.amount != null ? Math.round(Math.abs(f.amount) * 100) : null;
+        if (!amt) { toast('Add an amount first'); return; }
+        const bk = S.bookings.find(b => b.id === f.booking_id && !b.deleted_at);
+        if (bk) {
+          const payments = (bk.payments || []).concat([{ id: crypto.randomUUID(), label: f.payment_label || 'Payment', due: f.date || T, amount: amt, received: f.date || T, method: f.method || null }]);
+          await db.update('bookings', bk.id, { payments });
+          ref = { type: 'payment', id: bk.id, pid: payments[payments.length - 1].id }; chip = 'Received ' + fmt(amt) + ' · ' + bk.guest_name + ' · ' + (f.payment_label || 'Payment') + ' → Accounts, Money received';
+        } else {
+          const row = await db.insert('bookings', { workspace_id: wsId, house_id: f.house_id, status: 'completed', guest_name: f.guest_name || 'Payment received', friend: false, arrival: f.date || T, departure: addDays(f.date || T, 1), rent_cents: amt, commission_cents: 0, deposit_cents: 0, notes: 'Money received: ' + (f.payment_label || 'payment') + (f.description ? ' — ' + f.description : ''), payments: [{ id: crypto.randomUUID(), label: f.payment_label || 'Payment', due: f.date || T, amount: amt, received: f.date || T, method: f.method || null }], extras: [], source: 'income', needs_review: false, created_by: S.user.id });
+          ref = { type: 'booking', id: row.id }; chip = 'Received ' + fmt(amt) + ' · ' + (f.guest_name || 'guest') + ' · ' + ((H(f.house_id) || {}).short_name || '');
+        }
+      } else if (p.kind === 'send_message') {
+        if (!f.to) { toast(t('Add an address or number first')); return; }
+        const body = f.message || '';
+        let url;
+        if (f.channel === 'whatsapp') { const num = String(f.to).replace(/[^\d]/g, ''); url = 'https://wa.me/' + num + '?text=' + encodeURIComponent(body); }
+        else url = 'https://mail.google.com/mail/?vmud6uo9u=cm&fs=1&to=' + encodeURIComponent(f.to) + '&su=' + encodeURIComponent(f.subject || '') + '&body=' + encodeURIComponent(body);
+        window.open(url, '_blank', 'noopener');
+        const who = S.facts.find(x => x.active && new RegExp(String(f.to).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(x.label));
+        if (!who && f.to && /@|\d{6,}/.test(f.to)) await db.insert('facts', { workspace_id: wsId, label: (p.summary.match(/to ([^,.]+)/i) || [null, f.to])[1].trim() + (f.channel === 'whatsapp' ? ' WhatsApp: ' : ' email: ') + f.to, value: { channel: f.channel, to: f.to } }).catch(() => {});
+        ref = { type: 'note' }; chip = (f.channel === 'whatsapp' ? 'WhatsApp' : 'Email') + ' · ' + f.to;
+      } else if (['add_service', 'add_event', 'add_request', 'set_status', 'set_source', 'remember_preference', 'update_service', 'update_request', 'update_stay_task'].includes(p.kind)) {
+        const bk = S.bookings.find(b => b.id === f.booking_id && !b.deleted_at);
+        if (['add_service', 'add_event', 'add_request', 'set_status', 'set_source'].includes(p.kind) && !bk) { toast(t('Pick which stay this is for — tap Stay on the card')); return; }
+        if (p.kind === 'add_service') { if (!f.service_name) { toast(t('Name the service first')); return; } await ensureStayTasks(S, bk); const row = await db.insert('guest_services', { workspace_id: wsId, booking_id: bk.id, name: f.service_name, date: f.date || null, time: f.time || null, provider: f.provider || null, price_cents: f.price != null ? Math.round(f.price * 100) : null, cost_cents: f.cost != null ? Math.round(f.cost * 100) : null, notes: f.description || f.note || null, status: 'requested' }); ref = { type: 'ops', id: bk.id, tbl: 'guest_services', rid: row.id }; chip = f.service_name + ' · ' + bk.guest_name + (f.date ? ' · ' + fmtDay(f.date) : '') + (f.time ? ' ' + f.time : ''); }
+        else if (p.kind === 'add_event') { if (!f.event_name) { toast(t('Name the event first')); return; } const row = await db.insert('stay_events', { workspace_id: wsId, booking_id: bk.id, name: f.event_name, date: f.date || null, start_time: f.start_time || null, end_time: f.end_time || null, location: f.location || null, guest_count: f.guest_count || null, notes: f.description || f.note || null }); ref = { type: 'ops', id: bk.id, tbl: 'stay_events', rid: row.id }; chip = 'Event · ' + f.event_name + ' · ' + bk.guest_name; }
+        else if (p.kind === 'add_request') { if (!f.request_text) { toast(t('What did they ask for?')); return; } const row = await db.insert('guest_requests', { workspace_id: wsId, booking_id: bk.id, text: f.request_text, assignee: f.assignee || null }); ref = { type: 'ops', id: bk.id, tbl: 'guest_requests', rid: row.id }; chip = 'Request · ' + f.request_text + ' · ' + bk.guest_name; }
+        else if (p.kind === 'set_status') { if (!f.ops_status) { toast(t('Pick a status')); return; } const prev = bk.ops_status; await db.update('bookings', bk.id, { ops_status: f.ops_status }); ref = { type: 'ops_field', id: bk.id, field: 'ops_status', prev }; chip = bk.guest_name + ' → ' + opsLabel(f.ops_status); }
+        else if (p.kind === 'set_source') { if (!f.source_channel) { toast(t('Pick a source')); return; } const prev = bk.source_channel; await db.update('bookings', bk.id, { source_channel: f.source_channel }); ref = { type: 'ops_field', id: bk.id, field: 'source_channel', prev }; chip = bk.guest_name + ' · ' + sourceLabel(f.source_channel); }
+        else if (p.kind === 'remember_preference') { if (!f.people_name || !f.preference_value) { toast(t('Who and what — tap the lines on the card')); return; } const target = bk || S.bookings.find(b => !b.deleted_at && (b.guest_name || '').toLowerCase().includes(String(f.people_name).toLowerCase().split(' ').pop())); const g = await savePreference(S, target || f.people_name, { key: f.preference_key || 'other', value: f.preference_value }); ref = { type: 'pref', id: g.id, value: f.preference_value }; chip = f.people_name + ' · ' + f.preference_value; }
+        else if (p.kind === 'update_service') { const sv = (S.guest_services || []).find(x => x.id === f.service_id); if (!sv) { toast(t('I could not find that service')); return; } const patch = {}; if (f.service_status) patch.status = f.service_status; if (f.price != null) patch.price_cents = Math.round(f.price * 100); if (f.cost != null) patch.cost_cents = Math.round(f.cost * 100); if (f.date) patch.date = f.date; if (f.time) patch.time = f.time; await db.update('guest_services', sv.id, patch); ref = { type: 'ops_row', tbl: 'guest_services', rid: sv.id, prev: sv }; chip = sv.name + (f.service_status ? ' · ' + f.service_status : ''); }
+        else if (p.kind === 'update_request') { const rq = (S.guest_requests || []).find(x => x.id === f.request_id); if (!rq) { toast(t('I could not find that request')); return; } await db.update('guest_requests', rq.id, { status: f.request_status || rq.status, assignee: f.assignee || rq.assignee }); ref = { type: 'ops_row', tbl: 'guest_requests', rid: rq.id, prev: rq }; chip = rq.text + ' · ' + (f.request_status || rq.status).replace('_', ' '); }
+        else if (p.kind === 'update_stay_task') { const stt = (S.stay_tasks || []).find(x => x.id === f.stay_task_id); if (!stt) { toast(t('I could not find that task')); return; } await db.update('stay_tasks', stt.id, { status: f.stay_task_status || stt.status, assignee: f.assignee || stt.assignee }); ref = { type: 'ops_row', tbl: 'stay_tasks', rid: stt.id, prev: stt }; chip = stt.title + ' · ' + (f.stay_task_status || stt.status).replace('_', ' '); }
+      } else if (p.kind === 'create_task') {
+        const row = await db.insert('tasks', { workspace_id: wsId, house_id: f.house_id || null, title: f.title || p.summary, category: f.task_category || null, assignee: f.assignee || null, due: f.due || null });
+        ref = { type: 'task', id: row.id }; chip = 'Job · ' + row.title;
+      } else if (p.kind === 'complete_task') {
+        const t = S.tasks.find(x => x.id === f.task_id);
+        if (!t) { toast(t('I could not match that to an open job')); return; }
+        await db.update('tasks', t.id, { status: 'done', completed_at: new Date().toISOString() });
+        if (f.amount) await db.insert('expenses', { workspace_id: wsId, house_id: t.house_id, category: t.category || 'maintenance_repairs', vendor: t.assignee || null, description: t.title, gross_cents: Math.round(f.amount * 100), method: f.method || 'cash', date: T, source: 'chat', created_by: S.user.id });
+        ref = { type: 'task_done', id: t.id }; chip = 'Done · ' + t.title + (f.amount ? ' · ' + fmt(Math.round(f.amount * 100)) : '');
+      } else if (p.kind === 'update_booking') {
+        const b = S.bookings.find(x => x.id === f.booking_id); if (!b) { toast(t('I could not find that booking')); return; }
+        const patchB = {}; ['guest_name', 'arrival', 'departure', 'status', 'house_id', 'guest_count'].forEach(k => { if (f[k] != null) patchB[k] = f[k]; });
+        if (f.rent != null) { patchB.rent_cents = Math.round(f.rent * 100); patchB.commission_cents = b.commission_bps ? applyBps(patchB.rent_cents, b.commission_bps) : 0; }
+        if (f.friend != null) patchB.friend = f.friend;
+        if ((patchB.arrival || patchB.departure) && clashesFor(S.bookings, patchB.house_id || b.house_id, patchB.arrival || b.arrival, patchB.departure || b.departure, b.id).length) { toast(t('Those new dates clash with another stay')); return; }
+        await db.update('bookings', b.id, patchB);
+        ref = { type: 'booking', id: b.id, undo: Object.fromEntries(Object.keys(patchB).map(k => [k, b[k]])) }; chip = 'Changed · ' + b.guest_name;
+      } else if (p.kind === 'update_task') {
+        const t = S.tasks.find(x => x.id === f.task_id); if (!t) { toast(t('I could not find that job')); return; }
+        const patchT = {}; if (f.title) patchT.title = f.title; if (f.due) patchT.due = f.due; if (f.assignee) patchT.assignee = f.assignee; if (f.task_category) patchT.category = f.task_category; if (f.house_id) patchT.house_id = f.house_id;
+        await db.update('tasks', t.id, patchT);
+        ref = { type: 'task', id: t.id, undo: Object.fromEntries(Object.keys(patchT).map(k => [k, t[k]])) }; chip = 'Changed · ' + (patchT.title || t.title);
+      } else if (p.kind === 'update_expense') {
+        const e = S.expenses.find(x => x.id === f.expense_id); if (!e) { toast(t('I could not find that expense')); return; }
+        const patchE = {}; if (f.amount != null) patchE.gross_cents = Math.round(f.amount * 100); if (f.vendor) patchE.vendor = f.vendor; if (f.category) patchE.category = f.category; if (f.date) patchE.date = f.date; if (f.method) patchE.method = f.method; if (f.house_id) patchE.house_id = f.house_id; if (f.description) patchE.description = f.description;
+        await db.update('expenses', e.id, patchE);
+        ref = { type: 'expense', id: e.id, undo: Object.fromEntries(Object.keys(patchE).map(k => [k, e[k]])) }; chip = 'Changed · ' + (e.vendor || 'expense') + ' · ' + fmt(patchE.gross_cents || e.gross_cents);
+      } else if (p.kind === 'delete_booking' || p.kind === 'delete_task' || p.kind === 'delete_expense') {
+        const table = p.kind === 'delete_booking' ? 'bookings' : p.kind === 'delete_task' ? 'tasks' : 'expenses';
+        const id = f.booking_id || f.task_id || f.expense_id; const rec = (S[table] || []).find(x => x.id === id); if (!rec) { toast(t('I could not find that one')); return; }
+        await db.softDelete(table, id);
+        ref = { type: table === 'bookings' ? 'booking' : table === 'tasks' ? 'task' : 'expense', id }; chip = 'Removed · ' + (rec.guest_name || rec.title || rec.vendor || 'record');
+      } else if (p.kind === 'remember_fact') {
+        if (f.people_name && f.people_role) { const old = S.facts.find(x => x.active && x.value && x.value.people_name && x.value.people_name.toLowerCase() === f.people_name.toLowerCase()); if (old) await db.update('facts', old.id, { active: false }); }
+        const row = await db.insert('facts', { workspace_id: wsId, label: f.fact_label || p.summary, value: f });
+        ref = { type: 'fact', id: row.id }; chip = 'Remembered · ' + row.label;
+      } else if (p.kind === 'export_csv') {
+        const c = csvForExpenses(S.expenses, S.houses, f.house_id || 'all', f.period || 'this_month', T);
+        download('casa-os-' + (f.house_id ? (H(f.house_id) || {}).short_name.toLowerCase() : 'all-villas') + '-' + c.label.toLowerCase().replace(/\s+/g, '-') + '.csv', c.text);
+        ref = { type: 'export' }; chip = 'Spreadsheet · ' + c.count + ' lines · ' + c.label;
+      } else if (p.kind === 'add_note') {
+        ref = { type: 'note' }; chip = 'Note kept';
+      }
+      await patch(msg.id, { kind: 'saved', body: { chip, ref, text: p.kind === 'send_message' ? (f.channel === 'whatsapp' ? 'WhatsApp opened with the message ready — press send there.' : 'Gmail opened with the draft ready — press send there.') : p.kind === 'create_booking' && !f.friend ? 'Saved as an option. Confirm it when the contract is signed.' : p.kind === 'export_csv' ? 'File made — it downloaded to this device.' : 'Saved.' } });
+      toast(chip.split(' · ')[0] + ' saved');
+      setSession(null);
+      learnFrom(p);
+    } catch (e) { toast(plainErr(e)); }
+  }
+  async function learnFrom(p) {
+    const f = p.fields || {}; const known = n => S.facts.some(x => x.active && x.value && x.value.people_name && x.value.people_name.toLowerCase() === String(n).toLowerCase());
+    try {
+      if (p.kind === 'create_booking' && f.guest_name && !known(f.guest_name) && !/guest$|no name/i.test(f.guest_name)) {
+        const role = f.friend ? 'friend' : (f.agency_name ? 'guest via ' + f.agency_name : 'guest');
+        await db.insert('facts', { workspace_id: wsId, label: f.guest_name + ' — ' + role, value: { people_name: f.guest_name, people_role: role } });
+      }
+      if (p.kind === 'create_expense' && f.vendor && !known(f.vendor) && !/^the |gardener|cleaner|plumber|electrician|pool/i.test(f.vendor) && f.category && f.vendor.split(' ').length <= 3 && /[A-Z]/.test(f.vendor[0])) {
+        await db.insert('facts', { workspace_id: wsId, label: f.vendor + ' — ' + cat(f.category).l.toLowerCase(), value: { people_name: f.vendor, people_role: 'vendor:' + f.category } });
+      }
+      if (p.kind === 'create_booking' && f.agency_name && !S.agencies.some(a => a.name.toLowerCase() === f.agency_name.toLowerCase())) await db.upsertAgency(wsId, f.agency_name, f.commission_pct != null ? Math.round(f.commission_pct * 100) : null);
+    } catch (e) { console.warn('learn', e); }
+  }
+  async function setField(msg, key, value) {
+    const p = JSON.parse(JSON.stringify(msg.body.proposal));
+    p.fields[key] = value; p.field_sources = (p.field_sources || []).filter(x => x.field !== key).concat([{ field: key, source: 'explicit' }]);
+    if (key === 'arrival' && p.fields.departure && p.fields.departure <= value) p.fields.departure = addDays(value, 7);
+    if (key === 'friend' && value) { p.fields.rent = 0; p.fields.commission_pct = null; p.fields.agency_name = null; }
+    await patch(msg.id, { body: Object.assign({}, msg.body, { proposal: p }) });
+  }
+  async function undo(msg) {
+    const ref = msg.body.ref; if (!ref) return;
+    if (ref.undo) { await db.update(ref.type === 'booking' ? 'bookings' : ref.type === 'task' ? 'tasks' : 'expenses', ref.id, ref.undo); await patch(msg.id, { body: Object.assign({}, msg.body, { voided: true }) }); toast(t('Change reversed')); return; }
+    if (ref.type === 'expense') await db.softDelete('expenses', ref.id);
+    if (ref.type === 'booking') await db.softDelete('bookings', ref.id);
+    if (ref.type === 'ops') await db.remove(ref.tbl, ref.rid);
+    if (ref.type === 'ops_field') await db.update('bookings', ref.id, { [ref.field]: ref.prev || null });
+    if (ref.type === 'ops_row' && ref.prev) await db.update(ref.tbl, ref.rid, { status: ref.prev.status, assignee: ref.prev.assignee || null });
+    if (ref.type === 'pref') { const g = (S.guests || []).find(x => x.id === ref.id); if (g) await db.update('guests', g.id, { preferences: (g.preferences || []).filter(p => p.value !== ref.value) }); }
+    if (ref.type === 'extra') { const bk = S.bookings.find(b => b.id === ref.id); if (bk) await db.update('bookings', bk.id, { extras: (bk.extras || []).filter(x => x.id !== ref.xid) }); }
+    if (ref.type === 'payment') { const bk = S.bookings.find(b => b.id === ref.id); if (bk) await db.update('bookings', bk.id, { payments: (bk.payments || []).filter(p => p.id !== ref.pid) }); }
+    if (ref.type === 'task') await db.softDelete('tasks', ref.id);
+    if (ref.type === 'task_done') await db.update('tasks', ref.id, { status: 'open', completed_at: null });
+    if (ref.type === 'fact') await db.update('facts', ref.id, { active: false });
+    await patch(msg.id, { body: Object.assign({}, msg.body, { voided: true }) });
+    toast(t('Taken back — the accountant\u2019s row shows VOID'));
+  }
+  async function putBack(msg) {
+    const ref = msg.body.ref; if (!ref) return;
+    if (ref.type === 'expense') await db.restore('expenses', ref.id);
+    if (ref.type === 'booking') await db.restore('bookings', ref.id);
+    if (ref.type === 'task') await db.restore('tasks', ref.id);
+    if (ref.type === 'task_done') await db.update('tasks', ref.id, { status: 'done', completed_at: new Date().toISOString() });
+    if (ref.type === 'fact') await db.update('facts', ref.id, { active: true });
+    await patch(msg.id, { body: Object.assign({}, msg.body, { voided: false }) });
+    toast(t('Put back'));
+  }
+
+  const liveQ = session && session.proposal && !session.proposal.done && lastQ && visible.length && visible[visible.length - 1].id === lastQ.id ? lastQ.id : null;
+  const firstName = ((S.user.user_metadata && S.user.user_metadata.full_name) || S.user.email || '').split(/[\s@]/)[0];
+  const greetKey = 'casa.greet.' + S.user.id;
+  function maybeGreet() {
+    if (localStorage.getItem(greetKey) === T) return;
+    const hour = new Date().getHours();
+    const hi = hour < 12 ? t('Good morning') : hour < 18 ? t('Good afternoon') : t('Good evening');
+    const open = S.tasks.filter(x => x.status === 'open' && !x.deleted_at && x.due && x.due <= T).length;
+    const arriving = S.bookings.filter(b => !b.deleted_at && b.arrival === T && b.status !== 'cancelled');
+    const bits = [];
+    if (arriving.length) bits.push(arriving.map(b => b.guest_name).join(', ') + ' ' + t(arriving.length > 1 ? 'arrive today' : 'arrives today'));
+    if (open) bits.push(open + ' ' + t(open === 1 ? 'job due' : 'jobs due'));
+    const text = hi + ', ' + firstName + '. ' + (bits.length ? bits.join(' · ') + '.' : t('Nothing due today.')) + ' ' + t('What happened?');
+    localStorage.setItem(greetKey, T);
+    push({ role: 'app', kind: 'text', body: { text }, house_id: null, created_at: new Date(Date.now() - 1000).toISOString() });
+  }
+  const houseName = S.activeHouse === 'all' ? 'Everything, all villas' : (S.houses.find(h => h.id === S.activeHouse) || {}).name;
+  let lastDay = null;
+
+const pendingMem = (S.memories || []).filter(mm => mm.active === false && mm.confirmed === false && !mm.superseded_by).slice(0, 3);
+  const memYes = async (mm) => { try { await db.update('memories', mm.id, { active: true, confirmed: true, updated_at: new Date().toISOString() }); toast(t('Remembered')); } catch (e) { toast(plainErr(e)); } };
+  const memNo = async (mm) => { try { const s = JSON.stringify(mm.value == null ? null : mm.value); let h = 0; for (let k = 0; k < s.length; k++) h = (h * 31 + s.charCodeAt(k)) | 0; await db.insert('memory_suppressions', { workspace_id: S.ws.id, subject: mm.subject, predicate: mm.predicate, value_hash: (h >>> 0).toString(16) }); await db.remove('memories', mm.id); toast(t('Forgotten')); } catch (e) { toast(plainErr(e)); } };
+    return html`
+    ${pendingMem.map(mm => html`<div key=${mm.id} class="strip sand" style="align-items:center;flex-wrap:wrap;gap:8px;"><span style="flex:1;min-width:0;">${t('Shall I remember:')} “${mm.text}”?</span><button class="small" onClick=${() => memYes(mm)}>${t('Yes')}</button><button class="small" onClick=${() => memNo(mm)}>${t('No')}</button></div>`)}
+    
+    <div class="chatbar pinned">
+      <button class="chip on" style="max-width:60%;overflow:hidden;text-overflow:ellipsis;" onClick=${() => setChatMenu(true)}>${(chats.find(x => x.id === chatId) || {}).name || t('General')} ▾</button>
+    </div>
+    ${chatMenu && html`<div class="scrim" onClick=${e => { if (e.target === e.currentTarget) setChatMenu(false); }}><div class="sheet">
+      <div class="sheet-head"><h2>${t('Chats')}</h2><button class="small" onClick=${() => setChatMenu(false)}>${t('Close')}</button></div>
+      <p class="muted" style="margin:0 0 12px;">${t('Separate conversations for separate things — invoices, bookings, jobs. Each one keeps its own history.')}</p>
+      <div class="row" style="align-items:center;"><button class="grow" style=${'text-align:left;border:none;background:none;font-size:17px;font-weight:' + (!chatId || chatId === 'general' ? 800 : 600) + ';padding:6px 0;'} onClick=${() => { setChatId(null); setChatMenu(false); }}>${t('General')}${!chatId || chatId === 'general' ? ' ✓' : ''}</button></div>
+      ${chats.map(ch => html`<div class="row" key=${ch.id} style="align-items:center;">
+        <button class="grow" style="text-align:left;border:none;background:none;font-size:17px;font-weight:${ch.id === chatId ? 800 : 600};padding:6px 0;" onClick=${() => { setChatId(ch.id); setChatMenu(false); }}>${ch.name}${ch.id === chatId ? ' ✓' : ''}</button>
+        ${ch.id && html`<button class="small" onClick=${() => { setRenaming({ id: ch.id, name: ch.name }); setChatMenu(false); }}>${t('Rename')}</button>
+        <button class="small" style="color:#8A3A3A;border-color:#E3C3C3;" onClick=${() => { setChatMenu(false); setConfirmChat({ id: ch.id, name: ch.name }); }}>${t('Delete')}</button>`}
+      </div>`)}
+      <button class="btn block" style="margin-top:14px;" onClick=${() => { setChatMenu(false); if (S.chatsMissing) { toast(t('Run ALL-IN-ONE.sql in Supabase first')); return; } setNewChat(''); }}>+ ${t('New chat')}</button>
+    </div></div>`}
+    ${confirmChat && html`<div class="scrim" onClick=${e => { if (e.target === e.currentTarget) setConfirmChat(null); }}><div class="sheet"><div class="sheet-head"><h2>${t('Delete')} “${confirmChat.name}”?</h2></div><p style="margin:0 0 14px;font-size:16px;line-height:1.5;color:#3A342D;">${t('Its messages go with it. Anything you already confirmed — bookings, expenses, jobs — stays in the books.')}</p><div class="form" style="gap:8px;"><button class="btn primary danger fill" onClick=${async () => { setHiddenChats(h => h.concat([confirmChat.id])); setLocalChats(l => l.filter(x => x.id !== confirmChat.id)); if (chatId === confirmChat.id) setChatId(null); setConfirmChat(null); try { await db.remove('chats', confirmChat.id); } catch (e) { toast(plainErr(e)); } }}>${t('Yes, delete it')}</button><button class="btn soft" onClick=${() => setConfirmChat(null)}>${t('Keep it')}</button></div></div></div>`}
+    ${newChat !== null && html`<div class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;"><input class="input" autoFocus placeholder=${t('Bookings')} value=${newChat} onInput=${e => setNewChat(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') createChat(); }} /><button class="btn" style="min-height:44px;" onClick=${createChat}>${t('Create')}</button><button class="small" onClick=${() => setNewChat(null)}>${t('Cancel')}</button></div>`}
+    ${renaming && html`<div class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;"><input class="input" autoFocus value=${renaming.name} onInput=${e => setRenaming(Object.assign({}, renaming, { name: e.target.value }))} onKeyDown=${async e => { if (e.key === 'Enter') { setLocalChats(l => l.some(x => x.id === renaming.id) ? l.map(x => x.id === renaming.id ? Object.assign({}, x, { name: renaming.name.trim() || 'Chat' }) : x) : l.concat([Object.assign({}, chats.find(x => x.id === renaming.id) || {}, { name: renaming.name.trim() || 'Chat' })])); await db.update('chats', renaming.id, { name: renaming.name.trim() || 'Chat' }); setRenaming(null); } }} /><button class="btn" style="min-height:44px;" onClick=${async () => { await db.update('chats', renaming.id, { name: renaming.name.trim() || 'Chat' }); setRenaming(null); }}>${t('Save')}</button><button class="small" onClick=${() => setRenaming(null)}>${t('Cancel')}</button></div>`}
+    ${session && session.proposal && !session.proposal.done && !busy && html`<div class="strip amber">Waiting on you — one question open</div>`}
+    ${!visible.length && html`<p class="muted" style="margin:30px 0;text-align:center;font-size:16px;">Nothing filed yet. Say what happened, or photograph an invoice.</p>`}
+    <div class="thread">
+      ${visible.map(m0 => {
+        const m = overrides[m0.id] ? Object.assign({}, m0, overrides[m0.id], { body: Object.assign({}, m0.body, overrides[m0.id].body || {}) }) : m0;
+        const d = dayOf(m.created_at); const showDay = d !== lastDay; lastDay = d;
+        const isUser = m.role === 'user'; const h = S.houses.find(x => x.id === m.house_id);
+        return html`<div key=${m.id}>
+          ${showDay && html`<div class="daymark"><span>${d === T ? 'Today' : d === addDays(T, -1) ? 'Yesterday' : fmtFull(d)}</span></div>`}
+          <div class=${'msg ' + (isUser ? 'user' : 'app') + (selMsg === m.id ? ' sel' : '')} style=${hidden[m.id] ? 'display:none;' : ''} onPointerDown=${e => { if (!S.canWrite) return; clearTimeout(pressT.current); pressT.current = setTimeout(() => { setSelMsg(m.id); if (navigator.vibrate) navigator.vibrate(10); }, 550); }} onPointerUp=${() => clearTimeout(pressT.current)} onPointerLeave=${() => clearTimeout(pressT.current)} onPointerMove=${() => clearTimeout(pressT.current)} onContextMenu=${e => { e.preventDefault(); }}>
+            ${selMsg === m.id && S.canWrite && html`<div class="msgactions"><button class="small" style="color:#8A3A3A;border-color:#E3C3C3;" onClick=${async () => { setHidden(h => Object.assign({}, h, { [m.id]: true })); setSelMsg(null); await db.remove('messages', m.id).catch(() => {}); }}>${t('Delete')}</button><button class="small" onClick=${() => setSelMsg(null)}>${t('Cancel')}</button></div>`}
+            ${h && S.activeHouse === 'all' && html`<span class="housetag" style=${'color:' + h.accent}>${h.short_name}</span>`}
+            ${m.kind === 'text' && html`${m.body.answerTo ? html`<div class="quote">${m.body.answerTo}</div>` : null}<div class="bubble">${m.body.text}</div>`}
+            ${m.kind === 'photo' && html`<${Photo} path=${m.body.path} local=${m.body.local} />`}
+            ${m.kind === 'error' && html`<div class="bubble err">${m.body.text}</div>${m.body.ref ? html`<button class="small" onClick=${() => open({ kind: m.body.ref.type, id: m.body.ref.id })}>Open the one you have</button>` : null}${m.body.retry && session && session.pendingRetry && !busy ? html`<button class="small" onClick=${() => run(Object.assign({}, session, { pendingRetry: false }))}>Retry</button>` : null}`}
+            ${m.kind === 'question' && html`<div class="bubble">${m.body.text}</div>
+              ${liveQ === m.id && S.canWrite && html`<div class="chips">${(m.body.options || []).map(o => { const val = String(o && typeof o === 'object' ? (o.id != null ? o.id : o.label) : o); const lab = String(o && typeof o === 'object' ? (o.label != null ? o.label : o.id) : o); return html`<button key=${String(val)} class="chip" style="border:1.5px solid #1C1A17;" onClick=${() => answer(m.body.field, val, lab)}>${lab}</button>`; })}${/date|due|arrival|departure|when/i.test(m.body.field || '') ? html`<${DateField} placeholder="dd/mm/yyyy" style="width:150px;min-height:40px;border-radius:999px;" value="" onChange=${x => x && answer(m.body.field, x)} />` : null}<button class="chip" style="border-style:dashed;color:#5F5850;" onClick=${() => taRef.current && taRef.current.focus()}>${t('Type it')}</button><button class="link" onClick=${skip}>${t('Skip')}</button></div>`}`}
+            ${m.kind === 'card' && html`<${Card} S=${S} m=${m} busy=${busy} canAct=${S.canWrite} onConfirm=${() => confirmCard(m)} onChange=${() => { setSession(Object.assign({}, session || { messages: [{ role: 'user', text: m.body.summary }], asked: MAX_Q, image: null }, { proposal: m.body.proposal, cardMsgId: m.id, changeMode: true })); setTimeout(() => taRef.current && taRef.current.focus(), 50); }} onDiscard=${async () => { await patch(m.id, { kind: 'text', body: { text: t('Discarded. Your words are still above if you want to try again.') } }); setSession(null); try { Object.keys(localStorage).filter(k => k.startsWith('casa.session.')).forEach(k => localStorage.removeItem(k)); } catch (e) {} }} onField=${(k, v) => setField(m, k, v)} />`}
+            ${m.kind === 'saved' && html`<div class="bubble">${m.body.text}</div>
+              <button class=${'savedchip' + (m.body.voided ? ' void' : '')} onClick=${() => m.body.ref && ((m.body.ref.type === 'booking' || m.body.ref.type === 'expense') ? open({ kind: m.body.ref.type, id: m.body.ref.id }) : (m.body.ref.type === 'ops' || m.body.ref.type === 'ops_field') ? open({ kind: 'stay_ops', id: m.body.ref.id }) : null)}>${m.body.chip}</button>
+              ${m.body.voided ? html`<p class="muted" style="margin:0;font-size:13px;">Withdrawn. The accountant\u2019s sheet shows this row as VOID.</p>` : null}
+              ${S.canWrite && m.body.ref && m.body.ref.type !== 'export' && m.body.ref.type !== 'note' && html`<div style="display:flex;gap:8px;"><button class="small" style="color:#8A3A3A;border-color:#E3C3C3;" onClick=${() => m.body.voided ? putBack(m) : undo(m)}>${m.body.voided ? 'Put it back' : 'Undo this'}</button>${(m.body.ref.type === 'booking' || m.body.ref.type === 'expense') && !m.body.voided ? html`<button class="small" onClick=${() => open({ kind: m.body.ref.type + '_form', initial: { id: m.body.ref.id } })}>Correct it</button>` : null}</div>`}`}
+          </div>
+        </div>`;
+      })}
+      ${busy && html`<div class="typing"><span></span><span></span><span></span></div>`}
+    </div>
+    <div style="height:8px;"></div>
+    ${S.canWrite && html`<div class="composer">
+      ${!atBottom && html`<button class="tobottom" aria-label="Newest messages" onClick=${() => { const m = document.querySelector('.main'); if (m) m.scrollTo({ top: m.scrollHeight, behavior: 'smooth' }); }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15"></path><path d="M6 13l6 6 6-6"></path></svg></button>`}
+      ${session && session.changeMode && !busy && html`<div class="strip sand"><span style="font-weight:600;">Type what to change — “make it the 10th to the 17th”, “it was cash”</span><button class="small" style="margin-left:auto;background:none;color:#FBF8F2;border-color:#4A443C;" onClick=${() => setSession(Object.assign({}, session, { changeMode: false }))}>Done</button></div>`}
+      
+      ${rec && html`<div class="recbar"><span class="recdot"></span><span class="rectime">${fmtClock(recSec)}</span><span class="wave">${[0,1,2,3,4,5,6,7,8,9,10,11].map(i => html`<i key=${i} style=${'animation-delay:' + (i * 0.07) + 's;animation-duration:' + (0.7 + (i % 4) * 0.15) + 's;'}></i>`)}</span><button class="link" style="color:#8A8177;" onClick=${micCancel}>${t('Cancel')}</button><button class="btn" style="min-height:40px;padding:0 14px;border-radius:999px;font-size:15px;" onClick=${micStop}>${t('Stop')}</button></div>`}
+      <div class="bar">
+        <button class=${'iconbtn' + (rec ? ' rec' : '')} aria-label=${rec ? 'Stop listening' : 'Tap to speak'} onClick=${micTap} disabled=${busy && !rec}><${Mic} /></button>
+        <button class="iconbtn" aria-label="Photograph an invoice" onClick=${() => fileRef.current && fileRef.current.click()} disabled=${busy}><${Camera} /></button>
+        <input ref=${fileRef} type="file" accept="image/*,.heic,.heif,application/pdf,.pdf" style="display:none;" onChange=${e => { photo(e.target.files[0]); e.target.value = ''; }} />
+        <textarea ref=${taRef} rows="1" value=${input} placeholder=${session && session.proposal && session.proposal.done ? t('Anything to change? Type it') : session && session.proposal && !session.proposal.done ? t('Type your answer') : t('What happened?')} aria-label="What happened" onInput=${e => setInput(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}></textarea>
+        <button class=${'iconbtn send' + (input.trim() && !busy ? ' ready' : '')} aria-label="Send" onClick=${send} disabled=${busy}><${Arrow} /></button>
+      </div>
+    </div>`}
+    ${clash && html`<${ClashSheet} S=${S} clashes=${clash.clashes} arrival=${clash.msg.body.proposal.fields.arrival} departure=${clash.msg.body.proposal.fields.departure}
+      onAlongside=${async () => { const m = Object.assign({}, clash.msg, { body: Object.assign({}, clash.msg.body, { allowOverlap: true }) }); setClash(null); confirmCard(m); }}
+      onReplace=${async () => { const m = Object.assign({}, clash.msg, { body: Object.assign({}, clash.msg.body, { allowOverlap: true, cancelIds: clash.clashes.map(c => c.id) }) }); setClash(null); confirmCard(m); }}
+      onBack=${() => setClash(null)} />`}`;
+}
+
+function Photo({ path, local }) {
+  const [url, setUrl] = useState(local || null);
+  useEffect(() => { if (path) db.signedUrl(path).then(u => u && setUrl(u)); }, [path]);
+  if (/\.pdf$/i.test(path || '') || (local && !path && /pdf/i.test(local.type || ''))) return html`<a class="savedchip" href=${url || '#'} target="_blank" rel="noopener">PDF invoice — open</a>`;
+  return url ? html`<img src=${url} alt="Invoice" style="width:210px;border-radius:12px;border:1px solid #E7E1D7;box-shadow:0 6px 18px rgba(28,26,23,0.08);" />` : html`<div class="bubble" style="width:210px;height:120px;background:#F2EEE7;"></div>`;
+}
+
+function Card({ S, m, busy, canAct, onConfirm, onChange, onDiscard, onField }) {
+  const p = m.body.proposal; const rows = fieldRows(S, p);
+  const [editing, setEditing] = useState(null);
+  const flagged = !p.done || (p.unresolved || []).length > 0 || (p.confidence != null && p.confidence < 0.75);
+  return html`<div class="aicard">
+    <div style="display:flex;justify-content:space-between;gap:8px;"><span class="eyebrow" style="margin:0;font-size:12px;">${t(TITLES[p.kind] || 'Record')}</span>${flagged ? html`<span class="warn" style="font-size:12px;">Will be flagged for review</span>` : null}</div>
+    <p style="margin:8px 0 12px;font-size:17px;font-weight:700;line-height:1.35;">${p.summary}</p>
+    ${rows.map(r => html`<div key=${r.key}>
+      <div class="fld" onClick=${() => canAct && r.type !== 'readonly' && setEditing(editing === r.key ? null : r.key)}><span class="k">${r.label}</span><span class=${'v' + (r.source === 'inferred' || r.source === 'remembered' ? ' inf' : '') + (/^Not set$/.test(r.val) ? ' miss' : '')}>${r.val}</span></div>
+      ${r.source === 'inferred' || r.source === 'remembered' ? html`<div class="src">${r.source === 'remembered' ? 'remembered' : 'worked out'}</div>` : null}
+      ${editing === r.key && r.type === 'choice' && html`<div class="chips" style="margin:6px 0 8px;">${r.choices.map(c => html`<button key=${String(c.value)} class="chip" style="min-height:38px;" onClick=${() => { onField(r.key, c.value); setEditing(null); }}>${c.label}</button>`)}</div>`}
+      ${editing === r.key && r.type !== 'choice' && html`<input class="input" style="margin:6px 0 8px;border-color:#1C1A17;" type=${r.type === 'date' ? 'date' : 'text'} inputmode=${r.type === 'money' || r.type === 'number' ? 'decimal' : 'text'} autoFocus value=${r.type === 'date' ? (p.fields[r.key] || '') : ''} placeholder=${r.type === 'money' ? '1.234,56' : ''} onKeyDown=${e => { if (e.key === 'Enter') e.target.blur(); }} onBlur=${e => { const raw = e.target.value.trim(); if (raw === '') { setEditing(null); return; } let val = raw; if (r.type === 'money') { const c = parseMoney(raw); val = c == null ? null : c / 100; } if (r.type === 'number') val = parseFloat(raw.replace(',', '.')); onField(r.key, val); setEditing(null); }} />`}
+    </div>`)}
+    ${(p.unresolved || []).length ? html`<div class="unres">${p.unresolved.map(u => html`<div>${u}</div>`)}</div>` : null}
+    ${canAct && html`<p style="margin:12px 0 0;font-size:15px;font-weight:700;color:#3A342D;">${t('Read it over. Tap a line to change it, or just type what to change below.')}</p>
+    <div class="form" style="gap:8px;margin-top:14px;">
+      <button class="btn primary" disabled=${busy} onClick=${onConfirm}>${t(SAVE[p.kind] || 'Confirm')}</button>
+      <button class="btn soft" style="min-height:50px;" disabled=${busy} onClick=${onDiscard}>${t('Discard')}</button>
+    </div>`}
+  </div>`;
+}

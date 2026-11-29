@@ -1,0 +1,62 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Casa OS — self check</title>
+<link rel="stylesheet" href="./styles.css" />
+<script type="importmap">{ "imports": {
+  "preact": "https://esm.sh/preact@10.24.3/es2022/preact.mjs",
+  "preact/hooks": "https://esm.sh/preact@10.24.3/es2022/hooks.mjs",
+  "htm": "https://esm.sh/htm@3.1.1",
+  "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2.45.4" } }</script>
+<style>#out{position:fixed;top:0;right:0;background:#fff;font:11px/1.4 monospace;max-width:36vw;z-index:9999;white-space:pre-wrap;padding:8px;border:1px solid #ccc;max-height:100vh;overflow:auto}</style>
+</head><body>
+<script src="./config.js"></script>
+<script>localStorage.removeItem('casa.lang'); localStorage.removeItem('casa.theme'); localStorage.removeItem('casa.greet.u1');</script>
+<p style="position:fixed;left:8px;bottom:8px;font:12px sans-serif;background:#fff;padding:6px 8px;border:1px solid #ccc;z-index:9999;">This is a self-test page with fake data — not the app. Read the numbered panel; each line says expected vs. got.</p>
+<div id="root"></div><pre id="out">loading…</pre>
+<script type="module">
+const out = []; const log = m => { out.push(m); document.getElementById('out').textContent = out.join('\n'); document.title = 'R:' + out.length; };
+const wd = setTimeout(() => log('WATCHDOG 10s'), 10000);
+window.addEventListener('error', e => log('ERR ' + e.message)); window.addEventListener('unhandledrejection', e => log('REJ ' + (e.reason && e.reason.message)));
+try {
+  const { html, render } = await import('./h.js');
+  const scr = await import('./screens.js'); const { Chat } = await import('./chat.js'); const { Settings } = await import('./forms.js');
+  const houses = [{ id: 'h1', name: 'Ca Na Vicenta', short_name: 'Vicenta', accent: '#2F5D74' }, { id: 'h2', name: 'Can Blau', short_name: 'Blau', accent: '#6F7A48' }];
+  const S = { ws: { id: 'w1', name: 'Villas' }, user: { id: 'u1', email: 'james@x.com', user_metadata: { full_name: 'James Notte' } }, role: 'owner', canWrite: true, activeHouse: 'all', accent: '#1C1A17', houses, agencies: [], chats: [{ id: 'c1', name: 'Bookings', created_at: '2026-09-01' }], chatsMissing: false,
+    bookings: [{ id: 'b1', house_id: 'h1', status: 'confirmed', guest_name: 'Familia Ricci', friend: false, arrival: '2026-09-10', departure: '2026-09-15', rent_cents: 500000, commission_cents: 0, extras: [], payments: [] }],
+    expenses: [], tasks: [], facts: [], members: [{ id: 'm1', email: 'james@x.com', role: 'owner', user_id: 'u1' }], ailog: [],
+    messages: Array.from({ length: 16 }, (_, i) => ({ id: 'm' + i, house_id: 'h1', role: i % 2 ? 'app' : 'user', kind: 'text', body: { text: 'message ' + i + ' lorem ipsum dolor sit amet consectetur adipiscing' }, created_at: new Date(Date.now() - (16 - i) * 60000).toISOString() })) };
+  const noop = () => {}; const root = document.getElementById('root'); const tick = (n) => new Promise(r => setTimeout(r, n || 150));
+  render(html`<${scr.Calendar} S=${S} open=${noop} toast=${noop} />`, root); await tick();
+  log('1 CAL occ: ' + (root.innerText.match(/\d+ of \d+ nights booked/) || ['?'])[0] + '  → expect 5 of 60');
+  const days = [...root.querySelectorAll('.day')].filter(d => !d.classList.contains('out')); const lab = d => d.querySelector('.g').textContent;
+  log('2 CAL labels 10th="' + lab(days[9]) + '" 14th="' + lab(days[13]) + '" 15th="' + lab(days[14]) + '" 16th="' + lab(days[15]) + '"  → Ricci ×5, then blank; no dots');
+  log('3 CAL 15th checkout half-shade: ' + /linear-gradient/.test(days[14].getAttribute('style') || ''));
+  render(null, root); render(html`<${scr.Calendar} S=${Object.assign({}, S, { activeHouse: 'h1' })} open=${noop} toast=${noop} />`, root); await tick();
+  log('4 CAL single villa: ' + (root.innerText.match(/\d+ of \d+ nights booked/) || ['?'])[0] + '  → expect 5 of 30');
+  render(null, root); render(html`<${scr.Today} S=${S} open=${noop} setTab=${noop} toast=${noop} />`, root); await tick();
+  const hero = root.querySelector('.hero'); log('5 TODAY hero h=' + Math.round(hero.getBoundingClientRect().height) + 'px  text: ' + root.innerText.slice(0, 50).replace(/\n/g, ' | '));
+  render(null, root); render(html`<div class="shell" style="height:520px;position:relative;"><div class="body"><main class="main chat"><${Chat} S=${S} open=${noop} toast=${m => log('   toast: ' + m)} /></main></div></div>`, root); await tick(500);
+  const main = root.querySelector('.main');
+  log('6 CHAT at bottom on open: ' + (main.scrollHeight - main.scrollTop - main.clientHeight < 40) + '  (' + main.scrollTop + ' of ' + (main.scrollHeight - main.clientHeight) + ')');
+  log('7 CHAT tabs: ' + [...root.querySelectorAll('.chatbar .chip')].map(b => b.textContent.trim()).join(' | '));
+  [...root.querySelectorAll('.chatbar .chip')].find(b => /New chat/.test(b.textContent)).click(); await tick();
+  log('8 NEW CHAT inline input shown: ' + !!root.querySelector('.card input[placeholder="Bookings"]'));
+  main.scrollTop = 0; main.dispatchEvent(new Event('scroll')); await tick(300);
+  const arrow = root.querySelector('.tobottom'); log('9 ARROW: ' + (arrow ? Math.round(arrow.getBoundingClientRect().width) + 'x' + Math.round(arrow.getBoundingClientRect().height) + ' round=' + getComputedStyle(arrow).borderRadius : 'none'));
+  const ta = root.querySelector('textarea[aria-label="What happened"]'); ta.value = 'hello'; ta.dispatchEvent(new Event('input', { bubbles: true })); await tick();
+  root.querySelector('button[aria-label="Send"]').click(); await tick(400);
+  const bubbles = [...root.querySelectorAll('.msg .bubble')].map(b => b.textContent);
+  log('10 GREETING on first send: ' + (bubbles.slice(-2)[0] || '').slice(0, 60) + '  || then: ' + (bubbles.slice(-1)[0] || '').slice(0, 20));
+  log('11 BOX cleared after send: ' + (ta.value === ''));
+  const msg = root.querySelectorAll('.msg')[2]; msg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await tick(700);
+  log('12 HOLD → delete shown: ' + !!root.querySelector('.msgactions'));
+  render(null, root); render(html`<${Settings} S=${S} onClose=${noop} toast=${noop} />`, root); await tick();
+  log('13 SETTINGS: ' + root.innerText.slice(0, 90).replace(/\n/g, ' | '));
+  [...root.querySelectorAll('.chip')].find(b => b.textContent.trim() === 'Access').click(); await tick();
+  log('14 ACCESS invite form: ' + !!root.querySelector('input[type="email"]') + ' | Invite btn: ' + !![...root.querySelectorAll('button')].find(b => b.textContent.trim() === 'Invite'));
+  [...root.querySelectorAll('.chip')].find(b => b.textContent.trim() === 'Français').click(); await tick(300);
+  render(null, root); render(html`<${scr.Today} S=${S} open=${noop} setTab=${noop} toast=${noop} />`, root); await tick(300);
+  log('15 FR Today: ' + root.innerText.slice(0, 120).replace(/\n/g, ' | '));
+  localStorage.removeItem('casa.lang');
+  clearTimeout(wd); log('ALL DONE');
+} catch (e) { log('FATAL ' + e.message + '\n' + (e.stack || '').split('\n').slice(0, 3).join('\n')); }
+</script></body></html>

@@ -1,0 +1,116 @@
+// Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
+import { createClient } from '@supabase/supabase-js';
+import { uid } from './lib.js?vmud6uo9u';
+
+const cfg = window.CASA_CONFIG || {};
+export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+
+export const configured = () => cfg.SUPABASE_URL && !/YOUR-PROJECT/.test(cfg.SUPABASE_URL) && cfg.SUPABASE_ANON_KEY && !/YOUR-ANON|PASTE-YOUR/.test(cfg.SUPABASE_ANON_KEY);
+
+export async function signInWithGoogle() {
+  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + window.location.pathname } });
+  if (error) throw error;
+}
+export const signOut = () => sb.auth.signOut();
+export async function token() { const { data } = await sb.auth.getSession(); return data.session ? data.session.access_token : null; }
+
+// ---- workspace ----
+export async function myWorkspaces(user) {
+  // claim invites that match my email
+  await sb.from('members').update({ user_id: user.id }).is('user_id', null).ilike('email', user.email);
+  let { data, error } = await sb.from('members').select('workspace_id, role, workspaces(id, name, owner_id)').or('user_id.eq.' + user.id + ',email.ilike.' + user.email);
+  if (error && (error.code === '401' || /jwt|expired|401|unauthor/i.test(error.message || ''))) {
+    // stale token: refresh once and retry, otherwise sign out cleanly
+    const { data: rs } = await sb.auth.refreshSession();
+    if (!rs || !rs.session) { await sb.auth.signOut(); const e = new Error('SIGNED_OUT'); e.code = 'SIGNED_OUT'; throw e; }
+    ({ data, error } = await sb.from('members').select('workspace_id, role, workspaces(id, name, owner_id)').or('user_id.eq.' + user.id + ',email.ilike.' + user.email));
+  }
+  if (error) throw error;
+  return (data || []).filter(m => m.workspaces).map(m => ({ id: m.workspaces.id, name: m.workspaces.name, role: m.role, owner_id: m.workspaces.owner_id }));
+}
+export async function createWorkspace(user, name, houses, invites) {
+  const { data: ws, error } = await sb.from('workspaces').insert({ name, owner_id: user.id }).select().single();
+  if (error) throw error;
+  const { error: e2 } = await sb.from('members').insert({ workspace_id: ws.id, email: user.email.toLowerCase(), role: 'owner', user_id: user.id });
+  if (e2) throw e2;
+  const hs = houses.map((h, i) => ({ workspace_id: ws.id, name: h.name, short_name: (h.short_name || '').trim() || h.name.trim(), description: h.description || null, accent: h.accent, sort_order: i }));
+  const { data: created, error: e3 } = await sb.from('houses').insert(hs).select();
+  if (e3) throw e3;
+  for (let i = 0; i < houses.length; i++) {
+    if (houses[i].file) {
+      const path = await uploadFile(ws.id, 'houses', houses[i].file);
+      await sb.from('houses').update({ photo_path: path }).eq('id', created[i].id);
+    }
+  }
+  const inv = invites.filter(x => x.email && x.email.toLowerCase() !== user.email.toLowerCase()).map(x => ({ workspace_id: ws.id, email: x.email.toLowerCase().trim(), role: x.role || 'manager' }));
+  if (inv.length) { const { error: e4 } = await sb.from('members').insert(inv); if (e4) throw e4; }
+  return ws;
+}
+
+export async function loadAll(wsId) {
+  const q = (t, order) => Promise.race([sb.from(t).select('*').eq('workspace_id', wsId).order(order || 'created_at', { ascending: true }), new Promise(r => setTimeout(() => r({ data: null, error: { message: t + ' took too long' } }), 12000))]);
+  const [houses, agencies, bookings, expenses, tasks, messages, facts, memories, members, ailog, chats, guests, hdt, stt, gsv, sev, grq] = await Promise.all([
+    q('houses', 'sort_order'), q('agencies', 'name'), q('bookings', 'arrival'), q('expenses', 'date'), q('tasks'), q('messages'), q('facts'), q('memories', 'updated_at'), q('members'), q('ai_log'), q('chats'),
+    q('guests', 'name'), q('house_default_tasks', 'sort_order'), q('stay_tasks', 'sort_order'), q('guest_services'), q('stay_events'), q('guest_requests')
+  ]);
+  const err = [houses, bookings, expenses, tasks].find(r => r.error);
+  if (err) throw err.error;
+  const or = (r) => r.error ? [] : (r.data || []);
+  return { houses: houses.data, agencies: or(agencies), bookings: bookings.data, expenses: expenses.data, tasks: tasks.data, messages: or(messages), facts: or(facts), members: or(members), ailog: or(ailog), chats: or(chats), chatsMissing: !!chats.error, guests: or(guests), house_default_tasks: or(hdt), stay_tasks: or(stt), guest_services: or(gsv), stay_events: or(sev), guest_requests: or(grq), opsMissing: !!stt.error };
+}
+
+// realtime: one channel, one callback per table with the changed row
+// local write bus: every write is shown on this device instantly, without waiting for realtime
+const listeners = new Set();
+export function onLocalWrite(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+function emit(table, row, type) { listeners.forEach(fn => { try { fn(table, { eventType: type, new: row, old: row }); } catch (e) {} }); }
+
+export async function subscribe(wsId, onChange) {
+  try { const { data } = await sb.auth.getSession(); if (data.session) sb.realtime.setAuth(data.session.access_token); } catch (e) {}
+  const ch = sb.channel('ws-' + wsId);
+  ['houses', 'bookings', 'expenses', 'tasks', 'messages', 'facts', 'members', 'agencies', 'chats', 'guests', 'house_default_tasks', 'stay_tasks', 'guest_services', 'stay_events', 'guest_requests', 'memories'].forEach(t => {
+    ch.on('postgres_changes', { event: '*', schema: 'public', table: t, filter: 'workspace_id=eq.' + wsId }, payload => onChange(t, payload));
+  });
+  ch.subscribe();
+  return () => sb.removeChannel(ch);
+}
+export function applyChange(list, payload) {
+  const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
+  if (!row || !row.id) return list;
+  if (payload.eventType === 'DELETE') return list.filter(x => x.id !== row.id);
+  const i = list.findIndex(x => x.id === row.id);
+  if (i < 0) return list.concat([row]);
+  const next = list.slice(); next[i] = Object.assign({}, next[i], row); return next;
+}
+
+// ---- writes (all return the saved row) ----
+async function one(p) { const { data, error } = await p; if (error) throw error; return data; }
+export const insert = async (t, row) => { const r = await one(sb.from(t).insert(row).select().single()); emit(t, r, 'INSERT'); return r; };
+export const update = async (t, id, patch) => { const r = await one(sb.from(t).update(patch).eq('id', id).select().single()); emit(t, r, 'UPDATE'); return r; };
+export const softDelete = (t, id) => update(t, id, { deleted_at: new Date().toISOString() });
+export const restore = (t, id) => update(t, id, { deleted_at: null });
+export const remove = async (t, id) => { const r = await one(sb.from(t).delete().eq('id', id).select().maybeSingle()); emit(t, r || { id }, 'DELETE'); return r; };
+
+export async function upsertAgency(wsId, name, bps) {
+  const { data } = await sb.from('agencies').select('*').eq('workspace_id', wsId).ilike('name', name).maybeSingle();
+  if (data) { if (bps && !data.commission_bps) return update('agencies', data.id, { commission_bps: bps }); return data; }
+  return insert('agencies', { workspace_id: wsId, name, commission_bps: bps || null });
+}
+
+// ---- storage ----
+export async function uploadFile(wsId, folder, file, ext) {
+  const path = wsId + '/' + folder + '/' + uid() + '.' + (ext || (file.type === 'application/pdf' ? 'pdf' : 'jpg'));
+  const { error } = await sb.storage.from('files').upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
+  if (error) throw error;
+  return path;
+}
+export async function signedUrl(path, seconds) {
+  if (!path) return null;
+  const { data, error } = await sb.storage.from('files').createSignedUrl(path, seconds || 3600);
+  if (error) return null;
+  return data.signedUrl;
+}
+
+export function sessionWithTimeout(ms) { return Promise.race([sb.auth.getSession(), new Promise(r => setTimeout(() => r({ data: { session: null }, timedOut: true }), ms || 8000))]); }
+
+export async function insertMany(t, rows) { if (!rows.length) return []; const { data, error } = await sb.from(t).insert(rows).select(); if (error) throw error; (data || []).forEach(r => emit(t, r, 'INSERT')); return data; }

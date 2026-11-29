@@ -91,8 +91,10 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     env, token, ws, chatId, today, lang, pre, turnId, rpc, proposals: [], turn: newTurn(),
     chatVilla: pre.villas.find(v => v.id === chatId) || null,
     prevWasQuestion: !!(last && last.question && last.question.text),
-    // what the owner himself wrote lately: this message, the two before it, and the buttons he was last offered
-    recentOwnerText: turns.slice(-2).map(t => t.user).concat(last && last.question ? [last.question.text].concat(last.question.options || []) : [], [text]).filter(Boolean).join('\n')
+    // What the owner himself wrote lately: this message and the two before it, plus the question he was just asked
+    // (so "Yes" to "Is the 500 from the Webers?" counts). The buttons he was OFFERED are not his words: only the one he
+    // tapped is, and that one arrives as this message.
+    recentOwnerText: turns.slice(-2).map(t => t.user).concat(last && last.question && last.question.text ? [last.question.text] : [], [text]).filter(Boolean).join('\n')
   };
   ctx.ownerMoney = moneyCandidates(ctx.recentOwnerText);
   const finish = async (result, extra) => {

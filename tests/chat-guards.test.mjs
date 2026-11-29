@@ -346,3 +346,32 @@ test('fix 4: money is never put on a stay the owner did not mention, however the
     await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: ok.proposals[0].id });
   }
 });
+
+test('a button the owner was offered is not his choice: only the one he tapped counts', async () => {
+  // two messages that name nothing, so that no villa or guest from an earlier test is still "recent"
+  await t.say('Good morning', [() => text('Good morning.')]); await t.say('Thanks', [() => text('You are welcome.')]);
+  await t.say('Paid 75 for a locksmith', [() => calls([use('ask_choice', { question: 'Which villa was the locksmith for?', options: ['Can Roca', 'Villa Sol', 'Casa Blanca', 'Shared, all villas'] })])]);
+  let rejected = '';
+  const r = await t.say('Villa Sol', [
+    () => calls([use('propose_expense', { action: 'create', target_id: '', set: set({ amount: '75', category: 'maintenance_repairs', villa: f.villa.roca }), summary: 'Locksmith €75, Can Roca' })]),
+    body => { rejected = result(body); return calls([use('propose_expense', { action: 'create', target_id: '', set: set({ amount: '75', category: 'maintenance_repairs', villa: f.villa.sol }), summary: 'Locksmith €75, Villa Sol' })]); },
+    () => text('Here is the card for Villa Sol.')]);
+  assert.match(rejected, /REJECTED: The owner did not name Can Roca in his recent messages/, 'Can Roca was only one of the buttons');
+  assert.deepEqual(r.proposals.map(p => p.patch.house_id), [f.villa.sol]);
+  await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: r.proposals[0].id });
+  // the same for people: being offered as a payer is not being named as the payer
+  await t.say('Good', [() => text('Good.')]);
+  await t.say('Someone sent 300 by transfer', [() => calls([use('ask_choice', { question: 'Who sent the 300?', options: ['James Smith · Can Roca', 'Familie Müller · Casa Blanca'] })])]);
+  let refused = '';
+  const p = await t.say('Familie Müller · Casa Blanca', [
+    () => calls([use('find_stays', { query: 'Smith', villa_id: f.villa.roca })]),
+    body => calls([use('propose_payment', { action: 'record', target_id: f.stay.smithA, set: set({ amount: '300', method: 'transfer' }), summary: 'Smith paid €300' })]),
+    body => { refused = result(body); return text('I need to look at the Müller stay instead.'); }]);
+  assert.match(refused, /REJECTED/);
+  assert.deepEqual(p.proposals, []);
+  // a yes to a question that names the guest does count
+  await t.say('500 arrived in cash', [() => calls([use('ask_choice', { question: 'Is the 500 from Familie Weber, for their October stay?', options: ['Yes', 'No, someone else'] })])]);
+  const yes = await t.say('Yes', [() => calls([use('find_stays', { query: 'Weber' })]), body => calls([use('propose_payment', { action: 'record', target_id: firstId(body), set: set({ amount: '500', method: 'cash' }), summary: 'Weber paid €500 cash' })]), () => text('Here is the card.')]);
+  assert.equal(yes.proposals.length, 1);
+  await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: yes.proposals[0].id });
+});

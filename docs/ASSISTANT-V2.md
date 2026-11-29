@@ -280,6 +280,7 @@ Guards (section 8.7 of the master prompt), all in code:
 
 ## 8. Guards added after the first design (each has a test in `tests/chat-guards.test.mjs` or `tests/chat-photo.test.mjs`)
 
+- **Only what the owner sent counts as his words.** His last three messages and the question he was just asked. A button he was offered does not count; the one he tapped arrives as his message.
 - **The villa is the owner's.** In All villas a card for a villa needs that villa in the owner's recent words or in a button he tapped. The model cannot pick one.
 - **The payer is the owner's.** A payment card on a stay needs a word of that guest's name (or the agency's) in the owner's recent words. "Got 500 cash" can never land on the next arrival.
 - **A photo survives one question.** If the assistant had to ask something about an invoice photo (which villa?), the file and the invoice figures stay attached for the next message only.

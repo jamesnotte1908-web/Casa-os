@@ -103,22 +103,39 @@ begin
 end $fn$;
 
 -- ---------- turns ----------
+-- what a repeated request gets back: the turn as it stands, with its cards
+create or replace function public.casa_turn_echo(t assistant_turns) returns jsonb
+language sql stable security invoker set search_path = public, pg_temp as $fn$
+  select jsonb_build_object('existing', jsonb_build_object(
+    'turn_id', t.id, 'status', t.status, 'reply', t.reply, 'question', t.question,
+    'proposals', coalesce((select jsonb_agg(to_jsonb(p) order by p.created_at) from assistant_proposals p where p.turn_id = t.id), '[]'::jsonb)));
+$fn$;
+
 create or replace function public.assistant_begin_turn(p_workspace uuid, p_chat text, p_client_turn_id uuid, p_text text, p_attachment_path text default null) returns jsonb
 language plpgsql security invoker set search_path = public, pg_temp as $fn$
 declare t assistant_turns;
 begin
   if not public.is_member(p_workspace) then raise exception 'not a member of this workspace' using errcode = '42501'; end if;
   if p_client_turn_id is not null then
-    select * into t from assistant_turns where workspace_id = p_workspace and client_turn_id = p_client_turn_id;
+    select * into t from assistant_turns where workspace_id = p_workspace and user_id = auth.uid() and client_turn_id = p_client_turn_id for update;
     if found then
-      return jsonb_build_object('existing', jsonb_build_object(
-        'turn_id', t.id, 'status', t.status, 'reply', t.reply, 'question', t.question,
-        'proposals', coalesce((select jsonb_agg(to_jsonb(p) order by p.created_at) from assistant_proposals p where p.turn_id = t.id), '[]'::jsonb)));
+      -- a turn that failed, or one that has been "running" for longer than any request can last, is run again on a retry
+      if t.status = 'error' or (t.status = 'running' and t.created_at < now() - interval '3 minutes') then
+        update assistant_turns set status = 'running', error = null, reply = null, question = null, api_messages = null, created_at = now(), finished_at = null,
+               user_text = coalesce(p_text, ''), attachment_path = p_attachment_path where id = t.id;
+        return jsonb_build_object('turn_id', t.id, 'retry', true);
+      end if;
+      return public.casa_turn_echo(t);
     end if;
   end if;
-  insert into assistant_turns (workspace_id, chat_id, user_id, client_turn_id, user_text, attachment_path, status)
-  values (p_workspace, p_chat, auth.uid(), p_client_turn_id, coalesce(p_text, ''), p_attachment_path, 'running')
-  returning * into t;
+  begin
+    insert into assistant_turns (workspace_id, chat_id, user_id, client_turn_id, user_text, attachment_path, status)
+    values (p_workspace, p_chat, auth.uid(), p_client_turn_id, coalesce(p_text, ''), p_attachment_path, 'running')
+    returning * into t;
+  exception when unique_violation then -- the same message arrived twice in the same instant
+    select * into t from assistant_turns where workspace_id = p_workspace and user_id = auth.uid() and client_turn_id = p_client_turn_id;
+    return public.casa_turn_echo(t);
+  end;
   return jsonb_build_object('turn_id', t.id);
 end $fn$;
 

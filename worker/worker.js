@@ -1,13 +1,18 @@
 // Casa OS — Cloudflare Worker. Deployed from this repository with Wrangler (see wrangler.jsonc and docs/DEPLOY.md).
-// Text assistant (/ai/intake) → Claude (Anthropic). Voice transcription (/ai/transcribe) → Gemini.
+// /ai/chat      the new assistant (worker/src/, built for claude-sonnet-5-5). Per workspace, behind workspace_admin.assistant_v2.
+// /ai/intake    the old assistant. Stays until the new one has passed its tests and the real-season check, then it is deleted.
+// /ai/transcribe  voice to text (Gemini).
 // The assistant core is imported from site/assistant-core.js: one source for the site and the Worker, no copy to drift.
 //
 // Settings → Variables and Secrets:
-//   ANTHROPIC_API_KEY (Secret) · ANTHROPIC_MODEL (Text, default claude-sonnet-4-5) · ANTHROPIC_FALLBACK_MODEL (Text, optional)
+//   ANTHROPIC_API_KEY (Secret) · ANTHROPIC_MODEL (Text, the OLD assistant's model, e.g. claude-sonnet-4-6) · ANTHROPIC_FALLBACK_MODEL (Text, optional)
+//   ANTHROPIC_CHAT_MODEL (Text, optional: the NEW assistant's model, default claude-sonnet-5-5) · ANTHROPIC_EFFORT (Text, optional, default medium)
 //   GEMINI_API_KEY (Secret) · GEMINI_MODEL (Text, default gemini-3.6-flash) · GEMINI_FALLBACK_MODEL (Text, optional)
 //   SUPABASE_URL · SUPABASE_ANON_KEY (Secret) · ALLOWED_ORIGINS (Text, comma separated, no spaces)
 import { CATEGORIES, OPS_STATUS, SOURCES, PREF_KEYS, KINDS, RECORD_KINDS, fold, LANG, S, buildContext, resolve, resolveInThread, stripLabel, idleState, interpret, has, contactAnswer, finalize, applyAnswer, summarize, detectContact } from '../site/assistant-core.js';
 import { stripFences, parseLoose, normalise } from './src/normalise.js';
+import { handleChat } from './src/chat.js';
+import { DEFAULT_MODEL as CHAT_MODEL } from './src/anthropic.js';
 
 const CORE_ID = 'single-source';
 
@@ -562,15 +567,30 @@ export default {
     const h = cors(env, req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     const url = new URL(req.url);
-    if (url.pathname === '/health') return json({ ok: true, v: 47, core: CORE_ID, memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
+    if (url.pathname === '/health') return json({ ok: true, v: 48, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
     if (req.method !== 'POST') return json({ error: 'Use POST' }, 405, h);
-    if (url.pathname !== '/ai/intake' && url.pathname !== '/ai/transcribe') return json({ error: 'Not found' }, 404, h);
+    if (!['/ai/chat', '/ai/intake', '/ai/transcribe'].includes(url.pathname)) return json({ error: 'Not found' }, 404, h);
     // fix 16: refuse other websites before anything else happens
     if (!originAllowed(env, req)) return json({ error: 'This site may not use the assistant.' }, 403, h);
     try {
       const user = await verifyUser(env, req);
       if (!user) return json({ error: 'Please sign in again.' }, 401, h);
       const body = await readBody(req);
+      if (url.pathname === '/ai/chat') {
+        // the new assistant. Membership, the switch and the monthly cap are checked inside, in one database call.
+        if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on the Worker' }, 500, h);
+        if (!/application\/x-ndjson/.test(req.headers.get('Accept') || '')) { const r = await handleChat(env, req, user, body, ectx); return json(r.json, r.status, h); }
+        // with Accept: application/x-ndjson the browser gets a status line per step ("Looking up stays…"), then the result
+        const { readable, writable } = new TransformStream(); const w = writable.getWriter(); const enc = new TextEncoder();
+        const line = o => w.write(enc.encode(JSON.stringify(o) + '\n')).catch(() => {});
+        const work = (async () => {
+          try { const r = await handleChat(env, req, user, body, ectx, line); await line(Object.assign({ type: 'final', status: r.status }, r.json)); }
+          catch (e) { await line({ type: 'final', status: e.status || 500, error: e.status === 413 || e.status === 400 ? e.message : 'Something went wrong. Your words are kept; try again.' }); }
+          finally { await w.close().catch(() => {}); }
+        })();
+        if (ectx && ectx.waitUntil) ectx.waitUntil(work);
+        return new Response(readable, { status: 200, headers: Object.assign({ 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' }, h) });
+      }
       // fix 16: the size and type of a photo, PDF or recording, then membership, all before any model is called
       if (url.pathname === '/ai/intake') checkAttachment(body.image);
       await requireMember(env, req, user, body.workspaceId || (body.raw && body.raw.workspaceId));

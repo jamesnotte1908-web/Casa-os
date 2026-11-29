@@ -35,7 +35,9 @@ create table if not exists assistant_turns (
   created_at timestamptz not null default now(),
   finished_at timestamptz
 );
-create unique index if not exists assistant_turns_client on assistant_turns (workspace_id, client_turn_id) where client_turn_id is not null;
+-- a message sent twice (double tap, retry) is one turn: the browser's request id is unique per person
+drop index if exists assistant_turns_client;
+create unique index assistant_turns_client on assistant_turns (workspace_id, user_id, client_turn_id) where client_turn_id is not null;
 create index if not exists assistant_turns_chat on assistant_turns (workspace_id, chat_id, created_at);
 
 create table if not exists assistant_chats (

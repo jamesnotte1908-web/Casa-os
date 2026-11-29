@@ -135,7 +135,7 @@ begin
                           from guest_requests r where r.booking_id = b.id), '[]'::jsonb),
     'prep_tasks', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'phase', t.phase, 'title', t.title, 'status', t.status, 'assignee', t.assignee, 'note', t.note) order by t.phase, t.sort_order)
                             from stay_tasks t where t.booking_id = b.id), '[]'::jsonb),
-    'guest', case when g.id is null then null else jsonb_build_object('id', g.id, 'name', g.name, 'vip', g.vip) end,
+    'guest_record', case when g.id is null then null else jsonb_build_object('id', g.id, 'name', g.name, 'vip', g.vip) end,
     'preferences', case when g.id is null then '[]'::jsonb else coalesce(g.preferences, '[]'::jsonb) end);
   return v;
 end $fn$;

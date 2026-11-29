@@ -16,6 +16,12 @@ create table if not exists invites (
   workspace_id uuid references workspaces(id) on delete set null,
   constraint invites_email_lower check (email = lower(email))
 );
+-- Grants. Since 30 October 2026 Supabase no longer gives a new table in "public" to the API roles by itself
+-- (changelog 45329). Without these lines a signed-in person gets "permission denied for table ..." however the row
+-- rule below reads. A grant only opens the table; the row rules still decide which rows. Nothing is granted to "anon".
+-- The app only ever reads its own invitation; invitations are added in the Supabase dashboard.
+grant select on public.invites to authenticated;
+grant all on public.invites to service_role;
 alter table invites enable row level security;
 drop policy if exists invites_select_own on invites;
 create policy invites_select_own on invites for select using (email = lower(coalesce(auth.jwt() ->> 'email', '')));

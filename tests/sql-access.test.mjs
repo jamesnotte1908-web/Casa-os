@@ -18,6 +18,10 @@ async function asUser(user, text, params) {
   } catch (e) { await c.query('rollback').catch(() => {}); throw e; } finally { c.release(); }
 }
 
+// "Refused" for a write the app must never be able to make: either the table is not open to the app for that at all
+// ("permission denied", since the migrations bring their own grants), or the row rules let no row through.
+const refused = p => p.then(r => assert.equal(r.rowCount, 0, 'the write went through'), e => assert.match(String(e.message), /permission denied|row-level security/));
+
 test('an uninvited account cannot create a workspace; an invited one can, and the invitation is marked used', async () => {
   const newcomer = await stack.createUser({ email: 'newcomer@gmail.test' });
   assert.deepEqual(await stack.rpc(newcomer.token, 'casa_my_access', {}), { invited: false, workspaces: 0 });
@@ -32,18 +36,21 @@ test('an uninvited account cannot create a workspace; an invited one can, and th
 
 test('nobody can invite himself, read other invitations or change the list through the app', async () => {
   const sneaky = await stack.createUser({ email: 'sneaky@gmail.test' });
-  await assert.rejects(() => asUser(sneaky, "insert into invites (email) values ('sneaky@gmail.test')"), /row-level security/);
+  await refused(asUser(sneaky, "insert into invites (email) values ('sneaky@gmail.test')"));
+  assert.equal((await stack.sql("select count(*)::int n from invites where email = 'sneaky@gmail.test'")).rows[0].n, 0);
   assert.equal((await asUser(sneaky, 'select * from invites')).rowCount, 0);
   assert.equal((await asUser(f.owner, 'select * from invites')).rowCount, 1, 'a person sees only his own invitation');
-  assert.equal((await asUser(f.owner, "update invites set note = 'x'")).rowCount, 0);
-  assert.equal((await asUser(f.owner, 'delete from invites')).rowCount, 0);
+  await refused(asUser(f.owner, "update invites set note = 'x'"));
+  await refused(asUser(f.owner, 'delete from invites'));
+  assert.equal((await stack.sql("select count(*)::int n from invites where note = 'x'")).rows[0].n, 0);
 });
 
 test('the switch and the cap can be read by members and changed by nobody through the app', async () => {
   assert.equal((await asUser(f.viewer, 'select * from workspace_admin where workspace_id = $1', [f.ws])).rowCount, 1);
   assert.equal((await asUser(f.stranger, 'select * from workspace_admin where workspace_id = $1', [f.ws])).rowCount, 0);
-  assert.equal((await asUser(f.owner, 'update workspace_admin set ai_monthly_cap_usd_cents = 999999 where workspace_id = $1', [f.ws])).rowCount, 0);
-  await assert.rejects(() => asUser(f.owner, 'insert into workspace_admin (workspace_id, ai_monthly_cap_usd_cents) values ($1, 999999)', [f.otherWs]), /row-level security/);
+  await refused(asUser(f.owner, 'update workspace_admin set ai_monthly_cap_usd_cents = 999999 where workspace_id = $1', [f.ws]));
+  await refused(asUser(f.owner, 'insert into workspace_admin (workspace_id, ai_monthly_cap_usd_cents) values ($1, 999999)', [f.otherWs]));
+  await refused(asUser(f.owner, 'delete from workspace_admin where workspace_id = $1', [f.ws]));
   assert.equal((await stack.sql('select ai_monthly_cap_usd_cents c from workspace_admin where workspace_id = $1', [f.ws])).rows[0].c, 2000);
 });
 
@@ -56,8 +63,9 @@ test('usage rows are written through the Worker\'s call, add up to the cap, and 
   p = await stack.rpc(f.owner.token, 'assistant_preflight', { p_workspace: f.ws, p_chat: 'all' });
   assert.deepEqual(p.cap, { limit_cents: 2000, used_cents: 2000, over: true });
   await assert.rejects(() => log(f.stranger, 1), /row-level security/);
-  assert.equal((await asUser(f.owner, 'update ai_usage set cost_microusd = 0')).rowCount, 0);
-  assert.equal((await asUser(f.owner, 'delete from ai_usage')).rowCount, 0);
+  await refused(asUser(f.owner, 'update ai_usage set cost_microusd = 0'));
+  await refused(asUser(f.owner, 'delete from ai_usage'));
+  assert.equal((await stack.sql('select count(*)::int n, sum(cost_microusd)::bigint c from ai_usage where workspace_id = $1', [f.ws])).rows[0].c, 20000000, 'both rows are still there, unchanged');
   await assert.rejects(() => asUser(f.owner, 'insert into ai_usage (workspace_id, user_id, kind, cost_microusd) values ($1, $2, $3, 0)', [f.ws, f.viewer.id, 'chat']), /row-level security/, 'nobody can log usage in someone else\'s name');
   const u = await stack.rpc(f.owner.token, 'assistant_usage_summary', { p_workspace: f.ws });
   assert.equal(u.cap_cents, 2000); assert.equal(u.months[0].calls, 2); assert.equal(u.months[0].cost_cents, 2000);

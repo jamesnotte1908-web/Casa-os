@@ -39,6 +39,11 @@ create index if not exists notes_ws on notes (workspace_id, kind);
 
 alter table tasks add column if not exists contact_id uuid references contacts(id) on delete set null;
 
+-- Grants. Since 30 October 2026 Supabase no longer gives a new table in "public" to the API roles by itself
+-- (changelog 45329). Without these lines a signed-in person gets "permission denied for table ..." however the row
+-- rules below read. A grant only opens the table; the row rules still decide which rows. Nothing is granted to "anon".
+grant select, insert, update, delete on public.contacts, public.notes to authenticated, service_role;
+
 -- security + realtime, same pattern as ops.sql: members read, writers write
 do $$ declare t text; begin
   foreach t in array array['contacts', 'notes'] loop

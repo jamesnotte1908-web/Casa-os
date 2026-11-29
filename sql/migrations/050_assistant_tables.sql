@@ -101,6 +101,17 @@ create table if not exists assistant_reports (
   created_at timestamptz not null default now()
 );
 
+-- Grants. Since 30 October 2026 Supabase no longer gives a new table in "public" to the API roles by itself
+-- (changelog 45329). Without these lines a signed-in person gets "permission denied for table ..." however the row
+-- rules below read. A grant only opens the table; the row rules still decide which rows. Nothing is granted to "anon".
+-- Each table gets exactly what its row rules below can allow: nobody deletes a turn, a usage row or a report through the
+-- app, and the workspace settings are only read by it (they are changed in the Supabase dashboard).
+grant select on public.workspace_admin to authenticated;
+grant select, insert, update on public.assistant_turns to authenticated;
+grant select, insert, update, delete on public.assistant_chats, public.assistant_proposals to authenticated;
+grant select, insert on public.ai_usage, public.assistant_reports to authenticated;
+grant all on public.workspace_admin, public.assistant_turns, public.assistant_chats, public.assistant_proposals, public.ai_usage, public.assistant_reports to service_role;
+
 -- ---------- row-level security ----------
 alter table workspace_admin enable row level security;
 drop policy if exists workspace_admin_select on workspace_admin;

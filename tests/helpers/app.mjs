@@ -51,6 +51,7 @@ export async function bootApp(opts) {
     });
     const out = rows => { if (!single) return J(rows); if (rows.length !== 1) return J({ code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned', details: 'The result contains ' + rows.length + ' rows' }, 406); return J(rows[0]); };
     if (method === 'GET') {
+      if (o.failRead && o.failRead(table)) return J({ code: '57014', message: 'canceling statement due to statement timeout' }, 500);
       let rows = db[table].filter(match);
       if (table === 'members' && /workspaces\(/.test(u.searchParams.get('select') || '')) rows = rows.map(r => Object.assign({}, r, { workspaces: db.workspaces.find(w => w.id === r.workspace_id) }));
       return out(rows);
@@ -128,7 +129,7 @@ export async function bootApp(opts) {
   }
   const click = el => { el.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true })); };
   const byText = (sel, re) => $$(sel).find(el => re.test((el.textContent || '').trim()));
-  await until(() => $('.shell'), 'the app shell');
+  if (!o.noShell) await until(() => $('.shell'), 'the app shell');
 
   const app = {
     win, doc, db, log, $, $$, text, until, click, byText, sleep,

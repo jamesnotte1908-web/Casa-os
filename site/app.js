@@ -4,7 +4,7 @@ import { html, render } from './h.js?vmud6uo9u';
 import { useState, useEffect, useMemo } from 'preact/hooks';
 import { fmtFull, today, ACCENTS } from './lib.js?vmud6uo9u';
 import * as db from './db.js?vmud6uo9u';
-import { workerConfigured } from './ai.js?vmud6uo9u';
+import { workerConfigured, shrinkForUpload } from './ai.js?vmud6uo9u';
 import { useToast, Chips, Field, Guard } from './ui.js?vmud6uo9u';
 import { Today, Calendar, Todo, Accounts } from './screens.js?vmud6uo9u';
 import { Operations, StayOps, ensureStayTasks } from './ops.js?vmud6uo9u';
@@ -31,7 +31,7 @@ function App() {
   }, []);
   useEffect(() => {
     if (!user) { setSpaces(null); setWs(null); setData(null); return; }
-    db.myWorkspaces(user).then(list => { setSpaces(list); const saved = localStorage.getItem('casa.ws'); setWs(list.find(w => w.id === saved) || list[0] || null); }).catch(e => { if (e && e.code === 'SIGNED_OUT') { setUser(null); return; } setErr(e.message); setSpaces([]); });
+    db.myWorkspaces(user).then(list => { setSpaces(list); const saved = localStorage.getItem('casa.ws'); setWs(list.find(w => w.id === saved) || list[0] || null); }).catch(e => { if (e && e.code === 'SIGNED_OUT') { setUser(null); return; } setErr(e.message || 'Could not load your workspace'); setSpaces(null); }); // spaces stays null: "Could not load", never the setup screens
   }, [user && user.id]);
   useEffect(() => {
     if (!ws) return;
@@ -94,7 +94,12 @@ function Onboarding({ user, onDone }) {
   const validHouses = houses.filter(h => h.name.trim());
   async function finish() {
     setBusy(true); setError(null);
-    try { const w = await db.createWorkspace(user, name.trim() || 'My villas', validHouses, invites); onDone(w); }
+    try {
+      // Fix 27: villa photos are shrunk before they are stored. They used to be uploaded as taken (often 5 to 12 MB),
+      // which is what left a grey box on the Today screen of a phone.
+      const withPhotos = await Promise.all(validHouses.map(async h => h.file ? Object.assign({}, h, { file: await shrinkForUpload(h.file, 1400) }) : h));
+      const w = await db.createWorkspace(user, name.trim() || 'My villas', withPhotos, invites); onDone(w);
+    }
     catch (e) { setError(e.message); setBusy(false); }
   }
   return html`<div class="auth"><div class="box" style="max-width:520px;">

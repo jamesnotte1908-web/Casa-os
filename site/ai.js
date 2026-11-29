@@ -49,6 +49,12 @@ export function shrinkImage(file, max) {
     img.src = url;
   });
 }
+// Fix 27: a photo that is going to be stored (a villa photo) is always shrunk first. Returns the small JPEG,
+// or null when the file is not a picture the browser can read, so a 12 MB original is never uploaded as it is.
+export async function shrinkForUpload(file, max) {
+  if (!file) return null;
+  try { const s = await shrinkImage(file, max || 1400); return s && s.blob ? s.blob : null; } catch (e) { return null; }
+}
 export function blobToBase64(blob) {
   return new Promise((resolve, reject) => { const fr = new FileReader(); fr.onload = () => resolve(String(fr.result).split(',')[1]); fr.onerror = reject; fr.readAsDataURL(blob); });
 }

@@ -76,7 +76,7 @@ begin
   select coalesce(jsonb_agg(x.turn order by x.created_at), '[]'::jsonb) into v_turns
   from (
     select t.created_at, jsonb_build_object(
-             'id', t.id, 'at', t.created_at, 'user', t.user_text, 'attachment', t.attachment_text, 'reply', t.reply, 'question', t.question,
+             'id', t.id, 'at', t.created_at, 'user', t.user_text, 'attachment', t.attachment_text, 'attachment_path', t.attachment_path, 'reading', t.attachment_reading, 'reply', t.reply, 'question', t.question,
              'cards', coalesce((select jsonb_agg(jsonb_build_object('summary', p.summary, 'status', p.status, 'tool', p.tool, 'action', p.action) order by p.created_at)
                                 from assistant_proposals p where p.turn_id = t.id), '[]'::jsonb)) as turn
     from assistant_turns t
@@ -158,6 +158,7 @@ begin
   update assistant_turns set
     reply = p ->> 'reply', question = nullif(p -> 'question', 'null'::jsonb), api_messages = p -> 'api_messages',
     rounds = (p ->> 'rounds')::integer, model = p ->> 'model', attachment_text = coalesce(p ->> 'attachment_text', attachment_text),
+    attachment_reading = coalesce(nullif(p -> 'attachment_reading', 'null'::jsonb), attachment_reading),
     status = coalesce(nullif(p ->> 'status', ''), 'done'), error = p ->> 'error', finished_at = now()
   where id = p_turn and user_id = auth.uid();
 end $fn$;

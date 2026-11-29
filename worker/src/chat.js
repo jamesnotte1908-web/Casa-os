@@ -42,7 +42,7 @@ function history(turns) {
 }
 
 // every amount of money a piece of text states with a currency sign or word
-function statedAmounts(text) {
+export function statedAmounts(text) {
   const out = []; const re = /(?:€|EUR)\s*(\d[\d.,   ]*\d|\d)|(\d[\d.,   ]*\d|\d)\s*(?:€|EUR\b|euros?\b)/gi; let m;
   while ((m = re.exec(String(text || '')))) { const tok = (m[1] || m[2]).replace(/[   ]/g, '').replace(/[.,]+$/, ''); const c = parseMoney(tok); if (c !== null) out.push({ cents: Math.abs(c), text: m[0].trim() }); }
   return out;
@@ -120,6 +120,13 @@ export async function handleChat(env, req, user, body, ectx, emit) {
       for (const c of [inv.reading.total, inv.reading.base, inv.reading.iva]) if (c !== null) ctx.ownerMoney.add(c);
     }
 
+    // A photo whose expense is still open because the assistant had to ask something first ("which villa?") stays attached
+    // for the answer: the reading, the amounts it showed and the file all carry over to this one next message.
+    if (!attachmentPath && last && last.reading && last.attachment_path && last.question && last.question.text && !(last.cards || []).length) {
+      ctx.turn.attachment = { path: last.attachment_path, reading: last.reading, used: false, carried: true };
+      for (const c of [last.reading.total, last.reading.base, last.reading.iva]) if (c !== null && c !== undefined) ctx.ownerMoney.add(c);
+    }
+
     // ---- the request: fixed tools, fixed rules (cached), then the small changing map, then the conversation ----
     const h = history(turns);
     const system = [{ type: 'text', text: RULES, cache_control: { type: 'ephemeral' } },
@@ -185,7 +192,7 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     if (claimsSaved(reply, ctx.proposals.length > 0)) reply = ctx.proposals.length ? say(lang, ctx.proposals.length === 1 ? 'card_ready_one' : 'cards_ready') : say(lang, 'empty');
     if (question && reply && fold(reply) === fold(question.text)) reply = '';
 
-    await rpc('assistant_finish_turn', { p_turn: turnId, p: { reply: reply || (question ? question.text : ''), question, api_messages: mine, rounds, model, status: 'done', attachment_text: attachmentText } }).catch(() => {});
+    await rpc('assistant_finish_turn', { p_turn: turnId, p: { reply: reply || (question ? question.text : ''), question, api_messages: mine, rounds, model, status: 'done', attachment_text: attachmentText, attachment_reading: attachmentPath && ctx.turn.attachment ? ctx.turn.attachment.reading : null } }).catch(() => {});
     if (ectx && ectx.waitUntil) ectx.waitUntil(refreshSummary(env, rpc, ws, chatId, model, logUsage).catch(() => {}));
     return respond(200, { turnId, reply, question, proposals: ctx.proposals.map(publicProposal), usage, rounds });
   } catch (e) {

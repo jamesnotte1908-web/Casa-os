@@ -100,7 +100,7 @@ test('starter case 3: a "new" stay for a guest who already has one in that villa
     () => calls([use('propose_stay', { action: 'create', target_id: '', set: set({ villa: f.villa.blanca, guest: 'Müller', arrival: '2027-06-12', departure: '2027-06-20' }), summary: 'Müller 12 to 20 June' })]),
     body => { rejected = result(body); const id = idsIn(rejected)[0]; return calls([use('propose_stay', { action: 'update', target_id: id, set: set({ arrival: '2027-06-12', departure: '2027-06-20' }), summary: 'Müller now leaves on 20 June' })]); },
     () => text('I have put the new dates on a card for you to check.')]);
-  assert.match(rejected, /REJECTED: A stay already exists in Casa Blanca for this guest or these dates: id [0-9a-f-]{36} Familie Müller/);
+  assert.match(rejected, /REJECTED: A stay already exists for this guest: id [0-9a-f-]{36} Familie Müller · Casa Blanca .* use action "update" with its id/);
   assert.equal(r.proposals.length, 1);
   assert.deepEqual([r.proposals[0].tool, r.proposals[0].action, r.proposals[0].target_id], ['propose_stay', 'update', f.stay.muller]);
   assert.deepEqual(r.proposals[0].patch, { departure: '2027-06-20' }, 'the arrival did not change, so only the departure is in the patch');
@@ -293,4 +293,56 @@ test('the loop stops after five model calls', async () => {
   const r = await t.say('Find Nobody', [again, again, again, again, again, () => { throw new Error('a sixth call must not happen'); }]);
   assert.equal(r.modelCalls, 5);
   assert.match(r.reply, /more steps than I am allowed/);
+});
+
+test('in All villas the model may not pick a villa the owner never named', async () => {
+  let rejected = '';
+  const guess = await t.say('Paid 60 for pool chemicals', [
+    () => calls([use('propose_expense', { action: 'create', target_id: '', set: set({ amount: '60', category: 'pool', villa: f.villa.roca }), summary: 'Pool chemicals €60' })]),
+    body => { rejected = result(body); return calls([use('ask_choice', { question: 'Which villa is the 60 for pool chemicals for?', options: ['Can Roca', 'Villa Sol', 'Casa Blanca', 'Shared, all villas'] })]); }]);
+  assert.match(rejected, /REJECTED: The owner did not name Can Roca in his recent messages\. No villa: this is the All villas chat/);
+  assert.deepEqual(guess.proposals, []); assert.ok(guess.question);
+  // he taps a button: now the villa is his
+  const tapped = await t.say('Villa Sol', [
+    () => calls([use('propose_expense', { action: 'create', target_id: '', set: set({ amount: '60', category: 'pool', villa: f.villa.sol }), summary: 'Pool chemicals €60' })]), () => text('Here is the card.')]);
+  assert.equal(tapped.proposals.length, 1); assert.equal(tapped.proposals[0].patch.house_id, f.villa.sol);
+  assert.equal(tapped.proposals[0].patch.gross_cents, 6000, 'the amount from two messages ago is still his');
+  await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: tapped.proposals[0].id });
+  // "shared" needs no villa, and a villa chat needs no naming
+  const shared = await t.say('Paid 25 bank fees', [() => calls([use('propose_expense', { action: 'create', target_id: '', set: set({ amount: '25', category: 'bank_fees', villa: 'shared' }), summary: 'Bank fees €25' })]), () => text('Here is the card.')]);
+  assert.equal(shared.proposals[0].patch.house_id, null);
+  await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: shared.proposals[0].id });
+});
+
+test('starter case 3 in a villa chat: the same refusal names the villa and the clash', async () => {
+  let rejected = '';
+  const r = await t.say('Make the Müller booking from the 12th to the 20th', [
+    () => calls([use('propose_stay', { action: 'create', target_id: '', set: set({ guest: 'Müller', arrival: '2027-06-12', departure: '2027-06-20' }), summary: 'Müller 12 to 20 June' })]),
+    body => { rejected = result(body); return text('I will change the existing booking instead.'); }], { chat: f.villa.blanca });
+  assert.match(rejected, /REJECTED: A stay already exists in Casa Blanca for this guest or these dates: id [0-9a-f-]{36} Familie Müller/);
+  assert.deepEqual(r.proposals, []);
+});
+
+test('fix 4: money is never put on a stay the owner did not mention, however the model found it', async () => {
+  let rejected = '';
+  const r = await t.say('Got 500 cash', [
+    () => calls([use('find_stays', { when: 'upcoming', limit: 1 })]),
+    body => calls([use('propose_payment', { action: 'record', target_id: firstId(body), set: set({ amount: '500', method: 'cash' }), summary: '500 cash on the next booking' })]),
+    body => { rejected = result(body); return calls([use('ask_choice', { question: 'Who paid the 500?', options: ['James Smith · Can Roca · 8 to 15 May', 'Familie Müller · Casa Blanca · 12 to 19 June', 'Someone else'] })]); }]);
+  assert.match(rejected, /REJECTED: The owner did not mention James Smith in his recent messages, so this money cannot be put on that stay/);
+  assert.deepEqual(r.proposals, []); assert.ok(r.question);
+  // he taps the Müllers: now it is his choice, and the amount from the message before is still his
+  const tapped = await t.say('Familie Müller · Casa Blanca · 12 to 19 June', [
+    () => calls([use('find_stays', { query: 'Müller' })]),
+    body => calls([use('propose_payment', { action: 'record', target_id: firstId(body), set: set({ amount: '500', method: 'cash' }), summary: 'Müller paid €500 cash' })]),
+    () => text('Here is the payment card.')]);
+  assert.equal(tapped.proposals.length, 1);
+  assert.deepEqual([tapped.proposals[0].target_id, tapped.proposals[0].patch.amount_cents, tapped.proposals[0].patch.mode], [f.stay.muller, 50000, 'add']);
+  await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: tapped.proposals[0].id });
+  // a plural, a possessive or the agency's name all count as mentioning
+  for (const words of ['The Riccis sent 1,000', "Ricci's deposit of 1,000 arrived", 'Ibiza Luxury transferred 1,000 for the July booking in Can Roca']) {
+    const ok = await t.say(words, [() => calls([use('find_stays', { query: 'Ricci' })]), body => calls([use('propose_payment', { action: 'record', target_id: firstId(body), set: set({ amount: '1000' }), summary: 'Ricci €1,000' })]), () => text('Here is the card.')]);
+    assert.equal(ok.proposals.length, 1, words);
+    await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: ok.proposals[0].id });
+  }
 });

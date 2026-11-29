@@ -25,6 +25,7 @@ create table if not exists assistant_turns (
   user_text text not null default '',
   attachment_path text,
   attachment_text text,
+  attachment_reading jsonb,      -- the invoice fields as checked in code, kept so a photo survives one question (which villa?)
   reply text,
   question jsonb,
   api_messages jsonb,

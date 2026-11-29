@@ -147,3 +147,33 @@ test('the file is fetched with the caller\'s own login, and only from this works
   const tooBig = await t.say('', [never], { attachmentPath: big });
   assert.equal(tooBig.status, 200); assert.equal(tooBig.modelCalls, 0); assert.match(tooBig.reply, /could not read that/);
 });
+
+test('in All villas a photo survives the "which villa?" question: the answer gets the expense, with the photo and the invoice figures', async () => {
+  const path = await upload();
+  const asked = await t.say('', [() => reading({ invoice_number: 'C-1', total: '181,50', base: '150,00', iva: '31,50' }),
+    () => calls([use('ask_choice', { question: 'Which villa is this invoice for?', options: ['Can Roca', 'Villa Sol', 'Casa Blanca', 'Shared, all villas'] })])], { attachmentPath: path });
+  assert.deepEqual(asked.proposals, []); assert.equal(asked.question.options.length, 4);
+  let seen = null;
+  const r = await t.say('Villa Sol', [
+    body => { seen = body; return calls([use('propose_expense', { action: 'create', target_id: '', set: set({ amount: '181.50', vendor: 'Piscinas', category: 'pool', villa: f.villa.sol }), summary: 'Piscinas Ibiza, €181.50' })]); },
+    () => text('Here is the expense for Villa Sol.')]);
+  assert.match(JSON.stringify(seen.messages), /Photo of an invoice\. Read as: vendor: Piscinas Ibiza SL; invoice number: C-1;/, 'the reading is in the history as text');
+  assert.equal(r.modelCalls, 2, 'the photo is not read a second time');
+  const p = r.proposals[0].patch;
+  assert.deepEqual([p.house_id, p.gross_cents, p.net_cents, p.vat_cents, p.vendor, p.invoice_number, p.receipt_path, p.source], [f.villa.sol, 18150, 15000, 3150, 'Piscinas Ibiza SL', 'C-1', path, 'photo']);
+  await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: r.proposals[0].id });
+  // the photo is carried for that one answer only, and an unrelated expense in the answer does not take the photo
+  const path2 = await upload();
+  await t.say('', [() => reading({ invoice_number: 'C-2', total: '99,00', base: '', iva: '', iva_pct: '' }), () => calls([use('ask_choice', { question: 'Which villa is this invoice for?', options: ['Can Roca', 'Villa Sol'] })])], { attachmentPath: path2 });
+  const other = await t.say('Never mind that one. I paid 40 for gas at Can Roca', [
+    () => calls([use('propose_expense', { action: 'create', target_id: '', set: set({ amount: '40', category: 'gas', villa: f.villa.roca }), summary: 'Gas, €40' })]), () => text('Here is the gas expense.')]);
+  assert.deepEqual([other.proposals[0].patch.gross_cents, other.proposals[0].patch.receipt_path, other.proposals[0].patch.invoice_number, other.proposals[0].patch.source], [4000, undefined, null, 'chat']);
+  await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: other.proposals[0].id });
+  let rejected = '';
+  await t.say('And the invoice from before was 99 for Villa Sol', [
+    () => calls([use('propose_expense', { action: 'create', target_id: '', set: set({ amount: '99', villa: f.villa.sol }), summary: 'x' })]), body => { rejected = String(lastResults(body)[0].content); return text('Here is the card.'); }]);
+  assert.doesNotMatch(rejected, /receipt/i);
+  const late = (await t.pendingCards()).pop();
+  assert.equal(late.summary, 'x');
+  assert.equal((await t.stack.sql("select patch ->> 'receipt_path' as r from assistant_proposals where summary = 'x'")).rows[0].r, null, 'two messages later the photo is no longer attached by itself');
+});

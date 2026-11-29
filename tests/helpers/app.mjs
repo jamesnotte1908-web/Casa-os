@@ -29,7 +29,7 @@ export async function bootApp(opts) {
     agencies: [], bookings: [], expenses: [], tasks: [], messages: [], facts: [], memories: [], ai_log: [], chats: [], guests: [],
     house_default_tasks: [], stay_tasks: [], guest_services: [], stay_events: [], guest_requests: []
   }, o.tables);
-  const log = { writes: [], intake: [], storage: [], opened: [], errors: [] };
+  const log = { writes: [], intake: [], storage: [], opened: [], errors: [], rpc: [], chat: [] };
   const files = new Map();
   let seq = 0;
   const uuid = () => '00000000-0000-4000-8000-' + String(++seq).padStart(12, '0');
@@ -78,6 +78,15 @@ export async function bootApp(opts) {
     const url = typeof input === 'string' ? input : input.url; init = init || {};
     if (input && typeof input !== 'string' && !init.method) init = { method: input.method, headers: input.headers, body: input.body ? await input.text() : undefined };
     try {
+      if (url.startsWith(SB + '/rest/v1/rpc/')) { // database functions: o.rpc(fn, args) answers; without it they do not exist (an old database)
+        const fn = url.split('/rest/v1/rpc/')[1].split('?')[0]; const args = init.body ? JSON.parse(init.body) : {};
+        const none = () => J({ code: 'PGRST202', message: 'Could not find the function public.' + fn + ' in the schema cache' }, 404);
+        if (!o.rpc) return none();
+        log.rpc.push({ fn, args });
+        const r = await o.rpc(fn, args, log.rpc.length);
+        if (r === undefined) return none();
+        return r && r.__status ? J(r.body, r.__status) : J(r);
+      }
       if (url.startsWith(SB + '/rest/v1/')) return rest(url, init);
       if (url.startsWith(SB + '/auth/v1/user')) return J(USER);
       if (url.startsWith(SB + '/auth/v1/')) return J({});
@@ -88,6 +97,14 @@ export async function bootApp(opts) {
         files.set(key, true); log.storage.push(key); return J({ Key: key, Id: uuid() });
       }
       if (url === WORKER + '/ai/intake') { const body = JSON.parse(init.body); log.intake.push(body); if (!o.intake) return J({ error: 'no intake handler in this test' }, 500); const r = await o.intake(body, log.intake.length); return r && r.__status ? J(r.body, r.__status) : J(Object.assign({ usage: { model: 'test', input: 1, output: 1, latency_ms: 1 } }, r)); }
+      if (url === WORKER + '/ai/chat') { // the new assistant: o.chat(body) answers; sent as status lines and a final line, like the Worker
+        const body = JSON.parse(init.body); log.chat.push(body);
+        if (!o.chat) return J({ error: 'no chat handler in this test' }, 500);
+        const r = await o.chat(body, log.chat.length);
+        if (r && r.__status) return J(r.body, r.__status);
+        const lines = (r.__statusLines || ['Thinking…']).map(text => JSON.stringify({ type: 'status', text })).concat([JSON.stringify(Object.assign({ type: 'final', status: 200, turnId: uuid(), reply: '', question: null, proposals: [] }, r, { __statusLines: undefined }))]);
+        return new Response(lines.join('\n') + '\n', { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } });
+      }
       if (url === WORKER + '/ai/transcribe') return J({ text: o.transcribe || 'hello', usage: { model: 'test', input: 1, output: 1 } });
     } catch (e) { log.errors.push(String(e && e.stack || e)); throw e; }
     return J({}, 404);

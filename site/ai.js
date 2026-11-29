@@ -19,6 +19,32 @@ async function post(path, body) {
   return data;
 }
 
+// The new assistant. One owner message in, { turnId, reply, question, proposals } out.
+// While the Worker works it sends a line per step ("Looking up stays…"); onStatus gets each one.
+// An error carries .status and .code so the screen can tell "switched off" from "try again".
+export async function chat(body, onStatus) {
+  const t = await token();
+  if (!t) throw new Error('Please sign in again.');
+  let r;
+  try {
+    r = await fetch(cfg.WORKER_URL.replace(/\/$/, '') + '/ai/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson', Authorization: 'Bearer ' + t }, body: JSON.stringify(body) });
+  } catch (e) {
+    throw new Error('Could not reach the assistant (' + (e && e.message ? e.message : 'network') + '). Your words are kept.');
+  }
+  const fail = (data, status) => { const e = new Error((data && data.error) || ('The assistant returned ' + status)); e.status = status; e.code = data && data.code; return e; };
+  if (!/application\/x-ndjson/.test(r.headers.get('Content-Type') || '')) { const data = await r.json().catch(() => ({})); if (!r.ok) throw fail(data, r.status); return data; }
+  let final = null, buf = '';
+  const line = raw => { if (!raw.trim()) return; let o; try { o = JSON.parse(raw); } catch (e) { return; } if (o.type === 'status') { if (onStatus) onStatus(o.text); } else if (o.type === 'final') final = o; };
+  if (r.body && r.body.getReader) {
+    const reader = r.body.getReader(); const dec = new TextDecoder();
+    for (;;) { const { done, value } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); const parts = buf.split('\n'); buf = parts.pop(); parts.forEach(line); }
+    line(buf);
+  } else (await r.text()).split('\n').forEach(line);
+  if (!final) throw new Error('The assistant stopped before it answered. Your words are kept; try again.');
+  if (final.status && final.status >= 400) throw fail(final, final.status);
+  return final;
+}
+
 export function intake(p) {
   return post('/ai/intake', p);
 }

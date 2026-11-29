@@ -68,6 +68,7 @@ export function shortName(full) {
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'x' + Math.random().toString(36).slice(2));
 
 export function periodRange(period, T) {
+  if (period && typeof period === 'object') return { from: period.from, to: period.to, label: period.label || (period.from + ' to ' + period.to) }; // exact dates (the assistant's export card)
   const y = Number(T.slice(0, 4)), m = Number(T.slice(5, 7));
   if (period === 'year') return { from: y + '-01-01', to: y + '-12-31', label: String(y) };
   if (period === 'all') return { from: '2000-01-01', to: '2099-12-31', label: 'All time' };

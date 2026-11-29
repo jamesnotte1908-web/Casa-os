@@ -9,6 +9,7 @@ import { useToast, Chips, Field, Guard } from './ui.js?vmud6uo9u';
 import { Today, Calendar, Todo, Accounts } from './screens.js?vmud6uo9u';
 import { Operations, StayOps, ensureStayTasks } from './ops.js?vmud6uo9u';
 import { Chat } from './chat.js?vmud6uo9u';
+import { Chat2 } from './chat2.js?vmud6uo9u';
 import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vmud6uo9u';
 import { t, getLang, startAutoTranslate } from './i18n.js?vmud6uo9u';
 import './theme.js?vmud6uo9u';
@@ -41,9 +42,12 @@ function App() {
     db.loadAll(ws.id).then(async d => { if (!alive) return; setData(d); const h = d.houses[0]; if (h) { const url = h.photo_path ? await db.signedUrl(h.photo_path, 7 * 86400) : null; localStorage.setItem('casa.splash', JSON.stringify({ name: d.houses.length === 1 ? h.name : ws.name, url })); } }).catch(e => setErr(e.message));
     const apply = (table, payload) => setData(d => { if (!d) return d; const key = table === 'ai_log' ? 'ailog' : table; if (!d[key]) { return Object.assign({}, d, { [key]: db.applyChange([], payload) }); } return Object.assign({}, d, { [key]: db.applyChange(d[key], payload) }); });
     const offLocal = db.onLocalWrite(apply);
+    // a confirmed or undone card wrote rows in the database: load them again, quietly
+    let reloading = null;
+    const offReload = db.onReload(() => { clearTimeout(reloading); reloading = setTimeout(() => db.loadAll(ws.id).then(d => { if (alive) setData(d); }).catch(() => {}), 150); });
     let offRt = () => {};
     db.subscribe(ws.id, apply).then(off => { offRt = off; }).catch(() => {});
-    return () => { alive = false; offLocal(); offRt(); };
+    return () => { alive = false; clearTimeout(reloading); offLocal(); offReload(); offRt(); };
   }, [ws && ws.id]);
 
   if (err === 'config') return html`<div class="auth"><div class="box"><div class="brand">Casa OS</div><p class="muted">config.js still has the placeholder values. Open <b>config.js</b>, paste your Supabase URL, anon key and Worker URL, save, and redeploy.</p></div></div>`;
@@ -156,6 +160,8 @@ function Shell({ user, ws, spaces, data, toast, setWs }) {
   const sub = (tab === 'today' ? fmtFull(T) + ' · ' : '') + (house ? house.name : t('All villas'));
   const open = s => setSheet(s);
   const aiMissing = tab === 'chat' && !workerConfigured();
+  // The new assistant shows only where the database has its tables (migration 052) AND it is switched on for this workspace.
+  const newChat = (data.schema || 0) >= 52 && !!(data.admin && data.admin.assistant_v2);
 
   return html`<div key=${langKey} class="shell" style=${'--acc:' + accent}>
     <header class="header">
@@ -170,7 +176,7 @@ function Shell({ user, ws, spaces, data, toast, setWs }) {
       <main class=${'main' + (tab === 'chat' ? ' chat' : '')}>
         ${aiMissing && html`<div class="strip amber">The assistant is not connected yet — fill in WORKER_URL in config.js. Everything else works.</div>`}
         ${tab === 'today' && html`<${Today} S=${S} open=${open} setTab=${setTab} toast=${toast} />`}
-        ${tab === 'chat' && html`<${Chat} S=${S} open=${open} toast=${toast} />`}
+        ${tab === 'chat' && (newChat ? html`<${Guard}><${Chat2} S=${S} open=${open} toast=${toast} /><//>` : html`<${Chat} S=${S} open=${open} toast=${toast} />`)}
         ${tab === 'calendar' && html`<${Calendar} S=${S} open=${open} toast=${toast} />`}
         ${tab === 'tasks' && html`<${Todo} S=${S} toast=${toast} />`}
         ${tab === 'money' && html`<${Accounts} S=${S} open=${open} toast=${toast} />`}

@@ -68,7 +68,13 @@ export async function loadAll(wsId) {
   const err = [houses, bookings, expenses, tasks].find(r => r.error);
   if (err) throw err.error;
   const or = (r) => r.error ? [] : (r.data || []);
-  return { houses: houses.data, agencies: or(agencies), bookings: bookings.data, expenses: expenses.data, tasks: tasks.data, messages: or(messages), facts: or(facts), memories: or(memories), members: or(members), ailog: or(ailog), chats: or(chats), chatsMissing: !!chats.error, guests: or(guests), house_default_tasks: or(hdt), stay_tasks: or(stt), guest_services: or(gsv), stay_events: or(sev), guest_requests: or(grq), opsMissing: !!stt.error };
+  // What the database offers. Each migration raises casa_schema_version(); 0 means none has run, and the site then
+  // behaves exactly as before. The new assistant shows only where workspace_admin.assistant_v2 is switched on.
+  const [ver, admin] = await Promise.all([
+    sb.rpc('casa_schema_version').then(r => (r.error ? 0 : Number(r.data) || 0), () => 0),
+    sb.from('workspace_admin').select('*').eq('workspace_id', wsId).maybeSingle().then(r => (r.error ? null : r.data), () => null)
+  ]);
+  return { schema: ver, admin, houses: houses.data, agencies: or(agencies), bookings: bookings.data, expenses: expenses.data, tasks: tasks.data, messages: or(messages), facts: or(facts), memories: or(memories), members: or(members), ailog: or(ailog), chats: or(chats), chatsMissing: !!chats.error, guests: or(guests), house_default_tasks: or(hdt), stay_tasks: or(stt), guest_services: or(gsv), stay_events: or(sev), guest_requests: or(grq), opsMissing: !!stt.error };
 }
 
 // realtime: one channel, one callback per table with the changed row
@@ -93,6 +99,20 @@ export function applyChange(list, payload) {
   const i = list.findIndex(x => x.id === row.id);
   if (i < 0) return list.concat([row]);
   const next = list.slice(); next[i] = Object.assign({}, next[i], row); return next;
+}
+
+// ---- database functions (the new assistant: cards are confirmed, undone and dismissed in the database) ----
+export async function rpc(fn, args) { const { data, error } = await sb.rpc(fn, args || {}); if (error) throw error; return data; }
+// After a card is confirmed or undone the database has written rows this device has not seen yet. Show the row it
+// returned at once, then ask the shell to load everything again (a confirm can touch several tables).
+const reloaders = new Set();
+export function onReload(fn) { reloaders.add(fn); return () => reloaders.delete(fn); }
+export function requestReload() { reloaders.forEach(fn => { try { fn(); } catch (e) {} }); }
+export function showResult(result) {
+  if (!result || !result.table) return;
+  if (result.after && result.after.id) emit(result.table, result.after, 'UPDATE');
+  else if (result.deleted && result.id) emit(result.table, { id: result.id }, 'DELETE');
+  requestReload();
 }
 
 // ---- writes (all return the saved row) ----

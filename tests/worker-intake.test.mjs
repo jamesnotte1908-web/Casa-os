@@ -79,3 +79,41 @@ test('an upsert from the Worker carries the caller\'s credentials (they used to 
     assert.match(up.headers.prefer, /merge-duplicates/);
   } finally { net.restore(); }
 });
+
+// ---- fixes 1 and 12, Worker side: a card that is waiting is only changed when the owner corrects THAT card ----
+const openExpense = { mode: 'confirming', kind: 'create_expense', draft: { amount: 350, vendor: 'Antonio', category: 'pool', method: 'cash', house_id: 'h1', date: '2026-11-29', description: 'Pool chemicals' }, asked: [], skipped: [], field: null, questions: 0 };
+const record = (fields, more) => toolReply(Object.assign({ kind: 'create_expense', reply: '', summary: 'Expense', done: true, confidence: 0.9, fields, field_sources: [], unresolved: [] }, more || {}));
+
+test('fix 12: a second expense said while an expense card waits is a NEW record, not merged into the card', async () => {
+  const net = fakeNet({ model: () => record({ amount: 120, vendor: 'Pedro', category: 'garden', method: 'cash', house_id: 'h1' }, { revises_draft: false }) });
+  try {
+    const r = await call('/ai/intake', intakeBody('and I paid Pedro the gardener 120 cash', { state: openExpense }));
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const p = r.json.proposal;
+    assert.equal(p.kind, 'create_expense');
+    assert.equal(p.revises_open_card, false);
+    assert.equal(p.fields.amount, 120);
+    assert.equal(p.fields.vendor, 'Pedro');
+    assert.notEqual(p.fields.description, 'Pool chemicals', 'nothing leaks in from the waiting card');
+  } finally { net.restore(); }
+});
+
+test('a correction of the waiting card is merged into it and flagged as such', async () => {
+  const net = fakeNet({ model: () => record({ amount: 360 }, { revises_draft: true }) });
+  try {
+    const r = await call('/ai/intake', intakeBody('it was 360', { state: openExpense }));
+    const p = r.json.proposal;
+    assert.equal(p.revises_open_card, true);
+    assert.equal(p.fields.amount, 360);
+    assert.equal(p.fields.vendor, 'Antonio');
+  } finally { net.restore(); }
+});
+
+test('without a clear signal from the model the waiting card is left alone (safe default)', async () => {
+  const net = fakeNet({ model: () => record({ amount: 80, vendor: 'Ferreteria', category: 'supplies_consumables', method: 'card', house_id: 'h1' }) });
+  try {
+    const r = await call('/ai/intake', intakeBody('80 at the ferreteria by card', { state: openExpense }));
+    assert.equal(r.json.proposal.revises_open_card, false);
+    assert.equal(r.json.proposal.fields.vendor, 'Ferreteria');
+  } finally { net.restore(); }
+});

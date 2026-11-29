@@ -343,6 +343,10 @@ img, svg, video { max-width: 100%; }
 
 /* containment: children of the content column never escape it */
 .main > * { min-width: 0; max-width: 100%; box-sizing: border-box; position: static; }
+/* The rule above also made the Today photo "position: static", so its dark shade (.hero-shade, absolutely placed) no longer
+   stayed inside the photo: it covered the whole screen and swallowed every tap. Only seen when a villa has a photo. */
+.main > .hero { position: relative; }
+.hero-shade { pointer-events: none; }
 .main > .chips { margin: 0; }
 @media (min-width: 900px) { .main { overflow-x: hidden; } .sheet .form { gap: 14px; } .scrim > .sheet { padding-bottom: 28px; } }
 .guest-avatar img { display: block; }

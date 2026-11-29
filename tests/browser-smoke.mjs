@@ -44,7 +44,7 @@ const WS = '00000000-0000-4000-8000-0000000000b1', SOL = '00000000-0000-4000-800
 const USER = { id: '00000000-0000-4000-8000-0000000000a1', email: 'owner@example.com', user_metadata: { full_name: 'Olive Owner' }, aud: 'authenticated', role: 'authenticated' };
 const tables = {
   members: [{ id: 'm1', workspace_id: WS, email: USER.email, role: 'owner', user_id: USER.id, workspaces: { id: WS, name: 'Ibiza villas', owner_id: USER.id } }],
-  houses: [{ id: SOL, workspace_id: WS, name: 'Villa Sol', short_name: 'Sol', accent: '#2F5D74', sort_order: 0 }, { id: ROCA, workspace_id: WS, name: 'Can Roca', short_name: 'Roca', accent: '#6F7A48', sort_order: 1 }],
+  houses: [{ id: SOL, workspace_id: WS, name: 'Villa Sol', short_name: 'Sol', accent: '#2F5D74', sort_order: 0, photo_path: WS + '/houses/sol.png' }, { id: ROCA, workspace_id: WS, name: 'Can Roca', short_name: 'Roca', accent: '#6F7A48', sort_order: 1 }],
   workspace_admin: [{ workspace_id: WS, assistant_v2: true, ai_monthly_cap_usd_cents: 2000 }],
   contacts: [{ id: 'c1', workspace_id: WS, name: 'Bob', kind: 'staff', role: 'gardener', phone: '+34 611 222 333', email: null, deleted_at: null }],
   notes: [{ id: 'n1', workspace_id: WS, house_id: null, kind: 'rule', body: 'Bookings from friends are never charged.', deleted_at: null }]
@@ -87,6 +87,9 @@ await context.route('**/*', async route => {
     if (req.method() !== 'GET') return json(route, single ? (req.postDataJSON() || {}) : [req.postDataJSON() || {}]);
     return single ? (rows.length === 1 ? json(route, rows[0]) : json(route, { code: 'PGRST116', message: 'no single row' }, 406)) : json(route, rows);
   }
+  // a villa photo: the app asks for a signed link, then loads the picture from it
+  if (url.startsWith(SB + '/storage/v1/object/sign/') && req.method() === 'POST') return json(route, { signedURL: '/object/sign/files/photo.png?token=t' });
+  if (url.startsWith(SB + '/storage/v1/object/sign/')) return route.fulfill({ status: 200, contentType: 'image/png', body: fs.readFileSync(path.join(ROOT, 'evals', 'fixtures', 'endesa.png')) });
   if (url.startsWith(SB + '/realtime/') || url.startsWith(SB.replace('https', 'wss'))) return route.abort();
   if (url === WORKER + '/ai/chat') {
     const lines = [{ type: 'status', text: 'Thinking…' }, { type: 'status', text: 'Looking up stays…' }, { type: 'status', text: 'Preparing the card…' },
@@ -135,6 +138,25 @@ try {
   assert.match(await page.locator('.main').innerText(), /Extras charged to guests/);
   await page.screenshot({ path: path.join(SHOTS, 'accounts-totals.png') });
   console.log('ok  Accounts shows the database totals with extras     ->', path.join(SHOTS, 'accounts-totals.png'));
+
+  // nothing on Accounts is wider than the phone
+  const wide = await page.evaluate(() => { const m = document.querySelector('.main'); return [m.scrollWidth, m.clientWidth, [...document.querySelectorAll('.bar > div')].map(d => Math.round(d.getBoundingClientRect().right))]; });
+  assert.ok(wide[0] <= wide[1], 'Accounts scrolls sideways: ' + wide[0] + ' > ' + wide[1]);
+  wide[2].forEach(x => assert.ok(x <= 390, 'a bar ends at ' + x + 'px on a 390px phone'));
+
+  // Today with a villa photo: the dark shade stays inside the photo and the cards below it take taps
+  await page.locator('.nav button', { hasText: 'Today' }).click();
+  await page.waitForSelector('.hero-shade', { timeout: 10000 });
+  const today = await page.evaluate(() => {
+    const box = el => { const r = document.querySelector(el).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+    const card = document.querySelector('.main > .pair .card').getBoundingClientRect();
+    const hit = document.elementFromPoint(card.left + card.width / 2, card.top + card.height / 2);
+    return { hero: box('.hero'), shade: box('.hero-shade'), hit: hit && (hit.closest('.card') ? 'card' : hit.className) };
+  });
+  assert.deepEqual(today.shade, today.hero, 'the shade is exactly as large as the photo');
+  assert.equal(today.hit, 'card', 'a tap below the photo lands on the card, not on the shade');
+  await page.screenshot({ path: path.join(SHOTS, 'today-photo.png') });
+  console.log('ok  Today with a villa photo is not covered or frozen   ->', path.join(SHOTS, 'today-photo.png'));
 
   await page.locator('button', { hasText: /^Settings$/ }).click();
   await page.locator('.chip', { hasText: /^Contacts$/ }).click();

@@ -8,9 +8,12 @@
 --         and payment lines (site/assistant/stage.js and casa_stay_stage() below give the same answer).
 --
 -- THIS MIGRATION CHANGES DATA: rows whose ops_status disagrees with status get the status the owner
--- last chose in Operations. Run sql/preview/020_status_preview.sql first to see which rows and how
--- the income total moves. Safe to re-run. The old site keeps working: when it writes ops_status,
--- the trigger below mirrors the choice into status and the facts.
+-- last chose in Operations. Run sql/preview/020_status_preview.sql first: it lists every booking that
+-- changes (removed ones too, marked as such) and how the income total moves. Safe to re-run.
+-- A CANCELLED stay stays cancelled: the old site hides a cancelled stay from Operations, so a label
+-- still sitting on it ("deposit paid") is older than the cancellation and must not bring it back.
+-- The old site keeps working: when it writes ops_status, the trigger below mirrors the choice into
+-- status and the facts.
 
 alter table bookings add column if not exists checked_in_at timestamptz;
 alter table bookings add column if not exists checked_out_at timestamptz;
@@ -76,18 +79,19 @@ end $$;
 drop trigger if exists casa_ops_status_sync on bookings;
 
 -- One-off backfill: bring status and the facts in line with the label last chosen in Operations.
+-- (sql/preview/020_status_preview.sql uses the same conditions; a test checks that the two agree row by row.)
 update bookings set status = 'cancelled' where ops_status = 'cancelled' and status <> 'cancelled';
-update bookings set status = 'enquiry'   where ops_status = 'inquiry'   and status <> 'enquiry';
-update bookings set status = 'option'    where ops_status = 'tentative' and status <> 'option';
+update bookings set status = 'enquiry'   where ops_status = 'inquiry'   and status not in ('enquiry', 'cancelled');
+update bookings set status = 'option'    where ops_status = 'tentative' and status not in ('option', 'cancelled');
 update bookings set status = 'confirmed'
  where ops_status in ('confirmed', 'deposit_paid', 'preparing', 'checked_in', 'checked_out', 'completed')
-   and status not in ('confirmed', 'in_stay', 'completed');
+   and status not in ('confirmed', 'in_stay', 'completed', 'cancelled');
 update bookings
    set checked_in_at = ((arrival + public.casa_time(check_in_time, time '15:00')) at time zone 'Europe/Madrid')
- where ops_status in ('checked_in', 'checked_out', 'completed') and checked_in_at is null;
+ where ops_status in ('checked_in', 'checked_out', 'completed') and checked_in_at is null and status <> 'cancelled';
 update bookings
    set checked_out_at = ((departure + public.casa_time(check_out_time, time '11:00')) at time zone 'Europe/Madrid')
- where ops_status in ('checked_out', 'completed') and checked_out_at is null;
+ where ops_status in ('checked_out', 'completed') and checked_out_at is null and status <> 'cancelled';
 
 create trigger casa_ops_status_sync before insert or update on bookings
   for each row execute function public.casa_ops_status_apply();

@@ -1,6 +1,7 @@
 // Casa OS — assistant core. ONE source: the Worker imports this file (bundled by Wrangler), the site and the tests import it too.
 // Pure functions only: no fetch, no DOM. Everything the model is told, and everything decided
 // deterministically about its answer, lives here.
+import { parseMoney as parseCents } from './assistant/money.js';
 
 export const CATEGORIES = ['garden','pool','gas','electricity','water','internet_tv','cleaning','laundry_linen','maintenance_repairs','appliances','pest_control','security_alarm','staff_wages','staff_social_security','chef_catering','concierge_services','transport_fuel','supplies_consumables','furniture_decor','insurance','property_tax_ibi','community_fees','licences_permits','professional_fees','agency_commission','bank_fees','marketing_photography','guest_refund','other'];
 export const OPS_STATUS = ['inquiry','tentative','confirmed','deposit_paid','preparing','checked_in','checked_out','completed','cancelled'];
@@ -122,16 +123,8 @@ export function resolveInThread(thread, type, ctx) {
 export const stripLabel = s => String(s || '').replace(/^\s*Answer to "[^"]*"\s*\([\w_]+\):\s*/i, '').replace(/^\s*\(the owner tapped[^)]*\)\s*/i, '').trim();
 
 // ---------- deterministic answer parsing ----------
-export function parseMoney(str) {
-  if (str == null || str === '') return null; if (typeof str === 'number') return str;
-  let s = String(str).replace(/[€$£\s]/g, '').replace(/eur|euros?/gi, '');
-  if (/k$/i.test(s)) { const n = parseFloat(s.replace(/k$/i, '').replace(',', '.')); return Number.isNaN(n) ? null : n * 1000; }
-  const hasDot = s.includes('.'), hasComma = s.includes(',');
-  if (hasDot && hasComma) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
-  else if (hasComma) s = /,\d{3}$/.test(s) && !/,\d{1,2}$/.test(s) ? s.replace(/,/g, '') : s.replace(',', '.');
-  else if (hasDot && /\.\d{3}(\D|$)/.test(s)) s = s.replace(/\./g, '');
-  const n = parseFloat(s); return Number.isNaN(n) ? null : n;
-}
+// Money: the one parser lives in assistant/money.js and returns integer cents. This core works in euros, so it divides.
+export function parseMoney(str) { const c = parseCents(str); return c === null ? null : c / 100; }
 const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 export function parseDate(v, today) {
   const s = String(v || '').trim(); const l = fold(s);

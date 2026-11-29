@@ -23,19 +23,8 @@ export function fmt(c, dec) {
   const sym = { EUR: '€', GBP: '£', USD: '$', CHF: 'CHF ' }[localStorage.getItem('casa.currency') || 'EUR'] || '€';
   return (neg ? '−' : '') + sym + s;
 }
-export function parseMoney(str) {
-  if (str === null || str === undefined || str === '') return null;
-  if (typeof str === 'number') return Math.round(str * 100);
-  let s = String(str).replace(/[€\s]/g, '').replace(/eur|euros?/gi, '');
-  if (/k$/i.test(s)) { const n = parseFloat(s.replace(/k$/i, '').replace(',', '.')); return Number.isNaN(n) ? null : Math.round(n * 100000); }
-  const hasDot = s.includes('.'), hasComma = s.includes(',');
-  if (hasDot && hasComma) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
-  else if (hasComma) s = /,\d{3}$/.test(s) && !/,\d{1,2}$/.test(s) ? s.replace(/,/g, '') : s.replace(',', '.');
-  else if (hasDot && /\.\d{3}(\D|$)/.test(s)) s = s.replace(/\./g, '');
-  const n = parseFloat(s);
-  return Number.isNaN(n) ? null : Math.round(n * 100);
-}
-export const applyBps = (cents, bps) => Math.round((cents * bps) / 10000);
+// Money text becomes integer cents in ONE place: assistant/money.js. Forms, the Worker and the tests all use it.
+export { parseMoney, applyBps } from './assistant/money.js';
 
 // dates: plain YYYY-MM-DD strings, Europe/Madrid "today"
 export function today() {

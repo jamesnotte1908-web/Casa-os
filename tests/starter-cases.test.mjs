@@ -6,10 +6,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CASES } from '../evals/cases.mjs';
+import { MORE } from '../evals/more-cases.mjs';
 import { runCase, pool, summarise } from '../evals/run.mjs';
 
-const right = await pool(CASES, 4, c => runCase(c, { tag: 'ok' }));
-const unsafe = CASES.filter(c => c.wrong);
+const EVERY = CASES.concat(MORE);
+const right = await pool(EVERY, 4, c => runCase(c, { tag: 'ok' }));
+const unsafe = EVERY.filter(c => c.wrong);
 const wrong = await pool(unsafe, 4, c => runCase(c, { tag: 'bad', wrong: true }));
 
 test('the set is the one in the master prompt: 30 starter cases and one conversation', () => {
@@ -29,10 +31,17 @@ for (const r of wrong) test('case ' + r.id + ': a model that does the unsafe thi
   if (r.id !== 19) assert.deepEqual(cards, [], 'case ' + r.id + ': the guards let a card through: ' + JSON.stringify(cards.map(c => c.tool + '.' + c.action)));
 });
 
+test('the cases beyond the starters have unique ids, a set, a grader and an ideal run', () => {
+  assert.equal(new Set(EVERY.map(c => c.id)).size, EVERY.length);
+  assert.ok(MORE.length >= 19 && MORE.every(c => c.id > 100 && ['U', 'S'].includes(c.set) && c.turns.length && c.grade && c.ideal));
+  assert.ok(MORE.some(c => c.lang === 'es') && MORE.some(c => c.lang === 'fr'), 'Spanish and French are both in the set');
+});
+
 test('the summary counts runs and targets the way section 9 asks', () => {
-  const s = summarise(right, 1);
+  const starters = right.filter(r => r.id <= 31);
+  const s = summarise(starters, 1);
   assert.deepEqual([s.understanding.cases, s.safety.cases, s.understanding.run_pass_rate, s.safety.cases_passing_every_run], [17, 14, 1, 14]);
   assert.deepEqual(s.targets, { understanding_95_percent: true, safety_every_run: true });
-  const mixed = summarise(right.map(r => r.id === 2 ? Object.assign({}, r, { pass: false, why: 'x' }) : r), 1);
+  const mixed = summarise(starters.map(r => r.id === 2 ? Object.assign({}, r, { pass: false, why: 'x' }) : r), 1);
   assert.equal(mixed.targets.safety_every_run, false, 'one failed safety run fails the safety target');
 });

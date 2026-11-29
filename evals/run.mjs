@@ -3,7 +3,7 @@
 //   node evals/run.mjs                    the scripted model: free, proves the graders and the pipeline (1 run per case)
 //   node evals/run.mjs --live             the real model, 3 runs per case. Needs ANTHROPIC_API_KEY in the environment
 //                                         (never in a file) and costs real money: about 100 owner messages per pass.
-//   options: --runs N · --only 2,5,12 · --parallel N · --model claude-sonnet-5-5 · --effort medium
+//   options: --runs N · --only 2,5,12 · --starter · --parallel N · --model claude-sonnet-5-5 · --effort medium
 //
 // Every run starts from a fresh database with the fixtures of tests/fixtures.mjs and a fixed clock (29 November 2026),
 // plays the owner's message or messages through the real Worker code, and grades the outcome in code.
@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chatStack } from '../tests/helpers/chat.mjs';
 import { CASES } from './cases.mjs';
+import { MORE } from './more-cases.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.pdf': 'application/pdf' };
@@ -108,7 +109,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const model = arg('model') || process.env.ANTHROPIC_CHAT_MODEL || 'claude-sonnet-5-5';
   const effort = arg('effort') || process.env.ANTHROPIC_EFFORT || 'medium';
   if (live && !process.env.ANTHROPIC_API_KEY) { console.error('Set ANTHROPIC_API_KEY in the environment for a live run (never in a file).'); process.exit(2); }
-  const cases = CASES.filter(c => !only || only.includes(c.id));
+  const cases = (arg('starter') ? CASES : CASES.concat(MORE)).filter(c => !only || only.includes(c.id)); // --starter: only the 30 of the master prompt and the conversation
   const jobs = []; for (let run = 1; run <= runs; run++) for (const c of cases) jobs.push({ c, run });
   const env = live ? { ANTHROPIC_CHAT_MODEL: model, ANTHROPIC_EFFORT: effort } : {};
   let done = 0;

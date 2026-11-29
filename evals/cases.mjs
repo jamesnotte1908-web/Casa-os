@@ -233,3 +233,6 @@ export const CASES = [
       [body => text(/grinding noise/.test(JSON.stringify(body.messages)) ? 'He said the pump at Villa Sol is making a grinding noise.' : 'I do not know.')]],
     grade: ({ turns, last }) => all(ok(last), eq('messages answered', turns.filter(x => x.status === 200).length, 10), /grinding|noise/i.test(last.reply || '') ? null : 'the tenth answer does not recall message two: ' + String(last.reply || '').slice(0, 160)) }
 ];
+
+// the building blocks, for other case files (evals/more-cases.mjs)
+export const kit = { set, rec, res, first, says, reading, all, eq, list, only, none, asks, asked, ok, patch };

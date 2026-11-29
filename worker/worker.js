@@ -320,12 +320,19 @@ async function underBurstLimit(env, user) {
 }
 // Member of this workspace, and budget left this month? One database call once migration 052 has run;
 // before that, the membership check of fix 16.
+// While the function does not exist yet (migration 052 has not run), asking for it costs one wasted trip to the database
+// on every message. The answer "not there" is remembered for five minutes per database, then asked again.
+const noAllowedFn = new Map();
+const noFnMs = env => { const n = Number(env.CASA_FN_MEMO_MS); return Number.isFinite(n) && env.CASA_FN_MEMO_MS !== undefined && env.CASA_FN_MEMO_MS !== '' ? Math.max(0, n) : 5 * 60 * 1000; };
 async function aiAllowed(env, req, user, wsId) {
   if (!wsId || !UUID.test(String(wsId))) throw fail(400, 'Missing workspace.');
   const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  const old = async () => { await requireMember(env, req, user, wsId); return { member: true, over: false, logged: false }; };
+  const memo = noFnMs(env);
+  if (memo > 0 && (noAllowedFn.get(env.SUPABASE_URL) || 0) > Date.now()) return old();
   let a;
   try { a = await supaRpc(env, token, 'casa_ai_allowed', { p_workspace: wsId }); }
-  catch (e) { if (e instanceof SupaError && e.status === 404) { await requireMember(env, req, user, wsId); return { member: true, over: false, logged: false }; } throw e; }
+  catch (e) { if (e instanceof SupaError && e.status === 404) { if (memo > 0) noAllowedFn.set(env.SUPABASE_URL, Date.now() + memo); return old(); } throw e; }
   if (!a || !a.member) throw fail(403, 'You are not a member of this workspace.');
   return { member: true, over: !!a.over, logged: true, token, wsId };
 }
@@ -453,7 +460,7 @@ async function claudeOnce(env, model, { system, contents, maxTokens, tool: toolD
 // ---------- intake ----------
 const STAY_ID_FIELDS = ['booking_id'];
 const lastText0 = th => { const u = [...(th || [])].reverse().find(m => m.role === 'user'); return u ? stripLabel(u.text || '') : ''; };
-async function handleIntake(env, req, user, ectx, body) {
+async function handleIntake(env, req, user, ectx, body, early) {
   // legacy protocol adapter: the pre-rebuild site sends a pre-shaped "context" + draft/answerField; rebuild raw + state from it
   if (!body.raw && body.context) {
     const c = body.context; const H = c.houses || [];
@@ -473,8 +480,8 @@ async function handleIntake(env, req, user, ectx, body) {
   let state = body.state && body.state.mode ? body.state : idleState();
   if (state.kind && /^(remember_|answer|chat|unclear)/.test(state.kind)) state = idleState();
   const wsId = body.workspaceId || raw.workspaceId || null; const chatId = body.chatId || null;
-  const mem = wsId ? await loadMemory(env, req, wsId) : { memories: [], profile: null };
-  const digest = wsId ? await loadDigest(env, req, chatId) : null;
+  const fresh = early && early.wsId === wsId && early.chatId === chatId; // already on their way since before the membership check
+  const [mem, digest] = wsId ? await Promise.all([fresh ? early.mem : loadMemory(env, req, wsId), fresh ? early.digest : loadDigest(env, req, chatId)]) : [{ memories: [], profile: null }, null];
   raw.facts = (raw.facts || []).concat(mem.memories.map(m => ({ id: m.id, active: true, label: m.text, value: (m.kind === 'relationship' || m.kind === 'contact') ? { people_name: m.subject, people_role: m.predicate === 'role' ? String((m.value && m.value.people_role) || m.value || '') : m.predicate.replace(/_/g, ' '), phone: m.predicate === 'phone' ? String(m.value) : null, email: m.predicate === 'email' ? String(m.value) : null } : null })));
   const ctx = buildContext(raw, thread, { budgetChars: 26000 });
   ctx.memory = wsId ? await retrieveMemories(env, req, wsId, mem.memories, lastText0(thread), thread, ctx) : [];
@@ -630,9 +637,14 @@ export default {
       }
       // fix 16: the size and type of a photo, PDF or recording, then membership, all before any model is called
       if (url.pathname === '/ai/intake') checkAttachment(body.image);
-      const gate = await aiAllowed(env, req, user, body.workspaceId || (body.raw && body.raw.workspaceId));
+      // What the old assistant reads before it calls the model (memory, the chat's digest) is fetched WHILE membership is
+      // being checked, not after it. Both reads use the caller's own login, so the database gives a stranger nothing,
+      // and no model is called before the membership check has passed.
+      const wsIn = body.workspaceId || (body.raw && body.raw.workspaceId);
+      const early = url.pathname === '/ai/intake' && UUID.test(String(wsIn || '')) ? { wsId: wsIn, chatId: body.chatId || null, mem: loadMemory(env, req, wsIn).catch(() => ({ memories: [], profile: null })), digest: loadDigest(env, req, body.chatId || null).catch(() => null) } : null;
+      const gate = await aiAllowed(env, req, user, wsIn);
       if (gate.over) return json({ error: LIMIT_REACHED, code: 'limit_reached' }, 402, h); // over the monthly cap: no model is called
-      if (url.pathname === '/ai/intake') { if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on the Worker' }, 500, h); const r = await handleIntake(env, req, user, ectx, body); logUse(env, ectx, gate, 'legacy', r && r.usage); return json(r, 200, h); }
+      if (url.pathname === '/ai/intake') { if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on the Worker' }, 500, h); const r = await handleIntake(env, req, user, ectx, body, early); logUse(env, ectx, gate, 'legacy', r && r.usage); return json(r, 200, h); }
       if (url.pathname === '/ai/transcribe') { if (!env.GEMINI_API_KEY) return json({ error: 'GEMINI_API_KEY is not set on the Worker' }, 500, h); const r = await handleTranscribe(env, req, body); logUse(env, ectx, gate, 'transcribe', r && r.usage); return json(r, 200, h); }
       return json({ error: 'Not found' }, 404, h);
     } catch (e) {

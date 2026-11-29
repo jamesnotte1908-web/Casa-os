@@ -4,7 +4,8 @@ import worker from '../../worker/worker.js';
 
 export const SB = 'https://sb.test';
 export const ORIGIN = 'https://casa.test';
-export const ENV = { SUPABASE_URL: SB, SUPABASE_ANON_KEY: 'anon-key', ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_MODEL: 'claude-sonnet-4-6', GEMINI_API_KEY: 'g-key', ALLOWED_ORIGINS: ORIGIN };
+export const ENV = { SUPABASE_URL: SB, SUPABASE_ANON_KEY: 'anon-key', ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_MODEL: 'claude-sonnet-4-6', GEMINI_API_KEY: 'g-key', ALLOWED_ORIGINS: ORIGIN,
+  CASA_FN_MEMO_MS: '0' }; // tests switch between "before the migrations" and "after" on one address: nothing is remembered between them
 export const USER = { id: '00000000-0000-4000-8000-0000000000a1', email: 'owner@example.com', user_metadata: { full_name: 'Olive Owner' } };
 export const WS = '00000000-0000-4000-8000-0000000000b1';
 

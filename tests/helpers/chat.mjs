@@ -14,7 +14,7 @@ export async function chatStack(opts) {
   const f = await seed(stack);
   const fake = o.live ? null : await startFakeAnthropic();
   const pending = [];
-  const env = Object.assign({ SUPABASE_URL: stack.url, SUPABASE_ANON_KEY: stack.anonKey, ALLOWED_ORIGINS: ORIGIN, ALLOW_TEST_CLOCK: '1', ANTHROPIC_API_KEY: o.live ? process.env.ANTHROPIC_API_KEY : 'test-key' },
+  const env = Object.assign({ SUPABASE_URL: stack.url, SUPABASE_ANON_KEY: stack.anonKey, ALLOWED_ORIGINS: ORIGIN, ALLOW_TEST_CLOCK: '1', CASA_FN_MEMO_MS: '0', ANTHROPIC_API_KEY: o.live ? process.env.ANTHROPIC_API_KEY : 'test-key' },
     fake ? { ANTHROPIC_BASE_URL: fake.url } : {}, o.env || {});
   let n = 0;
   const uuid = () => '00000000-0000-4000-9000-' + String(++n).padStart(12, '0');

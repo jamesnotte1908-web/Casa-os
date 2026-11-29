@@ -22,6 +22,7 @@ function App() {
   const [ws, setWs] = useState(null);
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
+  const [access, setAccess] = useState(undefined); // invite-only (migration 060): undefined = not asked yet, null = the database has no such check
   const [toast, setToast] = useToast();
 
   useEffect(() => {
@@ -34,6 +35,13 @@ function App() {
     if (!user) { setSpaces(null); setWs(null); setData(null); return; }
     db.myWorkspaces(user).then(list => { setSpaces(list); const saved = localStorage.getItem('casa.ws'); setWs(list.find(w => w.id === saved) || list[0] || null); }).catch(e => { if (e && e.code === 'SIGNED_OUT') { setUser(null); return; } setErr(e.message || 'Could not load your workspace'); setSpaces(null); }); // spaces stays null: "Could not load", never the setup screens
   }, [user && user.id]);
+  // Signed in but in no workspace: ask the database whether this address was invited before offering to set one up.
+  useEffect(() => {
+    if (!user || spaces === null || spaces.length) { setAccess(undefined); return; }
+    let alive = true;
+    db.rpc('casa_my_access').then(a => { if (alive) setAccess(a && typeof a.invited === 'boolean' ? a : null); }).catch(() => { if (alive) setAccess(null); });
+    return () => { alive = false; };
+  }, [user && user.id, spaces && spaces.length]);
   useEffect(() => {
     if (!ws) return;
     localStorage.setItem('casa.ws', ws.id);
@@ -55,6 +63,8 @@ function App() {
   if (!user) return html`<${SignIn} />`;
   if (spaces === null && err) return html`<div class="auth"><div class="box"><div class="brand" style="font-size:28px;">Could not load</div><p class="muted" style="margin:0;">${err}</p><button class="btn" onClick=${() => location.reload()}>Try again</button><button class="btn soft" onClick=${async () => { await db.signOut(); location.reload(); }}>Sign out</button></div></div>`;
   if (spaces === null) return html`<${Splash} />`;
+  if (!ws && access === undefined) return html`<${Splash} />`;
+  if (!ws && access && access.invited === false) return html`<${NotInvited} user=${user} />`;
   if (!ws) return html`<${Onboarding} user=${user} onDone=${w => { const full = Object.assign({ role: 'owner' }, w); setSpaces([full]); setWs(full); }} />`;
   if (!data) return err ? html`<div class="auth"><div class="box"><div class="brand" style="font-size:28px;">Could not load</div><p class="muted" style="margin:0;">${err}</p><button class="btn" onClick=${() => location.reload()}>Try again</button><button class="btn soft" onClick=${async () => { await db.signOut(); location.reload(); }}>Sign out</button></div></div>` : html`<${Splash} />`;
   return html`<${Shell} user=${user} ws=${ws} spaces=${spaces} data=${data} toast=${setToast} setWs=${w => { setData(null); setWs(w); }} />${toast && html`<div class="toast">${toast}</div>`}`;
@@ -82,6 +92,19 @@ function SignIn() {
       ${busy ? 'Opening Google…' : 'Continue with Google'}
     </button>
     <p class="muted" style="margin:0;font-size:14px;">Invite-only. If your address is not on the list you will see an empty setup screen — ask the owner to add you.</p>
+  </div></div>`;
+}
+
+// Invite-only: an address nobody invited gets no workspace and no assistant. (The database refuses it too; this screen
+// only says so in plain words.)
+function NotInvited({ user }) {
+  return html`<div class="auth"><div class="box">
+    <div class="brand" style="font-size:28px;">${t('Not invited yet')}</div>
+    <p class="muted" style="margin:0;">${t('Casa OS is invite-only, and this Google account is not on the list:')}</p>
+    <p style="margin:0;font-weight:800;word-break:break-all;">${user.email}</p>
+    <p class="muted" style="margin:0;">${t('Ask the person who invited you to add exactly this address, or sign in with the address they used.')}</p>
+    <button class="btn" onClick=${() => location.reload()}>${t('Try again')}</button>
+    <button class="btn soft" onClick=${async () => { await db.signOut(); location.reload(); }}>${t('Sign out')}</button>
   </div></div>`;
 }
 

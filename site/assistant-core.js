@@ -1,4 +1,4 @@
-// Casa OS — assistant core. ONE source for the Worker (inlined) and the site (tests + chip parsing).
+// Casa OS — assistant core. ONE source: the Worker imports this file (bundled by Wrangler), the site and the tests import it too.
 // Pure functions only: no fetch, no DOM. Everything the model is told, and everything decided
 // deterministically about its answer, lives here.
 
@@ -7,7 +7,7 @@ export const OPS_STATUS = ['inquiry','tentative','confirmed','deposit_paid','pre
 export const SOURCES = ['direct','airbnb','booking_com','agency','referral','returning','other'];
 export const PREF_KEYS = ['allergy','diet','children','mobility','bedroom','drinks','temperature','privacy','birthday','anniversary','vip','other'];
 export const KINDS = ['create_booking','create_expense','record_payment','send_message','create_task','complete_task','update_booking','update_task','update_expense','delete_booking','delete_task','delete_expense','add_note','remember_fact','remember_contact','export_csv','answer','chat','unclear','add_service','update_service','add_event','add_request','update_request','remember_preference','set_status','set_source','update_stay_task'];
-const RECORD_KINDS = KINDS.filter(k => !['answer', 'chat', 'unclear'].includes(k));
+export const RECORD_KINDS = KINDS.filter(k => !['answer', 'chat', 'unclear'].includes(k));
 const STAY_KINDS = ['add_service','update_service','add_event','add_request','update_request','set_status','set_source','update_stay_task','record_payment','update_booking','delete_booking'];
 
 // ---------- text folding ----------
@@ -217,7 +217,7 @@ export function requiredFor(kind, f, ctx) {
   if (kind === 'create_booking' && f.friend === false) { reqs = reqs.concat([['rent', L('rent'), () => []], ['agency_name', L('agency'), () => [L('direct')].concat(ctx.agencies.slice(0, 2).map(a => a.label))]]); if (f.agency_name) { const ag = ctx.agencies.find(a => fold(a.label) === fold(f.agency_name)); if (!ag || ag.commission_pct == null) reqs = reqs.concat([['commission_pct', S(lang, 'commission', { a: f.agency_name }), () => ['15', '18', '20']]]); } }
   return reqs;
 }
-const has = v => !(v === null || v === undefined || v === '');
+export const has = v => !(v === null || v === undefined || v === '');
 export function nextQuestion(kind, f, state, ctx) {
   const reqs = requiredFor(kind, f, ctx);
   const asked = new Set(state.asked || []), skipped = new Set(state.skipped || []);

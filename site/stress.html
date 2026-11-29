@@ -18,9 +18,7 @@ async function main() {
   let C = null, coreSrc = null, origin = 'site';
   try { const cfg = window.CASA_CONFIG || {}; const wu = (cfg.WORKER_URL || '').replace(/\/$/, ''); if (wu) { const h = await fetch(wu + '/health').then(r => r.json()).catch(() => null); if (h) live.textContent = 'worker v' + h.v + ' core ' + h.core; } } catch (e) {}
   try { coreSrc = await fetch('./assistant-core.js').then(r => r.ok ? r.text() : null); } catch (e) {}
-  if (!coreSrc) { try { const w = await fetch('./worker.js').then(r => r.ok ? r.text() : null); if (w) { coreSrc = w.slice(w.indexOf('// ===== CORE-BEGIN'), w.indexOf('// ===== CORE-END')).replace(/^const /gm, 'export const ').replace(/^function /gm, 'export function '); origin = 'worker'; } } catch (e) {} }
-  if (!coreSrc) { out.innerHTML = '<span class="fail">assistant-core.js not found next to this page. Put assistant-core.js (from the release) in the site folder.</span>'; return; }
-  C = await import(URL.createObjectURL(new Blob([coreSrc], { type: 'text/javascript' })));
+  C = await import('./assistant-core.js'); // the same file the Worker imports: one source
   const hash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(16); };
   out.textContent = 'Core loaded from ' + origin + ' (' + hash(coreSrc.replace(/^export const /gm, 'const ').replace(/^export function /gm, 'function ').replace(/\?v[a-z0-9]+'/g, "'")) + '). Generating scenarios…';
 

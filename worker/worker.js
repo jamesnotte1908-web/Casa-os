@@ -248,11 +248,15 @@ async function reconcileMemories(env, req, wsId, cands, existing, src) {
     if (same && JSON.stringify(same.value) === JSON.stringify(c.value == null ? same.value : c.value)) { out.push({ op: 'noop', id: same.id }); continue; }
     const sup = await sbFetch(env, req, 'memory_suppressions?' + qs({ select: 'subject', workspace_id: 'eq.' + wsId, subject: 'eq.' + c.subject, predicate: 'eq.' + c.predicate, value_hash: 'eq.' + valueHash(c.value) })).catch(() => []);
     if (sup && sup.length) { out.push({ op: 'suppressed' }); continue; }
-    const row = { workspace_id: wsId, kind: c.kind || 'fact', subject: c.subject, subject_id: c.subject_id || null, predicate: c.predicate, value: c.value == null ? null : c.value, text: c.text, confidence: c.confidence == null ? 0.9 : c.confidence, confirmed: (c.confidence == null ? 0.9 : c.confidence) >= 0.9, active: (c.confidence == null ? 0.9 : c.confidence) >= 0.9, source_chat_id: src.chatId || null, source_message_id: src.messageId || null };
+    // Fix 19: a memory the assistant picked up by itself is stored INACTIVE and unconfirmed, whatever its confidence.
+    // The site then asks "Shall I remember ...?" and only a Yes makes it active. Only when the owner himself said
+    // "remember ..." (src.explicit) is it active at once. Only active memories are ever shown to the model.
+    const explicit = !!(src && src.explicit);
+    const row = { workspace_id: wsId, kind: c.kind || 'fact', subject: c.subject, subject_id: c.subject_id || null, predicate: c.predicate, value: c.value == null ? null : c.value, text: c.text, confidence: c.confidence == null ? 0.9 : c.confidence, confirmed: explicit, active: explicit, source_chat_id: src.chatId || null, source_message_id: src.messageId || null };
     const [emb] = (await embed(env, [c.text])) || [null]; if (emb) row.embedding = emb;
-    if (same) { await sbFetch(env, req, 'memories?' + qs({ id: 'eq.' + same.id }), { method: 'PATCH', body: JSON.stringify({ active: false, updated_at: new Date().toISOString() }) }).catch(() => {}); }
+    if (same && explicit) { await sbFetch(env, req, 'memories?' + qs({ id: 'eq.' + same.id }), { method: 'PATCH', body: JSON.stringify({ active: false, updated_at: new Date().toISOString() }) }).catch(() => {}); }
     const ins = await sbFetch(env, req, 'memories', { method: 'POST', body: JSON.stringify(row) }).catch(e => { console.log('memory insert failed', e.message); return null; });
-    if (ins && ins[0]) { if (same) await sbFetch(env, req, 'memories?' + qs({ id: 'eq.' + same.id }), { method: 'PATCH', body: JSON.stringify({ superseded_by: ins[0].id }) }).catch(() => {}); out.push({ op: same ? 'update' : 'add', id: ins[0].id, text: c.text, active: row.active, prev: same ? same.text : null }); }
+    if (ins && ins[0]) { if (same && explicit) await sbFetch(env, req, 'memories?' + qs({ id: 'eq.' + same.id }), { method: 'PATCH', body: JSON.stringify({ superseded_by: ins[0].id }) }).catch(() => {}); out.push({ op: same ? 'update' : 'add', id: ins[0].id, text: c.text, active: row.active, prev: same ? same.text : null }); }
   }
   return out;
 }
@@ -442,7 +446,8 @@ async function handleIntake(env, req, user, ectx, body) {
     if (!wsId) return;
     try {
       const n = fullThread.length; const nu = fullThread.filter(m => m.role === 'user').length;
-      if (n && (nu % 5 === 0 || n % 10 === 0 || body.justSaved || /\b(is my|is the|always|never|prefers?|allerg|lives at|works? (at|for)|number is|email is)\b/i.test(lastText0(fullThread)))) { const ex = await extractMemories(env, fullThread.slice(-10), mem.memories, mem.profile); if (ex.cands.length) { const res = await reconcileMemories(env, req, wsId, ex.cands, mem.memories, { chatId, messageId: body.lastMessageId || null }); console.log('memory reconcile', JSON.stringify(res)); } }
+      const toldToRemember = /^(please\s+)?(remember|note that|keep in mind|souviens|rappelle|recuerda|nota que)\b/i.test(lastText0(fullThread)); // already handled below, at once
+      if (n && !toldToRemember && (nu % 5 === 0 || n % 10 === 0 || body.justSaved || /\b(is my|is the|always|never|prefers?|allerg|lives at|works? (at|for)|number is|email is)\b/i.test(lastText0(fullThread)))) { const ex = await extractMemories(env, fullThread.slice(-10), mem.memories, mem.profile); if (ex.cands.length) { const res = await reconcileMemories(env, req, wsId, ex.cands, mem.memories, { chatId, messageId: body.lastMessageId || null }); console.log('memory reconcile', JSON.stringify(res)); } }
       if (n && n % 20 === 0 && chatId) { const dg = await digestChat(env, fullThread.slice(-40), digest); if (dg.digest) await sbFetch(env, req, 'chat_digests', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify({ chat_id: chatId, workspace_id: wsId, digest: dg.digest, open_threads: dg.open, covers_count: n, updated_at: new Date().toISOString() }) }); }
     } catch (e) { console.log('memory background failed', e.message); }
   };
@@ -470,7 +475,7 @@ async function handleIntake(env, req, user, ectx, body) {
   const saveAsMemory = async (sentence, cands) => {
     let list = cands && cands.length ? cands : [];
     if (!list.length) { const body0 = String(sentence).replace(/^(please\s+)?(remember( that)?|note( that)?|keep in mind( that)?|souviens-toi( que)?|rappelle-toi( que)?|recuerda( que)?|nota( que)?)[\s:,]*/i, '').trim(); if (!body0) return null; const subj = (body0.match(/\b([A-ZÀ-Ý][\wÀ-ÿ'-]+(?:\s+[A-ZÀ-Ý][\wÀ-ÿ'-]+)?)\b/) || [])[1] || 'Owner'; const s = fold(body0); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; list = [{ kind: /\b(always|never|every)\b/i.test(body0) ? 'rule' : /\b(my (mum|mom|mother|dad|father|wife|husband|son|daughter|brother|sister|cousin|friend)|is my)\b/i.test(body0) ? 'relationship' : 'fact', subject: subj, predicate: 'says_' + (h >>> 0).toString(16).slice(0, 8), value: body0, text: body0.charAt(0).toUpperCase() + body0.slice(1).replace(/\bmy\b/gi, 'your').replace(/\bI am\b/g, 'you are').replace(/\bI\b/g, 'you'), confidence: 1 }]; }
-    const res = await reconcileMemories(env, req, wsId, list.map(cd => Object.assign({}, cd, { confidence: 1 })), mem.memories, { chatId, messageId: body.lastMessageId || null });
+    const res = await reconcileMemories(env, req, wsId, list.map(cd => Object.assign({}, cd, { confidence: 1 })), mem.memories, { chatId, messageId: body.lastMessageId || null, explicit: true });
     return res.filter(r => r.op === 'add' || r.op === 'update' || r.op === 'noop');
   };
   if (wsId && /^(please\s+)?(remember|note that|keep in mind|souviens|rappelle|recuerda|nota que)\b/i.test(lastText) && state.mode === 'idle') {
@@ -478,14 +483,18 @@ async function handleIntake(env, req, user, ectx, body) {
     const saved0 = await saveAsMemory(lastText, ex.cands);
     if (saved0 && saved0.length) { const txt = saved0.map(r => r.text || (mem.memories.find(m => m.id === r.id) || {}).text).filter(Boolean); return respond({ kind: 'answer', reply: (LANG(lang) === 'fr' ? 'Noté : ' : LANG(lang) === 'es' ? 'Anotado: ' : 'Got it — remembered: ') + (txt.join(' · ') || lastText), summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [], memories: saved0.filter(r => r.text) }, idleState(), { model: 'memory' }); }
     if (ex.cands.length) {
-      const res = await reconcileMemories(env, req, wsId, ex.cands.map(cd => Object.assign({}, cd, { confidence: 1 })), mem.memories, { chatId, messageId: body.lastMessageId || null });
+      const res = await reconcileMemories(env, req, wsId, ex.cands.map(cd => Object.assign({}, cd, { confidence: 1 })), mem.memories, { chatId, messageId: body.lastMessageId || null, explicit: true });
       const saved = res.filter(r => r.op === 'add' || r.op === 'update');
       if (saved.length) return respond({ kind: 'answer', reply: (LANG(lang) === 'fr' ? 'Noté : ' : LANG(lang) === 'es' ? 'Anotado: ' : 'Got it — remembered: ') + saved.map(r => r.text).join(' · '), summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [], memories: saved }, idleState(), { input: ex.usage.promptTokenCount || 0, output: ex.usage.candidatesTokenCount || 0, model: 'memory' });
     }
   }
   if (intent.intent === 'discard') return respond({ kind: 'answer', reply: LANG(lang) === 'fr' ? 'D’accord, j’abandonne.' : LANG(lang) === 'es' ? 'Vale, lo dejo.' : 'OK — dropped it.', summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, idleState());
   // 2. model call
-  const contents = thread.map((m, i) => { const parts = [{ text: m.text || '' }]; if (i === 0 && body.image && body.image.data) parts.unshift({ inlineData: { mimeType: body.image.mime || 'image/jpeg', data: body.image.data } }); return { role: m.role === 'assistant' ? 'model' : 'user', parts }; });
+  // Fix 17: the photo belongs to the LAST user message (the photo message). It used to be attached to the first of the last twelve.
+  let photoAt = -1; for (let i = thread.length - 1; i >= 0; i--) if (thread[i].role !== 'assistant') { photoAt = i; break; }
+  const hasPhoto = !!(body.image && body.image.data);
+  const contents = thread.map((m, i) => { const parts = [{ text: m.text || (hasPhoto && i === photoAt ? '(photo)' : '') }]; if (hasPhoto && i === photoAt) parts.unshift({ inlineData: { mimeType: body.image.mime || 'image/jpeg', data: body.image.data } }); return { role: m.role === 'assistant' ? 'model' : 'user', parts }; });
+  if (hasPhoto && photoAt < 0) contents.push({ role: 'user', parts: [{ inlineData: { mimeType: body.image.mime || 'image/jpeg', data: body.image.data } }, { text: '(photo)' }] });
   if (state.mode !== 'idle' && state.draft) contents.push({ role: 'user', parts: [{ text: '[STATE] ' + (state.mode === 'gathering' ? 'You asked "' + (state.lastQuestion || state.field) + '" (field ' + state.field + ') for a ' + state.kind + '. ' : 'A ' + state.kind + ' card is open for confirmation. ') + 'Draft so far: ' + JSON.stringify(state.draft) + '. Decide what the last message IS: (a) the answer to that question → return the complete ' + state.kind + ' with that field filled; (b) small talk or a greeting → kind chat, one friendly line, do not touch the draft; (c) a question about his data → kind answer; (d) a correction to the draft → the complete draft with the change; (e) a completely new record → that new record. Never treat a greeting, a question or chit-chat as a field value. If the last message is not about this draft, ignore the draft completely — do not mention it, do not remind him of it.' }] });
   if (body.__pinField) contents.push({ role: 'user', parts: [{ text: '[STATE] The last message is the value for the field "' + body.__pinField + '". Put it there (tidied), keep everything else.' }] });
   const instructions = systemPrompt(ctx) + '\n\nAlways call the file_record tool exactly once with the complete proposal. Omit null/unknown fields. Omit "question" when nothing required is missing.';

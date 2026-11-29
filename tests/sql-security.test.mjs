@@ -25,7 +25,7 @@ async function world(stack) {
   return { owner, viewer, manager, invited, outsider, ws, other, house };
 }
 const role = async (stack, email, ws) => (await stack.sql('select role, user_id, workspace_id from members where email = $1 and workspace_id = $2', [email, ws])).rows[0];
-const denied = p => p.then(r => (r.rowCount === 0 ? 'no row' : 'ALLOWED'), e => (/42501|row-level security|permission|only link|cannot be moved/.test((e.code || '') + ' ' + e.message) ? 'refused' : 'error: ' + e.message));
+const denied = p => p.then(r => (r.rowCount === 0 ? 'no row' : 'ALLOWED'), e => (/42501|row-level security|permission|only link|cannot be moved|sign in first/.test((e.code || '') + ' ' + e.message) ? 'refused' : 'error: ' + e.message));
 
 let live, fixed, L, F;
 before(async () => {
@@ -97,4 +97,16 @@ test('after migration 005 the app still works: claiming an invite, and owners an
   const fs = await import('node:fs');
   await fixed.sql(fs.readFileSync(new URL('../sql/migrations/005_members_guard.sql', import.meta.url), 'utf8'));
   assert.equal(await denied(fixed.sqlAs(F.viewer.token, "update members set role = 'owner' where email = $1 and workspace_id = $2", [F.viewer.email, F.ws])), 'refused');
+});
+
+test('after migration 005 a request without a login can never change a member row, not even one with an empty email', async () => {
+  // The forms cannot make a row with an empty email, but the database does not forbid one. For a visitor without a login
+  // my_email() is '' too, so the live rule "members_claim" lets that row through; the guard has to stop it.
+  for (const stack of [live, fixed]) await stack.sql("insert into members (workspace_id, email, role) values ($1, '', 'viewer')", [stack === live ? L.ws : F.ws]);
+  const blank = async stack => (await stack.sql("select user_id from members where email = ''")).rows[0].user_id;
+  assert.equal(await denied(live.sqlAs(null, "update members set user_id = $1 where email = ''", [L.outsider.id])), 'ALLOWED', 'on live today, with only the public key');
+  assert.equal(await blank(live), L.outsider.id);
+  assert.equal(await denied(fixed.sqlAs(null, "update members set user_id = $1 where email = ''", [F.outsider.id])), 'refused');
+  assert.equal(await blank(fixed), null);
+  await live.sql("delete from members where email = ''"); await fixed.sql("delete from members where email = ''");
 });

@@ -25,9 +25,14 @@ begin
     raise exception 'a member cannot be moved to another workspace' using errcode = '42501';
   end if;
   if public.can_write(old.workspace_id) then return new; end if;              -- owners and managers manage access, as before
+  -- Without a login nothing may change. (auth.uid() is then null, and a comparison with null is neither true nor false:
+  -- written carelessly, the test below would simply not fire.)
+  if auth.uid() is null then
+    raise exception 'sign in first' using errcode = '42501';
+  end if;
   if new.email is distinct from old.email or new.role is distinct from old.role or new.id is distinct from old.id
      or new.created_at is distinct from old.created_at
-     or not (new.user_id is not distinct from old.user_id or (old.user_id is null and new.user_id = auth.uid())) then
+     or not (new.user_id is not distinct from old.user_id or (old.user_id is null and coalesce(new.user_id = auth.uid(), false))) then
     raise exception 'you can only link your own login to your invitation' using errcode = '42501';
   end if;
   return new;

@@ -14,6 +14,38 @@ const scopeH = (S, x) => S.activeHouse === 'all' || x.house_id === S.activeHouse
 const houseOf = (S, id) => S.houses.find(h => h.id === id);
 const INCOME_STATUS = ['confirmed', 'in_stay', 'completed'];
 
+// Phase 2: the money figures come from get_totals() in the database, the same function the assistant reads, so the
+// screen and the assistant cannot disagree. Until migration 040 has run (schema below 40) the sums made in the browser
+// are shown, exactly as before. "local" is { revenue, comm, exp, received } as the browser adds them up.
+const totalsSeen = new Map(); // the last answer per period and villa, so a screen never flashes other numbers while it asks again
+function useTotals(S, from, to, house, local) {
+  const on = (S.schema || 0) >= 40;
+  const key = [S.ws.id, from, to, house || ''].join('|');
+  const [got, setGot] = useState({ key, totals: totalsSeen.get(key) || null, failed: false });
+  // ask again whenever something that feeds a total changes on this device
+  const mark = [key, local.revenue, local.comm, local.exp, local.received,
+    S.bookings.reduce((n, b) => n + (b.extras || []).length + (b.payments || []).length + String(b.status || '').length + (b.deleted_at ? 1 : 0), 0),
+    (S.guest_services || []).reduce((n, x) => n + (x.price_cents || 0) + (x.cost_cents || 0) + 1, 0)].join('|');
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    db.rpc('get_totals', { p_workspace: S.ws.id, p_from: from, p_to: to, p_house: house || null, p_group: 'none' })
+      .then(r => { if (!r || !r.totals) throw new Error('no totals'); totalsSeen.set(key, r.totals); if (alive) setGot({ key, totals: r.totals, failed: false }); })
+      .catch(() => { if (alive) setGot({ key, totals: null, failed: true }); });
+    return () => { alive = false; };
+  }, [mark, on]);
+  const browser = { revenue: local.revenue, comm: local.comm, exp: local.exp, received: local.received, extrasIn: 0, extrasOut: 0, net: local.revenue - local.comm - local.exp, fromDb: false };
+  if (!on) return browser;
+  const tt = got.key === key ? got.totals : (totalsSeen.get(key) || null);
+  if (tt) return { revenue: tt.booked_cents, comm: tt.commission_cents, exp: tt.expenses_cents, received: tt.received_cents, extrasIn: tt.extras_price_cents || 0, extrasOut: tt.extras_cost_cents || 0, net: tt.net_cents, fromDb: true };
+  // the database could not be asked (no connection): the browser's own sums, which leave extras out
+  if (got.key === key && got.failed) return browser;
+  return { pending: true };
+}
+const moneyRows = (k, L) => k.pending ? [{ label: L.income, value: '…' }, { label: t('Money received'), value: '…', soft: true }, { label: L.comm, value: '…', soft: true }, { label: L.exp, value: '…', soft: true }, { label: t('Net'), value: '…', style: 'font-size:36px;' }] : [{ label: L.income, value: fmt(k.revenue) }, { label: t('Money received'), value: fmt(k.received), soft: true }, { label: L.comm, value: '−' + fmt(k.comm), soft: true }]
+  .concat(k.extrasIn || k.extrasOut ? [{ label: t('Extras charged to guests'), value: fmt(k.extrasIn), soft: true }, { label: t('Extras cost'), value: '−' + fmt(k.extrasOut), soft: true }] : [])
+  .concat([{ label: L.exp, value: '−' + fmt(k.exp), soft: true }, { label: t('Net'), value: fmt(k.net), style: 'font-size:36px;' }]);
+
 // ---------- Today ----------
 export function Today({ S, open, setTab, toast }) {
   const T = today();
@@ -27,6 +59,7 @@ export function Today({ S, open, setTab, toast }) {
   const exp = live(S.expenses).filter(e => scopeH(S, e) && e.date >= r.from && e.date <= r.to).reduce((n, e) => n + e.gross_cents, 0);
   const hsT = S.activeHouse === 'all' ? null : S.activeHouse;
   const receivedT = live(S.bookings).filter(b => b.status !== 'cancelled' && (!hsT || b.house_id === hsT)).reduce((n, b) => n + (b.payments || []).filter(p => p.received && p.received >= r.from && p.received <= r.to).reduce((m, p) => m + (p.amount || 0), 0), 0);
+  const k = useTotals(S, r.from, r.to, hsT, { revenue, comm, exp, received: receivedT });
   const tasks = live(S.tasks).filter(t => scopeH(S, t) && t.status === 'open' && t.due && t.due <= T).sort((a, b) => a.due < b.due ? -1 : 1);
   const review = live(S.expenses).filter(e => scopeH(S, e) && e.needs_review).length;
   const house = houseOf(S, S.activeHouse);
@@ -59,7 +92,7 @@ export function Today({ S, open, setTab, toast }) {
       <div class="card" style="padding:14px;"><div class="eyebrow" style="font-size:12px;margin-bottom:6px;">Next departure</div><div style="font-size:17px;font-weight:700;">${dep ? fmtDay(dep.departure) + ' · in ' + diff(T, dep.departure) + ' days' : 'Nothing booked'}</div><div class="muted" style="font-size:14px;">${dep ? dep.guest_name + ' · ' + (houseOf(S, dep.house_id) || {}).short_name : 'No departures ahead'}</div></div>
     </div>
     <section class="card"><h2 class="eyebrow" style="margin-bottom:4px;">This month</h2><p class="muted" style="margin:0 0 14px;font-size:13px;">${r.label} · ${name}</p>
-      <${KpiRows} rows=${[{ label: 'Income booked', value: fmt(revenue) }, { label: t('Money received'), value: fmt(receivedT), soft: true }, { label: 'Agency commission', value: '−' + fmt(comm), soft: true }, { label: 'Expenses logged', value: '−' + fmt(exp), soft: true }, { label: 'Net', value: fmt(revenue - comm - exp), style: 'font-size:36px;' }]} />
+      <${KpiRows} rows=${moneyRows(k, { income: 'Income booked', comm: 'Agency commission', exp: 'Expenses logged' })} />
     </section>
     <section class="card"><h2 class="eyebrow">Due today and overdue</h2>
       ${tasks.length ? tasks.map(t => html`<${TaskRow} key=${t.id} S=${S} t=${t} toast=${toast} compact />`) : html`<p class="muted" style="margin:0;">Nothing due today. Tap To do to add something.</p>`}
@@ -225,6 +258,7 @@ export function Accounts({ S, open, toast, initialFilter }) {
   const ex = live(S.expenses).filter(e => inR(e.date) && (!hs || e.house_id === hs));
   const revenue = bk.reduce((n, b) => n + b.rent_cents, 0), comm = bk.reduce((n, b) => n + b.commission_cents, 0), expT = ex.reduce((n, e) => n + e.gross_cents, 0);
   const received = live(S.bookings).filter(b => b.status !== 'cancelled' && (!hs || b.house_id === hs)).reduce((n, b) => n + (b.payments || []).filter(p => p.received && p.received >= r.from && p.received <= r.to).reduce((m, p) => m + (p.amount || 0), 0), 0);
+  const k = useTotals(S, r.from, r.to, hs, { revenue, comm, exp: expT, received });
   const byCat = {}; ex.forEach(e => { byCat[e.category] = (byCat[e.category] || 0) + e.gross_cents; });
   const maxCat = Math.max(1, ...Object.values(byCat));
   const shown = ex.filter(e => filter === 'all' ? true : filter === 'review' ? e.needs_review : e.category === filter).sort((a, b) => a.date < b.date ? 1 : -1);
@@ -236,7 +270,7 @@ export function Accounts({ S, open, toast, initialFilter }) {
   return html`
     <${Chips} options=${[{ value: 'this_month', label: 'This month' }, { value: 'year', label: 'This year' }, { value: 'all', label: 'All time' }]} value=${period} onChange=${setPeriod} />
     <section class="card"><p class="eyebrow">${r.label}${hs ? ' · ' + houseOf(S, hs).name : ' · all villas'}</p>
-      <${KpiRows} rows=${[{ label: t('Income booked'), value: fmt(revenue) }, { label: t('Money received'), value: fmt(received), soft: true }, { label: t('Commission'), value: '−' + fmt(comm), soft: true }, { label: t('Expenses'), value: '−' + fmt(expT), soft: true }, { label: t('Net'), value: fmt(revenue - comm - expT), style: 'font-size:36px;' }]} />
+      <${KpiRows} rows=${moneyRows(k, { income: t('Income booked'), comm: t('Commission'), exp: t('Expenses') })} />
     </section>
     ${S.canWrite && html`<button class="btn primary" onClick=${() => open({ kind: 'expense_form', initial: {} })}>Add an expense</button><p class="muted" style="margin:-8px 0 0;">Income comes from bookings — add or edit a stay on the calendar.</p>`}
     ${!hs && html`<section class="card"><h2 class="eyebrow">Income by villa</h2><div class="form" style="gap:14px;">${S.houses.map(h => { const inc = allBk.filter(b => b.house_id === h.id).reduce((n, b) => n + b.rent_cents, 0) + live(S.bookings).filter(b => b.house_id === h.id && b.status !== 'cancelled').reduce((n, b) => n + (b.payments || []).filter(p => p.received && p.received >= r.from && p.received <= r.to && (b.friend || !INCOME_STATUS.includes(b.status))).reduce((m, p) => m + (p.amount || 0), 0), 0); return html`<div key=${h.id}><div style="display:flex;align-items:center;gap:8px;"><span class="dot" style=${'background:' + h.accent}></span><span style="font-size:16px;font-weight:700;">${h.name}</span><span class="amt" style="margin-left:auto;font-size:17px;">${fmt(inc)}</span></div><div class="bar"><div style=${'background:' + h.accent + ';width:' + Math.max(3, inc / maxH * 100) + '%'}></div></div></div>`; })}</div></section>`}

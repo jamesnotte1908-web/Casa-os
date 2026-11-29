@@ -180,7 +180,7 @@ const CLAUDE_TOOL = { name: 'file_record', description: 'Return exactly one stru
 function cors(env, req) {
   const origin = req.headers.get('Origin') || '';
   const allowed = (env.ALLOWED_ORIGINS || '*').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
-  const ok = !origin || allowed.includes('*') || allowed.includes(origin.replace(/\/+$/, ''));
+  const ok = allowed.includes('*') || (!!origin && allowed.includes(origin.replace(/\/+$/, '')));
   return {
     'Access-Control-Allow-Origin': ok ? (origin || '*') : allowed[0],
     'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
@@ -196,7 +196,9 @@ const json = (obj, status, headers) => new Response(JSON.stringify(obj), { statu
 // ---- Supabase from the Worker (caller's JWT → RLS applies) ----
 async function sbFetch(env, req, path, init) {
   const auth = req.headers.get('Authorization') || '';
-  const r = await fetch(env.SUPABASE_URL + '/rest/v1/' + path, Object.assign({ headers: Object.assign({ apikey: env.SUPABASE_ANON_KEY, Authorization: auth, 'Content-Type': 'application/json', Prefer: 'return=representation' }, (init && init.headers) || {}) }, init || {}));
+  // the merged headers go LAST: a caller that passed its own headers (Prefer for an upsert) used to wipe apikey and Authorization
+  const headers = Object.assign({ apikey: env.SUPABASE_ANON_KEY, Authorization: auth, 'Content-Type': 'application/json', Prefer: 'return=representation' }, (init && init.headers) || {});
+  const r = await fetch(env.SUPABASE_URL + '/rest/v1/' + path, Object.assign({}, init || {}, { headers }));
   if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error('Supabase ' + r.status + ': ' + t.slice(0, 200)); }
   return r.status === 204 ? null : r.json();
 }
@@ -268,6 +270,47 @@ async function digestChat(env, thread, prev) {
   const contents = [{ role: 'user', parts: [{ text: (prev && prev.digest ? 'PREVIOUS DIGEST: ' + prev.digest + '\n' : '') + 'CONVERSATION:\n' + thread.map(m => (m.role === 'user' ? 'Owner: ' : 'Assistant: ') + stripLabel(m.text || '')).join('\n') }] }];
   const out = await claude(env, { system: sys + '\n\nCall write_digest exactly once.', contents, maxTokens: 500, tool: { name: 'write_digest', description: 'Rolling digest', input_schema: { type: 'object', properties: { digest: { type: 'string' }, open_threads: { type: 'array', items: { type: 'string' } } }, required: ['digest', 'open_threads'] } } });
   const parsed = parseLoose(out.text); return { digest: parsed && parsed.digest ? String(parsed.digest).slice(0, 900) : '', open: parsed && Array.isArray(parsed.open_threads) ? parsed.open_threads.slice(0, 6) : [], usage: out.usage };
+}
+
+// ---- access (fix 16): who may spend the assistant's budget ----
+const LIMITS = { bodyBytes: 16 * 1024 * 1024, imageBytes: 6 * 1024 * 1024, pdfBytes: 8 * 1024 * 1024, audioBytes: 10 * 1024 * 1024, textChars: 8000 };
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const fail = (status, message) => { const e = new Error(message); e.status = status; return e; };
+const base64Bytes = b64 => Math.floor(String(b64 || '').length * 3 / 4);
+
+// Only the site may call. With ALLOWED_ORIGINS set, a request without an Origin header (not a browser) is refused too.
+function originAllowed(env, req) {
+  const allowed = (env.ALLOWED_ORIGINS || '*').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
+  if (allowed.includes('*')) return true;
+  const origin = (req.headers.get('Origin') || '').replace(/\/+$/, '');
+  return !!origin && allowed.includes(origin);
+}
+// The caller must belong to the workspace he names. Asked with HIS token, so row-level security decides what he can see.
+async function requireMember(env, req, user, wsId) {
+  if (!wsId || !UUID.test(String(wsId))) throw fail(400, 'Missing workspace.');
+  const email = String(user.email || '').toLowerCase().replace(/["\\]/g, '');
+  const mine = 'or=' + encodeURIComponent('(user_id.eq.' + user.id + (email ? ',email.eq."' + email + '"' : '') + ')');
+  const rows = await sbFetch(env, req, 'members?select=role&workspace_id=eq.' + wsId + '&' + mine + '&limit=1').catch(() => []);
+  if (rows && rows.length) return rows[0].role || 'viewer';
+  const own = await sbFetch(env, req, 'workspaces?select=id&id=eq.' + wsId + '&owner_id=eq.' + user.id + '&limit=1').catch(() => []);
+  if (own && own.length) return 'owner';
+  throw fail(403, 'You are not a member of this workspace.');
+}
+// The body is read once, as text, so its size is known before anything is parsed or sent on.
+async function readBody(req) {
+  const declared = Number(req.headers.get('Content-Length') || 0);
+  if (declared > LIMITS.bodyBytes) throw fail(413, 'That is too large to send.');
+  const text = await req.text();
+  if (text.length > LIMITS.bodyBytes) throw fail(413, 'That is too large to send.');
+  try { return JSON.parse(text || '{}'); } catch (e) { throw fail(400, 'The request could not be read.'); }
+}
+function checkAttachment(image) {
+  if (!image || !image.data) return;
+  const mime = String(image.mime || 'image/jpeg').toLowerCase();
+  if (mime === 'application/pdf') { if (base64Bytes(image.data) > LIMITS.pdfBytes) throw fail(413, 'That PDF is over 8 MB. Photograph the first page instead.'); return; }
+  if (!IMAGE_TYPES.includes(mime)) throw fail(415, 'I can read photos (JPEG, PNG) and PDF invoices, not this kind of file.');
+  if (base64Bytes(image.data) > LIMITS.imageBytes) throw fail(413, 'That photo is too large. Try again; the app shrinks photos before sending.');
 }
 
 async function verifyUser(env, req) {
@@ -364,8 +407,7 @@ async function claudeOnce(env, model, { system, contents, maxTokens, tool: toolD
 // ---------- intake ----------
 const STAY_ID_FIELDS = ['booking_id'];
 const lastText0 = th => { const u = [...(th || [])].reverse().find(m => m.role === 'user'); return u ? stripLabel(u.text || '') : ''; };
-async function handleIntake(env, req, user, ectx) {
-  const body = await req.json();
+async function handleIntake(env, req, user, ectx, body) {
   // legacy protocol adapter: the pre-rebuild site sends a pre-shaped "context" + draft/answerField; rebuild raw + state from it
   if (!body.raw && body.context) {
     const c = body.context; const H = c.houses || [];
@@ -491,9 +533,10 @@ async function handleIntake(env, req, user, ectx) {
   return respond(fin.proposal, fin.state, usage, extras);
 }
 
-async function handleTranscribe(env, req) {
-  const body = await req.json();
+async function handleTranscribe(env, req, body) {
   if (!body.data) { const e = new Error('No audio'); e.status = 400; throw e; }
+  if (!/^audio\//i.test(String(body.mime || 'audio/webm'))) throw fail(415, 'That is not a voice recording.');
+  if (base64Bytes(body.data) > LIMITS.audioBytes) throw fail(413, 'That recording is too long. Keep it under a minute.');
   const started = Date.now();
   const out = await gemini(env, { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: body.mime || 'audio/webm', data: body.data } }, { text: 'Transcribe this recording exactly' + (body.language ? ', expected language ' + body.language : ', in the language spoken') + '. Numbers as digits. Return only the words, nothing else.' }] }], generationConfig: { temperature: 0 } });
   return { text: (out.text || '').trim(), usage: { input: out.usage.promptTokenCount || 0, output: out.usage.candidatesTokenCount || 0, model: out.model, latency_ms: Date.now() - started } };
@@ -506,11 +549,18 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === '/health') return json({ ok: true, v: 47, core: CORE_ID, memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
     if (req.method !== 'POST') return json({ error: 'Use POST' }, 405, h);
+    if (url.pathname !== '/ai/intake' && url.pathname !== '/ai/transcribe') return json({ error: 'Not found' }, 404, h);
+    // fix 16: refuse other websites before anything else happens
+    if (!originAllowed(env, req)) return json({ error: 'This site may not use the assistant.' }, 403, h);
     try {
       const user = await verifyUser(env, req);
       if (!user) return json({ error: 'Please sign in again.' }, 401, h);
-      if (url.pathname === '/ai/intake') { if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on the Worker' }, 500, h); return json(await handleIntake(env, req, user, ectx), 200, h); }
-      if (url.pathname === '/ai/transcribe') { if (!env.GEMINI_API_KEY) return json({ error: 'GEMINI_API_KEY is not set on the Worker' }, 500, h); return json(await handleTranscribe(env, req), 200, h); }
+      const body = await readBody(req);
+      // fix 16: the size and type of a photo, PDF or recording, then membership, all before any model is called
+      if (url.pathname === '/ai/intake') checkAttachment(body.image);
+      await requireMember(env, req, user, body.workspaceId || (body.raw && body.raw.workspaceId));
+      if (url.pathname === '/ai/intake') { if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on the Worker' }, 500, h); return json(await handleIntake(env, req, user, ectx, body), 200, h); }
+      if (url.pathname === '/ai/transcribe') { if (!env.GEMINI_API_KEY) return json({ error: 'GEMINI_API_KEY is not set on the Worker' }, 500, h); return json(await handleTranscribe(env, req, body), 200, h); }
       return json({ error: 'Not found' }, 404, h);
     } catch (e) {
       const status = e.status || 500;

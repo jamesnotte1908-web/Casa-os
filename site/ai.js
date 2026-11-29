@@ -22,8 +22,9 @@ async function post(path, body) {
 export function intake(p) {
   return post('/ai/intake', p);
 }
-export function transcribe(mime, base64, language) {
-  return post('/ai/transcribe', { mime, data: base64, language });
+// the Worker checks that the caller belongs to this workspace before it spends anything (fix 16)
+export function transcribe(mime, base64, language, workspaceId) {
+  return post('/ai/transcribe', { mime, data: base64, language, workspaceId });
 }
 
 // shrink a photo to max 1600px JPEG, return {mime, data(base64), blob}

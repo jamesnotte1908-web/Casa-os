@@ -323,7 +323,7 @@ export function Chat({ S, open, toast }) {
     const out = await r.stop();
     if (!out || out.ms < 500) return;
     setBusy(true);
-    try { const b64 = await ai.blobToBase64(out.blob); const res = await ai.transcribe(out.mime, b64, LANG_NAME[getLang()]); logAi(res.usage); setInput(res.text || ''); setTranscriptReady(!!res.text); if (!res.text) toast(t('I did not catch that. Try again a little closer to the phone.')); }
+    try { const b64 = await ai.blobToBase64(out.blob); const res = await ai.transcribe(out.mime, b64, LANG_NAME[getLang()], S.ws.id); logAi(res.usage); setInput(res.text || ''); setTranscriptReady(!!res.text); if (!res.text) toast(t('I did not catch that. Try again a little closer to the phone.')); }
     catch (e) { toast(plainErr(e)); } finally { setBusy(false); }
   }
   function micCancel() { wantListening.current = false; if (speech.current) { try { speech.current.abort(); } catch (e) {} speech.current = null; } if (recorder.current) { recorder.current.cancel(); recorder.current = null; } speechText.current = ''; setInput(''); setRec(null); }

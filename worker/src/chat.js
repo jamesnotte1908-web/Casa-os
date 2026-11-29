@@ -11,7 +11,7 @@
 import { RULES, mapFor } from './rules.js';
 import { rpc as supaRpc, SupaError } from './supa.js';
 import { callClaude, usageOf, describeApiError, DEFAULT_MODEL } from './anthropic.js';
-import { newTurn, runReadTool, fold, isUuid } from './tools.js';
+import { newTurn, runReadTool, fold, isUuid, flat } from './tools.js';
 import { runWriteTool } from './propose.js';
 import { readInvoice } from './invoice.js';
 import { say, langCode, LANGUAGE_NAME, claimsSaved } from './strings.js';
@@ -36,7 +36,7 @@ function history(turns) {
     out.push({ role: 'user', content: (notes.length ? notes.join('\n') + '\n\n' : '') + said });
     const q = t.question && t.question.text ? t.question.text + (Array.isArray(t.question.options) && t.question.options.length ? '\n' + t.question.options.map(o => '- ' + o).join('\n') : '') : '';
     out.push({ role: 'assistant', content: [t.reply && t.reply !== (t.question && t.question.text) ? t.reply : '', q].filter(Boolean).join('\n') || '(a card was shown)' });
-    notes = (t.cards || []).map(c => '[App: the card "' + c.summary + '" ' + (OUTCOME[c.status] || OUTCOME.pending) + ']');
+    notes = (t.cards || []).map(c => '[App: the card "' + flat(c.summary).replace(/[\[\]"]/g, ' ').trim() + '" ' + (OUTCOME[c.status] || OUTCOME.pending) + ']');
   }
   return { messages: out, notes };
 }

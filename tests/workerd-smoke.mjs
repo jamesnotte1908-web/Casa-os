@@ -39,7 +39,10 @@ try {
   const final = lines[lines.length - 1];
   assert.equal(final.type, 'final'); assert.equal(final.proposals.length, 1); assert.equal(final.proposals[0].patch.gross_cents, 35050);
   assert.ok(lines.length >= 3, 'status lines were streamed');
-  console.log('ok  a streamed turn with a card:', lines.slice(0, -1).map(l => l.text).join(' | '), '->', final.proposals[0].summary);
+  const early = lines.filter(l => l.type === 'proposal');
+  assert.equal(early.length, 1, 'the card is sent on its own line, before the final answer'); assert.equal(early[0].proposal.id, final.proposals[0].id);
+  assert.ok(final.timing && final.timing.model_ms.length === 2 && final.timing.first_card_ms <= final.timing.total_ms, 'the answer says where its time went');
+  console.log('ok  a streamed turn with a card:', lines.slice(0, -1).map(l => l.type === 'proposal' ? '[card]' : l.text).join(' | '), '->', final.proposals[0].summary, '| timing', JSON.stringify(final.timing));
 
   const applied = await stack.rpc(f.owner.token, 'apply_proposal', { p_id: final.proposals[0].id });
   assert.ok(applied.ok);

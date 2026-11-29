@@ -26,6 +26,9 @@ export function Chat2({ S, open, toast }) {
   const [loadErr, setLoadErr] = useState(null);
   const [more, setMore] = useState(false);       // older turns exist
   const [sending, setSending] = useState(null);  // the message on its way: { id, text, attachment_path, local, failed }
+  const [early, setEarlyState] = useState([]);   // cards of the message on its way: shown the moment the Worker has stored them
+  const earlyRef = useRef([]);
+  const setEarly = fn => { earlyRef.current = typeof fn === 'function' ? fn(earlyRef.current) : fn; if (alive.current) setEarlyState(earlyRef.current); };
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [input, setInput] = useState('');
@@ -38,7 +41,7 @@ export function Chat2({ S, open, toast }) {
 
   // ---- the thread of this chat, from the database ----
   useEffect(() => {
-    let on = true; setTurns(null); setLoadErr(null); setSending(null); setWrong(null);
+    let on = true; setTurns(null); setLoadErr(null); setSending(null); setWrong(null); setEarly([]);
     db.rpc('assistant_thread', { p_workspace: S.ws.id, p_chat: chatId, p_limit: 40 })
       .then(rows => { if (!on) return; const list = Array.isArray(rows) ? rows : []; setTurns(list); setMore(list.length >= 40); })
       .catch(e => { if (on) setLoadErr(db.plainError(e)); });
@@ -54,12 +57,17 @@ export function Chat2({ S, open, toast }) {
 
   // ---- sending ----
   async function run(msg) {
-    setSending(Object.assign({}, msg, { failed: null })); setBusy(true); setStatus('');
+    setSending(Object.assign({}, msg, { failed: null })); setBusy(true); setStatus(''); setEarly([]);
     try {
-      const r = await ai.chat({ workspaceId: S.ws.id, chatId, text: msg.text, lang, clientTurnId: msg.id, attachmentPath: msg.attachment_path || undefined }, line => { if (alive.current) setStatus(line); });
+      const r = await ai.chat({ workspaceId: S.ws.id, chatId, text: msg.text, lang, clientTurnId: msg.id, attachmentPath: msg.attachment_path || undefined }, line => { if (alive.current) setStatus(line); },
+        card => setEarly(list => list.some(p => p.id === card.id) ? list : list.concat([card])));
       if (!alive.current) return;
-      setTurns(ts => (ts || []).filter(x => x.id !== r.turnId).concat([{ id: r.turnId || msg.id, at: msg.at, user_id: S.user.id, text: msg.text, attachment_path: msg.attachment_path || null, local: msg.local || null, reply: r.reply || '', question: r.question || null, status: 'done', proposals: r.proposals || [], duplicate: r.duplicate || null, limit: r.limit || null }]));
-      setSending(null);
+      // A card the owner already confirmed or put aside while the assistant was still writing keeps that outcome.
+      const decided = new Map(earlyRef.current.filter(p => p.status !== 'pending').map(p => [p.id, p]));
+      const cards = (r.proposals || []).map(p => decided.has(p.id) ? Object.assign({}, p, { status: decided.get(p.id).status, result: decided.get(p.id).result }) : p);
+      earlyRef.current.forEach(p => { if (!cards.some(c => c.id === p.id)) cards.push(p); }); // never drop a card that was shown
+      setTurns(ts => (ts || []).filter(x => x.id !== r.turnId).concat([{ id: r.turnId || msg.id, at: msg.at, user_id: S.user.id, text: msg.text, attachment_path: msg.attachment_path || null, local: msg.local || null, reply: r.reply || '', question: r.question || null, status: 'done', proposals: cards, duplicate: r.duplicate || null, limit: r.limit || null }]));
+      setSending(null); setEarly([]);
     } catch (e) {
       // The words stay on screen with a Retry button. Retry sends the same request id, so it can never run twice.
       if (alive.current) setSending(Object.assign({}, msg, { failed: e.message || 'Something went wrong. Your words are kept; try again.', gone: e.status === 409 && e.code === 'switched_off' }));
@@ -88,7 +96,10 @@ export function Chat2({ S, open, toast }) {
   }
 
   // ---- a card's buttons: each one is a database function, and each card answers one tap at a time ----
-  const patchProposal = (id, patch) => setTurns(ts => (ts || []).map(turn => turn.proposals.some(p => p.id === id) ? Object.assign({}, turn, { proposals: turn.proposals.map(p => p.id === id ? Object.assign({}, p, patch) : p) }) : turn));
+  const patchProposal = (id, patch) => {
+    setTurns(ts => (ts || []).map(turn => turn.proposals.some(p => p.id === id) ? Object.assign({}, turn, { proposals: turn.proposals.map(p => p.id === id ? Object.assign({}, p, patch) : p) }) : turn));
+    if (earlyRef.current.some(p => p.id === id)) setEarly(list => list.map(p => p.id === id ? Object.assign({}, p, patch) : p));
+  };
   async function act(p, what) {
     if (inflight.current.has(p.id)) return;
     inflight.current.add(p.id); setActing(a => Object.assign({}, a, { [p.id]: what }));
@@ -154,6 +165,7 @@ export function Chat2({ S, open, toast }) {
         </div>
       </div>`)}
       ${sending && html`<div>${day(sending.at)}${own(sending)}
+        ${early.length ? html`<div class="msg app">${early.map(p => html`<${Card} key=${p.id} p=${p} lang=${lang} doing=${acting[p.id]} canWrite=${S.canWrite} onAct=${what => act(p, what)} onOpen=${open} onWrong=${null} />`)}</div>` : null}
         ${sending.failed ? html`<div class="msg app"><div class="bubble err">${sending.failed}</div>${sending.gone ? null : html`<div style="display:flex;gap:8px;"><button class="small" onClick=${() => run(sending)}>${t('Retry')}</button><button class="small" onClick=${() => { setInput(sending.text); setSending(null); }}>${t('Change it')}</button></div>`}</div>` : null}
       </div>`}
       ${busy && html`<div class="working"><div class="typing"><span></span><span></span><span></span></div>${status ? html`<span class="statusline">${status}</span>` : null}</div>`}
@@ -204,6 +216,6 @@ function Card({ p, lang, doing, canWrite, onAct, onOpen, onWrong }) {
       ${actions.includes('undo') ? html`<button class="small" style="color:#8A3A3A;border-color:#E3C3C3;" disabled=${!!doing} onClick=${() => onAct('undo')}>${doing === 'undo' ? t('Undoing…') : t('Undo this')}</button>` : null}
       ${ref ? html`<button class="small" onClick=${() => onOpen(ref)}>${t('Open it')}</button>` : null}
     </div>`}
-    <button class="link wrong" onClick=${onWrong}>${t('This was wrong')}</button>
+    ${onWrong ? html`<button class="link wrong" onClick=${onWrong}>${t('This was wrong')}</button>` : null}
   </div>`;
 }

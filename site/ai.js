@@ -22,7 +22,8 @@ async function post(path, body) {
 // The new assistant. One owner message in, { turnId, reply, question, proposals } out.
 // While the Worker works it sends a line per step ("Looking up stays…"); onStatus gets each one.
 // An error carries .status and .code so the screen can tell "switched off" from "try again".
-export async function chat(body, onStatus) {
+// onStatus(text): a progress line. onProposal(card): a card the moment it is stored, before the turn has ended.
+export async function chat(body, onStatus, onProposal) {
   const t = await token();
   if (!t) throw new Error('Please sign in again.');
   let r;
@@ -34,7 +35,7 @@ export async function chat(body, onStatus) {
   const fail = (data, status) => { const e = new Error((data && data.error) || ('The assistant returned ' + status)); e.status = status; e.code = data && data.code; return e; };
   if (!/application\/x-ndjson/.test(r.headers.get('Content-Type') || '')) { const data = await r.json().catch(() => ({})); if (!r.ok) throw fail(data, r.status); return data; }
   let final = null, buf = '';
-  const line = raw => { if (!raw.trim()) return; let o; try { o = JSON.parse(raw); } catch (e) { return; } if (o.type === 'status') { if (onStatus) onStatus(o.text); } else if (o.type === 'final') final = o; };
+  const line = raw => { if (!raw.trim()) return; let o; try { o = JSON.parse(raw); } catch (e) { return; } if (o.type === 'status') { if (onStatus) onStatus(o.text); } else if (o.type === 'proposal') { if (onProposal && o.proposal && o.proposal.id) onProposal(o.proposal); } else if (o.type === 'final') final = o; };
   if (r.body && r.body.getReader) {
     const reader = r.body.getReader(); const dec = new TextDecoder();
     for (;;) { const { done, value } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); const parts = buf.split('\n'); buf = parts.pop(); parts.forEach(line); }

@@ -193,3 +193,29 @@ test('each villa has its own chat; an empty one offers three examples that fill 
   await app.until(() => app.log.chat.length === before + 1);
   assert.equal(app.log.chat[before].chatId, HOUSE2, 'a message in a villa chat carries that villa');
 });
+
+test('a card shows while the assistant is still writing; a Confirm tapped then is kept when the answer arrives', async () => {
+  let open; const gate = new Promise(r => { open = r; });
+  const card = stayCard(PID(8), { chat_id: HOUSE2, action: 'create', target_id: null, summary: 'Parker, 1 to 8 August', patch: { guest_name: 'Parker' },
+    card: { title: 'Booking', confirm: 'Confirm booking', subject: 'Parker · Villa Sol', rows: [{ key: 'arrival', label: 'Arrives', type: 'date', old: null, new: '2027-08-01' }, { key: 'departure', label: 'Leaves', type: 'date', old: null, new: '2027-08-08' }] } });
+  // the Worker sends the card the moment it is stored; its last line (the closing words) comes only when the gate opens
+  chat = () => ({ __early: [card], __gate: gate, turnId: 'turn-10', reply: 'Here is the booking for the Parkers. Check it and confirm.', proposals: [card] });
+  rpc.apply_proposal = () => ({ ok: true, status: 'applied', result: { table: 'bookings', id: 'b9', after: { id: 'b9', workspace_id: WS, house_id: HOUSE2, guest_name: 'Parker', arrival: '2027-08-01', departure: '2027-08-08', status: 'option', payments: [], extras: [] } } });
+  const before = calls('apply_proposal').length;
+  await app.send('The Parkers booked 1 to 8 August');
+  const c = await cardFor(/Parker, 1 to 8 August/);
+  assert.ok(app.$('.typing'), 'the assistant is still working');
+  assert.doesNotMatch(app.text(), /Here is the booking for the Parkers/, 'its closing words are not there yet');
+  assert.match(c.textContent, /Arrives/); assert.ok(app.cardButton(c, /^Confirm booking$/), 'and the card can already be confirmed');
+  app.click(app.cardButton(c, /^Confirm booking$/));
+  await app.until(() => /^Saved$/.test(((app.cards().find(x => /Parker, 1 to 8 August/.test(x.textContent)) || { querySelector: () => null }).querySelector('.outcome') || {}).textContent || ''), 'Saved on the early card');
+  open();
+  await app.idle();
+  await app.until(() => app.bubbles().includes('Here is the booking for the Parkers. Check it and confirm.'), 'the closing words');
+  const mine = app.cards().filter(x => /Parker, 1 to 8 August/.test(x.textContent));
+  assert.equal(mine.length, 1, 'one card, not one early and one final');
+  assert.match(mine[0].querySelector('.outcome').textContent, /^Saved$/, 'the answer that arrived later did not turn it back into a waiting card');
+  assert.equal(app.cardButton(mine[0], /^Confirm booking$/), undefined);
+  assert.equal(calls('apply_proposal').length, before + 1, 'saved once');
+  assert.deepEqual(app.log.writes, [], 'and still only through the database function');
+});

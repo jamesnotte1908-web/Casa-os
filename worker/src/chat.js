@@ -50,6 +50,7 @@ export function statedAmounts(text) {
 
 export async function handleChat(env, req, user, body, ectx, emit) {
   emit = emit || (() => {});
+  const t0 = Date.now();
   const lang = langCode(body.lang);
   const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
   const ws = body.workspaceId, chatId = String(body.chatId || '');
@@ -81,10 +82,20 @@ export async function handleChat(env, req, user, body, ectx, emit) {
   }
   const turnId = begun.turn_id;
   const usage = { calls: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_microusd: 0 };
-  const logUsage = async (kind, u) => {
+  // Usage is counted at once and written to the database beside the work, not in front of it: the owner never waits for
+  // a log line. Every write is still finished before the Worker lets go of the request (settle, and waitUntil).
+  const pendingLogs = [];
+  const logUsage = (kind, u) => {
     usage.calls += 1; for (const k of ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cost_microusd']) usage[k] += u[k] || 0;
-    await rpc('assistant_log_usage', { p: Object.assign({ workspace_id: ws, turn_id: turnId, kind }, u) }).catch(() => {});
+    const w = rpc('assistant_log_usage', { p: Object.assign({ workspace_id: ws, turn_id: turnId, kind }, u) }).catch(() => {});
+    pendingLogs.push(w); if (ectx && ectx.waitUntil) ectx.waitUntil(w);
+    return w;
   };
+  const settle = () => Promise.all(pendingLogs.splice(0));
+  // Where the time of this turn went, in milliseconds: sent back with the answer and written to the Worker's log, so a
+  // slow answer can be explained (model, database or photo) instead of guessed at.
+  const timing = { total_ms: 0, setup_ms: Date.now() - t0, photo_ms: 0, model_ms: [], tools_ms: 0, first_card_ms: null };
+  const timed = extra => { timing.total_ms = Date.now() - t0; try { console.log('chat timing ' + JSON.stringify(Object.assign({}, timing, extra || {}))); } catch (e) {} return timing; };
   const turns = (pre.chat && pre.chat.turns) || [];
   const last = turns[turns.length - 1] || null;
   const ctx = {
@@ -98,8 +109,8 @@ export async function handleChat(env, req, user, body, ectx, emit) {
   };
   ctx.ownerMoney = moneyCandidates(ctx.recentOwnerText);
   const finish = async (result, extra) => {
-    await rpc('assistant_finish_turn', { p_turn: turnId, p: Object.assign({ reply: result.reply, question: result.question || null, model, status: 'done' }, extra || {}) }).catch(() => {});
-    return respond(200, Object.assign({ turnId, proposals: [], question: null, usage }, result));
+    await Promise.all([rpc('assistant_finish_turn', { p_turn: turnId, p: Object.assign({ reply: result.reply, question: result.question || null, model, status: 'done' }, extra || {}) }).catch(() => {}), settle()]);
+    return respond(200, Object.assign({ turnId, proposals: [], question: null, usage, timing: timed() }, result));
   };
 
   try {
@@ -107,8 +118,10 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     let attachmentText = null;
     if (attachmentPath) {
       emit({ type: 'status', text: say(lang, 'status_photo') });
+      const tp = Date.now();
       const inv = await readInvoice(env, ctx, attachmentPath, model);
-      if (inv.usage) await logUsage('photo', inv.usage);
+      timing.photo_ms = Date.now() - tp;
+      if (inv.usage) logUsage('photo', inv.usage);
       if (!inv.ok) {
         if (inv.reason === 'bad_path') { await rpc('assistant_finish_turn', { p_turn: turnId, p: { status: 'error', error: 'bad attachment path' } }).catch(() => {}); return respond(400, { error: 'That file does not belong to this workspace.' }); }
         return finish({ reply: say(lang, 'photo_unreadable') });
@@ -142,8 +155,10 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     while (rounds < LIMITS.maxRounds) {
       rounds += 1;
       if (rounds === 1) emit({ type: 'status', text: say(lang, 'status_thinking') });
+      const tm = Date.now();
       const res = await callClaude(env, { model, system, tools, effort, messages: h.messages.concat(mine), cacheTail: true });
-      await logUsage('chat', usageOf(res.model || model, res.usage));
+      timing.model_ms.push(Date.now() - tm);
+      logUsage('chat', usageOf(res.model || model, res.usage));
       stop = res.stop_reason;
       if (stop === 'refusal') { reply = say(lang, 'refusal'); break; }
       const blocks = Array.isArray(res.content) ? res.content : [];
@@ -164,8 +179,19 @@ export async function handleChat(env, req, user, body, ectx, emit) {
         break;
       }
       const results = []; let ended = false;
+      const tt = Date.now();
+      const toolOf = call => { const name = String(call.name || ''); const known = tools.find(t => t.name.toLowerCase() === name.toLowerCase()); return known ? known.name : name; };
+      // Lookups only read, and none depends on another one of the same round: they all start now and run side by side.
+      // Cards are written one after another, in the order the model asked for them (a later one may be a duplicate of an
+      // earlier one). Every result goes back in the model's order.
+      const reads = new Map();
       for (const call of calls) {
-        const name = String(call.name || ''); const known = claudeTools().find(t => t.name.toLowerCase() === name.toLowerCase()); const tool = known ? known.name : name;
+        const tool = toolOf(call);
+        if (READ_TOOL_NAMES.includes(tool)) { emit({ type: 'status', text: say(lang, STATUS_KEY[tool] || 'status_thinking') }); reads.set(call.id, runReadTool(ctx, tool, call.input).then(out => ({ out }), error => ({ error }))); }
+      }
+      if (reads.size) await Promise.all(reads.values());
+      for (const call of calls) {
+        const name = String(call.name || ''); const tool = toolOf(call);
         let out;
         if (tool === ASK_TOOL.name) {
           const q = String((call.input && call.input.question) || '').trim().slice(0, 300);
@@ -175,17 +201,20 @@ export async function handleChat(env, req, user, body, ectx, emit) {
           else if (question) out = { text: 'REJECTED: only one question per turn. The first one was shown.', isError: true };
           else { question = { text: q, options: unique }; ended = true; out = { text: 'The question is shown to the owner with buttons. Your turn is over; wait for his answer.' }; }
         } else if (READ_TOOL_NAMES.includes(tool)) {
-          emit({ type: 'status', text: say(lang, STATUS_KEY[tool] || 'status_thinking') });
-          out = await runReadTool(ctx, tool, call.input);
+          const r = await reads.get(call.id); if (r.error) throw r.error; out = r.out;
         } else if (PROPOSE_TOOL_NAMES.includes(tool)) {
           emit({ type: 'status', text: say(lang, 'status_card') });
+          const had = ctx.proposals.length;
           out = await runWriteTool(ctx, tool, call.input);
+          // The card is stored: the owner sees it now, while the assistant is still writing its closing words.
+          for (const p of ctx.proposals.slice(had)) { if (timing.first_card_ms === null) timing.first_card_ms = Date.now() - t0; emit({ type: 'proposal', proposal: publicProposal(p) }); }
         } else out = { text: 'REJECTED: there is no tool named "' + name + '". Tools: ' + claudeTools().map(t => t.name).join(', ') + '.', isError: true };
         const block = { type: 'tool_result', tool_use_id: call.id, content: out.text };
         if (out.isError) block.is_error = true;
         results.push(block);
       }
       mine.push({ role: 'user', content: results }); // every result of this round in ONE message
+      timing.tools_ms += Date.now() - tt;
       if (ended) { reply = said; break; }
       if (stop === 'max_tokens') { reply = say(lang, 'too_long'); break; }
     }
@@ -194,19 +223,20 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     if (claimsSaved(reply, ctx.proposals.length > 0)) reply = ctx.proposals.length ? say(lang, ctx.proposals.length === 1 ? 'card_ready_one' : 'cards_ready') : say(lang, 'empty');
     if (question && reply && fold(reply) === fold(question.text)) reply = '';
 
-    await rpc('assistant_finish_turn', { p_turn: turnId, p: { reply: reply || (question ? question.text : ''), question, api_messages: mine, rounds, model, status: 'done', attachment_text: attachmentText, attachment_reading: attachmentPath && ctx.turn.attachment ? ctx.turn.attachment.reading : null } }).catch(() => {});
+    await Promise.all([rpc('assistant_finish_turn', { p_turn: turnId, p: { reply: reply || (question ? question.text : ''), question, api_messages: mine, rounds, model, status: 'done', attachment_text: attachmentText, attachment_reading: attachmentPath && ctx.turn.attachment ? ctx.turn.attachment.reading : null } }).catch(() => {}), settle()]);
     if (ectx && ectx.waitUntil) ectx.waitUntil(refreshSummary(env, rpc, ws, chatId, model, logUsage).catch(() => {}));
-    return respond(200, { turnId, reply, question, proposals: ctx.proposals.map(publicProposal), usage, rounds });
+    return respond(200, { turnId, reply, question, proposals: ctx.proposals.map(publicProposal), usage, rounds, timing: timed() });
   } catch (e) {
     const api = describeApiError(e);
     // The model failed after a card was already stored: the card is real, so the turn ends with it instead of an error.
     // (An error would invite a retry, and the retry would make the same card a second time.)
     if (api && ctx.proposals.length) {
       const reply = say(lang, ctx.proposals.length === 1 ? 'card_ready_one' : 'cards_ready');
-      await rpc('assistant_finish_turn', { p_turn: turnId, p: { reply, question: null, model, status: 'done' } }).catch(() => {});
-      return respond(200, { turnId, reply, question: null, proposals: ctx.proposals.map(publicProposal), usage });
+      await Promise.all([rpc('assistant_finish_turn', { p_turn: turnId, p: { reply, question: null, model, status: 'done' } }).catch(() => {}), settle()]);
+      return respond(200, { turnId, reply, question: null, proposals: ctx.proposals.map(publicProposal), usage, timing: timed({ failed: true }) });
     }
-    await rpc('assistant_finish_turn', { p_turn: turnId, p: { status: 'error', error: String(e && e.message || e).slice(0, 500), model } }).catch(() => {});
+    await Promise.all([rpc('assistant_finish_turn', { p_turn: turnId, p: { status: 'error', error: String(e && e.message || e).slice(0, 500), model } }).catch(() => {}), settle()]);
+    timed({ error: true });
     if (api) return respond(api.status, { error: api.busy ? say(lang, 'busy') : api.message, proposals: [], turnId });
     throw e;
   }

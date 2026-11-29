@@ -102,8 +102,13 @@ export async function bootApp(opts) {
         if (!o.chat) return J({ error: 'no chat handler in this test' }, 500);
         const r = await o.chat(body, log.chat.length);
         if (r && r.__status) return J(r.body, r.__status);
-        const lines = (r.__statusLines || ['Thinking…']).map(text => JSON.stringify({ type: 'status', text })).concat([JSON.stringify(Object.assign({ type: 'final', status: 200, turnId: uuid(), reply: '', question: null, proposals: [] }, r, { __statusLines: undefined }))]);
-        return new Response(lines.join('\n') + '\n', { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } });
+        const first = (r.__statusLines || ['Thinking…']).map(text => JSON.stringify({ type: 'status', text })).concat((r.__early || []).map(proposal => JSON.stringify({ type: 'proposal', proposal })));
+        const last = JSON.stringify(Object.assign({ type: 'final', status: 200, turnId: uuid(), reply: '', question: null, proposals: [] }, r, { __statusLines: undefined, __early: undefined, __gate: undefined }));
+        if (!r.__gate) return new Response(first.concat([last]).join('\n') + '\n', { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } });
+        // __gate: the status and card lines go out now, the final line only when the test opens the gate (a turn still running)
+        const enc = new TextEncoder();
+        const body2 = new ReadableStream({ async start(c) { c.enqueue(enc.encode(first.join('\n') + '\n')); await r.__gate; c.enqueue(enc.encode(last + '\n')); c.close(); } });
+        return new Response(body2, { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } });
       }
       if (url === WORKER + '/ai/transcribe') return J({ text: o.transcribe || 'hello', usage: { model: 'test', input: 1, output: 1 } });
     } catch (e) { log.errors.push(String(e && e.stack || e)); throw e; }

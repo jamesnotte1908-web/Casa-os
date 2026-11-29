@@ -283,7 +283,6 @@ export function Settings({ S, onClose, toast }) {
     <section class="card"><h3 class="eyebrow">${t('Preferences')}</h3>
       <div class="form" style="gap:14px;">
         <${Field} label=${t('Language')}><${Chips} options=${[{ value: 'en', label: 'English' }, { value: 'fr', label: 'Français' }, { value: 'es', label: 'Español' }]} value=${getLang()} onChange=${l => { setLang(l); toast(t('Saved')); }} /><//>
-        <${Field} label=${t('Currency')} hint=${t('Shown on every amount. Records are always stored in euros.')}><${Chips} options=${[{ value: 'EUR', label: '€ Euro' }, { value: 'GBP', label: '£ Pound' }, { value: 'USD', label: '$ Dollar' }, { value: 'CHF', label: 'CHF' }]} value=${localStorage.getItem('casa.currency') || 'EUR'} onChange=${v => { localStorage.setItem('casa.currency', v); window.dispatchEvent(new Event('casa:lang')); toast(t('Saved')); }} /><//>
         <${Field} label=${t('Appearance')}><${Chips} options=${[{ value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }, { value: 'auto', label: t('Match phone') }]} value=${localStorage.getItem('casa.theme') || 'light'} onChange=${v => { localStorage.setItem('casa.theme', v); applyTheme(); toast(t('Saved')); }} /><//>
       </div>
     </section>

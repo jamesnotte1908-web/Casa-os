@@ -20,8 +20,8 @@ export function fmt(c, dec) {
   const eu = Math.floor(a / 100); const ct = a % 100;
   let s = String(eu).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   if (ct || dec) s += ',' + String(ct).padStart(2, '0');
-  const sym = { EUR: '€', GBP: '£', USD: '$', CHF: 'CHF ' }[localStorage.getItem('casa.currency') || 'EUR'] || '€';
-  return (neg ? '−' : '') + sym + s;
+  // Fix 22: records are in euros and are shown in euros. The old switch only swapped the symbol, with no conversion.
+  return (neg ? '−' : '') + '€' + s;
 }
 // Money text becomes integer cents in ONE place: assistant/money.js. Forms, the Worker and the tests all use it.
 export { parseMoney, applyBps } from './assistant/money.js';

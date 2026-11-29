@@ -8,5 +8,11 @@
   "main": "worker/worker.js",
   "compatibility_date": "2026-11-01",
   "keep_vars": true,
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Burst limit per signed-in person, for every assistant endpoint: 30 requests a minute.
+  // Approximate and per Cloudflare location (see Cloudflare's Rate Limiting binding docs). namespace_id is any
+  // integer that no other rate limiter in this Cloudflare account uses.
+  "ratelimits": [
+    { "name": "AI_LIMITER", "namespace_id": "4801", "simple": { "limit": 30, "period": 60 } }
+  ]
 }

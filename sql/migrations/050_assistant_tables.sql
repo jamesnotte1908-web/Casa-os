@@ -80,11 +80,12 @@ create table if not exists ai_usage (
   turn_id uuid,
   kind text not null check (kind in ('chat', 'photo', 'summary', 'transcribe', 'legacy')),
   model text,
-  input_tokens integer not null default 0,
-  output_tokens integer not null default 0,
-  cache_read_tokens integer not null default 0,
-  cache_write_tokens integer not null default 0,
-  cost_microusd bigint not null default 0,   -- millionths of a US dollar
+  input_tokens integer not null default 0 check (input_tokens >= 0),
+  output_tokens integer not null default 0 check (output_tokens >= 0),
+  cache_read_tokens integer not null default 0 check (cache_read_tokens >= 0),
+  cache_write_tokens integer not null default 0 check (cache_write_tokens >= 0),
+  -- millionths of a US dollar. Never negative: a row can only ever add to what was spent, so nobody can log their way under the cap.
+  cost_microusd bigint not null default 0 check (cost_microusd >= 0),
   created_at timestamptz not null default now()
 );
 create index if not exists ai_usage_ws_month on ai_usage (workspace_id, created_at);

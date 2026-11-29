@@ -204,3 +204,18 @@ test('old turns leave the request and are folded into a summary; the last twelve
   await t.say('Hello', [body => { other = body; return text('Hello.'); }], { chat: f.villa.blanca });
   assert.doesNotMatch(JSON.stringify(other), /Message number|Earlier: bookings/);
 });
+
+test('the usage log can only grow: a negative row is refused, so nobody can log their way under the cap', async () => {
+  await t.stack.sql('delete from ai_usage');
+  await assert.rejects(t.stack.rpc(f.owner.token, 'assistant_log_usage', { p: { workspace_id: f.ws, kind: 'chat', model: 'x', cost_microusd: -5000000 } }));
+  await assert.rejects(t.stack.rpc(f.owner.token, 'assistant_log_usage', { p: { workspace_id: f.ws, kind: 'chat', model: 'x', input_tokens: -1 } }));
+  await assert.rejects(t.stack.rpc(f.stranger.token, 'assistant_log_usage', { p: { workspace_id: f.ws, kind: 'chat', model: 'x', cost_microusd: 1 } }), 'a stranger cannot write to this workspace\'s log');
+  assert.equal((await t.stack.sql('select count(*)::int n from ai_usage')).rows[0].n, 0);
+  // the short check the voice endpoint uses
+  assert.deepEqual(await t.stack.rpc(f.owner.token, 'casa_ai_allowed', { p_workspace: f.ws }), { member: true, can_write: true, over: false });
+  assert.deepEqual(await t.stack.rpc(f.viewer.token, 'casa_ai_allowed', { p_workspace: f.ws }), { member: true, can_write: false, over: false });
+  assert.deepEqual(await t.stack.rpc(f.stranger.token, 'casa_ai_allowed', { p_workspace: f.ws }), { member: false });
+  await t.stack.sql("insert into ai_usage (workspace_id, user_id, kind, model, cost_microusd) values ($1, $2, 'transcribe', 'gemini', 20000000)", [f.ws, f.owner.id]); // $20.00 = the default cap
+  assert.equal((await t.stack.rpc(f.owner.token, 'casa_ai_allowed', { p_workspace: f.ws })).over, true);
+  await t.stack.sql('delete from ai_usage');
+});

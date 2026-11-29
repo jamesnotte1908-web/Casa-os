@@ -9,10 +9,13 @@
 //   ANTHROPIC_CHAT_MODEL (Text, optional: the NEW assistant's model, default claude-sonnet-5-5) · ANTHROPIC_EFFORT (Text, optional, default medium)
 //   GEMINI_API_KEY (Secret) · GEMINI_MODEL (Text, default gemini-3.6-flash) · GEMINI_FALLBACK_MODEL (Text, optional)
 //   SUPABASE_URL · SUPABASE_ANON_KEY (Secret) · ALLOWED_ORIGINS (Text, comma separated, no spaces)
+//   GEMINI_PRICE_IN · GEMINI_PRICE_OUT (Text, optional: US dollars per million tokens, used for the monthly cap; default 0.30 and 2.50)
+// Binding (wrangler.jsonc): AI_LIMITER, the burst limit per person.
 import { CATEGORIES, OPS_STATUS, SOURCES, PREF_KEYS, KINDS, RECORD_KINDS, fold, LANG, S, buildContext, resolve, resolveInThread, stripLabel, idleState, interpret, has, contactAnswer, finalize, applyAnswer, summarize, detectContact } from '../site/assistant-core.js';
 import { stripFences, parseLoose, normalise } from './src/normalise.js';
 import { handleChat } from './src/chat.js';
-import { DEFAULT_MODEL as CHAT_MODEL } from './src/anthropic.js';
+import { DEFAULT_MODEL as CHAT_MODEL, usageOf } from './src/anthropic.js';
+import { rpc as supaRpc, SupaError } from './src/supa.js';
 
 const CORE_ID = 'single-source';
 
@@ -307,6 +310,39 @@ async function requireMember(env, req, user, wsId) {
   if (own && own.length) return 'owner';
   throw fail(403, 'You are not a member of this workspace.');
 }
+// ---- Phase 6: access and cost for the voice endpoint and the old assistant ----
+// Burst limit per person: Cloudflare's rate limiter, when the binding exists (wrangler.jsonc "ratelimits").
+// It is approximate and per Cloudflare location; it stops a runaway loop or a stuck button, not a determined person.
+async function underBurstLimit(env, user) {
+  if (!env.AI_LIMITER || typeof env.AI_LIMITER.limit !== 'function') return true;
+  try { const r = await env.AI_LIMITER.limit({ key: String(user.id) }); return !r || r.success !== false; }
+  catch (e) { return true; } // a limiter that fails must never lock the owner out
+}
+// Member of this workspace, and budget left this month? One database call once migration 052 has run;
+// before that, the membership check of fix 16.
+async function aiAllowed(env, req, user, wsId) {
+  if (!wsId || !UUID.test(String(wsId))) throw fail(400, 'Missing workspace.');
+  const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  let a;
+  try { a = await supaRpc(env, token, 'casa_ai_allowed', { p_workspace: wsId }); }
+  catch (e) { if (e instanceof SupaError && e.status === 404) { await requireMember(env, req, user, wsId); return { member: true, over: false, logged: false }; } throw e; }
+  if (!a || !a.member) throw fail(403, 'You are not a member of this workspace.');
+  return { member: true, over: !!a.over, logged: true, token, wsId };
+}
+// What a call on these endpoints cost, written to the same log as the new assistant's calls, so the monthly cap counts it.
+// Gemini prices are settings (US dollars per million tokens) because they differ per model and tier.
+function logUse(env, ectx, gate, kind, usage) {
+  if (!gate.logged || !usage || !usage.model) return;
+  const model = String(usage.model); const input = Number(usage.input) || 0, output = Number(usage.output) || 0;
+  let cost;
+  if (/^claude/i.test(model)) cost = usageOf(model, { input_tokens: input, output_tokens: output }).cost_microusd;
+  else cost = Math.ceil(input * (Number(env.GEMINI_PRICE_IN) || 0.30) + output * (Number(env.GEMINI_PRICE_OUT) || 2.50));
+  const work = supaRpc(env, gate.token, 'assistant_log_usage', { p: { workspace_id: gate.wsId, kind, model, input_tokens: input, output_tokens: output, cost_microusd: cost } }).catch(() => {});
+  if (ectx && ectx.waitUntil) ectx.waitUntil(work);
+}
+const LIMIT_REACHED = "The assistant has reached this month's limit for this workspace. Forms still work.";
+const SLOW_DOWN = 'That is a lot of messages in a short time. Wait a minute and try again. Your words are kept.';
+
 // The body is read once, as text, so its size is known before anything is parsed or sent on.
 async function readBody(req) {
   const declared = Number(req.headers.get('Content-Length') || 0);
@@ -575,6 +611,7 @@ export default {
     try {
       const user = await verifyUser(env, req);
       if (!user) return json({ error: 'Please sign in again.' }, 401, h);
+      if (!(await underBurstLimit(env, user))) return json({ error: SLOW_DOWN, code: 'slow_down' }, 429, h);
       const body = await readBody(req);
       if (url.pathname === '/ai/chat') {
         // the new assistant. Membership, the switch and the monthly cap are checked inside, in one database call.
@@ -593,9 +630,10 @@ export default {
       }
       // fix 16: the size and type of a photo, PDF or recording, then membership, all before any model is called
       if (url.pathname === '/ai/intake') checkAttachment(body.image);
-      await requireMember(env, req, user, body.workspaceId || (body.raw && body.raw.workspaceId));
-      if (url.pathname === '/ai/intake') { if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on the Worker' }, 500, h); return json(await handleIntake(env, req, user, ectx, body), 200, h); }
-      if (url.pathname === '/ai/transcribe') { if (!env.GEMINI_API_KEY) return json({ error: 'GEMINI_API_KEY is not set on the Worker' }, 500, h); return json(await handleTranscribe(env, req, body), 200, h); }
+      const gate = await aiAllowed(env, req, user, body.workspaceId || (body.raw && body.raw.workspaceId));
+      if (gate.over) return json({ error: LIMIT_REACHED, code: 'limit_reached' }, 402, h); // over the monthly cap: no model is called
+      if (url.pathname === '/ai/intake') { if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on the Worker' }, 500, h); const r = await handleIntake(env, req, user, ectx, body); logUse(env, ectx, gate, 'legacy', r && r.usage); return json(r, 200, h); }
+      if (url.pathname === '/ai/transcribe') { if (!env.GEMINI_API_KEY) return json({ error: 'GEMINI_API_KEY is not set on the Worker' }, 500, h); const r = await handleTranscribe(env, req, body); logUse(env, ectx, gate, 'transcribe', r && r.usage); return json(r, 200, h); }
       return json({ error: 'Not found' }, 404, h);
     } catch (e) {
       const status = e.status || 500;

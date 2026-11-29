@@ -26,6 +26,8 @@ export function fakeNet(opts) {
     if (url === SB + '/auth/v1/user') return o.user ? J(o.user) : J({ message: 'invalid' }, 401);
     if (url.startsWith(SB + '/rest/v1/')) {
       const path = url.slice((SB + '/rest/v1/').length); const table = path.split('?')[0];
+      // database functions: o.rpc[fn] answers. Without one the function does not exist (a database before the migrations).
+      if (table.startsWith('rpc/')) { const fn = table.slice(4); if (o.rpc && o.rpc[fn]) return J(o.rpc[fn](body, call)); return J({ code: 'PGRST202', message: 'Could not find the function public.' + fn + ' in the schema cache' }, 404); }
       if (table === 'members') return J(o.member ? [{ role: o.member === true ? 'owner' : o.member }] : []);
       if (table === 'workspaces') return J(o.owner ? [{ id: WS }] : []);
       if (o.tables[table]) return J(typeof o.tables[table] === 'function' ? o.tables[table](call) : o.tables[table]);

@@ -102,6 +102,19 @@ begin
                                'turns', v_turns));
 end $fn$;
 
+-- The short version of the preflight, for the voice endpoint and the old assistant: may this person use the assistant
+-- here, and is there budget left this month? One call, no map.
+create or replace function public.casa_ai_allowed(p_workspace uuid) returns jsonb
+language plpgsql stable security invoker set search_path = public, pg_temp as $fn$
+declare v_cap integer; v_used bigint;
+  v_month_start timestamptz := date_trunc('month', now() at time zone 'Europe/Madrid') at time zone 'Europe/Madrid';
+begin
+  if p_workspace is null or not public.is_member(p_workspace) then return jsonb_build_object('member', false); end if;
+  select coalesce(a.ai_monthly_cap_usd_cents, 2000) into v_cap from (select 1) one left join workspace_admin a on a.workspace_id = p_workspace;
+  select coalesce(sum(u.cost_microusd), 0) into v_used from ai_usage u where u.workspace_id = p_workspace and u.created_at >= v_month_start;
+  return jsonb_build_object('member', true, 'can_write', public.can_write(p_workspace), 'over', v_used >= v_cap::bigint * 10000);
+end $fn$;
+
 -- ---------- turns ----------
 -- what a repeated request gets back: the turn as it stands, with its cards
 create or replace function public.casa_turn_echo(t assistant_turns) returns jsonb
@@ -591,7 +604,7 @@ grant execute on function
   public.assistant_preflight(uuid, text, date), public.assistant_begin_turn(uuid, text, uuid, text, text), public.assistant_finish_turn(uuid, jsonb),
   public.assistant_log_usage(jsonb), public.assistant_set_summary(uuid, text, text, timestamptz), public.assistant_turns_to_summarise(uuid, text, integer),
   public.assistant_propose(jsonb), public.apply_proposal(uuid), public.undo_proposal(uuid), public.dismiss_proposal(uuid),
-  public.assistant_thread(uuid, text, integer, timestamptz), public.assistant_usage_summary(uuid), public.assistant_report(jsonb)
+  public.assistant_thread(uuid, text, integer, timestamptz), public.assistant_usage_summary(uuid), public.assistant_report(jsonb), public.casa_ai_allowed(uuid)
 to authenticated;
 
 -- The site asks this number so it never uses something a migration has not provided yet. It only ever goes up.

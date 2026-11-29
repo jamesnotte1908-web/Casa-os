@@ -9,7 +9,7 @@ Tick a box only when its test passes. Add a dated line under "Log" for anything 
 - [ ] James ran `sql/check-security.sql` and `sql/check-schema.sql`; results saved in `sql/schema-observed.sql`
       (not done: the build container cannot reach Supabase. `sql/schema-inferred.sql` is the schema reconstructed from the code.)
 - [ ] Tables without row-level security listed (needs the two check files)
-- [ ] Deploys come from the repository (config is in: `wrangler.jsonc` with `keep_vars`, `netlify.toml`; a dry-run build passes. James still has to connect Netlify and Cloudflare to the repository, see `docs/DEPLOY.md`.)
+- [x] Deploys come from the repository: James linked Netlify (`casa-os3`, publish `site`) and Cloudflare Workers Builds (`casa-ai`, `npm ci` then `npx wrangler deploy`) to the branch `claude/hopeful-tesla-vc3tiu` on 29 November 2026. Every push to that branch now goes live on both.
 - [x] Test database: a local Postgres with a Supabase stand-in (`tests/stack`). A hosted test project is still worth creating before the first live migration.
 - [x] Report sent to James
 
@@ -105,3 +105,4 @@ and refuses what `claude-sonnet-5-5` refuses. It proves the code. It does not pr
   - The live evals could not run in this session: a key for Anthropic's API cannot be handed to a session through the secure form. It can only be an environment variable (`ANTHROPIC_API_KEY`) that James adds himself to the `casa-os` cloud environment, where commands in its sessions can read it. Then, in a new session: `npm run evals:live`.
   - A cloud environment named `casa-os` now exists for this repository (same network rules as Default; its setup script runs `npm ci`). The script has not yet been proven by a fresh session.
   - Phase 7 has not started. Deleting the old endpoint and the 8.11 list needs James's OK (removing a feature).
+- 2026-11-29 (deploy): Netlify and Cloudflare are connected to the branch `claude/hopeful-tesla-vc3tiu`. From this commit on, a push to that branch IS a deploy of the site and the Worker. Phase 1 is live once both builds are green. No migration has run, so everything from Phase 2 on is still switched off on live. Check `https://casa-ai.jamesnotte1908.workers.dev/health` after a Worker deploy: it must show `"v": 48`.

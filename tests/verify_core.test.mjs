@@ -53,3 +53,29 @@ test('fix 10: a wrong stay id from the model is caught', { todo: 'Phase 3: repla
   const r = finalize({ kind: 'update_booking', fields: { booking_id: 'b9', departure: '2027-06-20' }, reply: '', summary: '' }, idleState(), ctx, user('Move the Smith booking to leave on the 20th'), {});
   assert.notEqual(r.proposal.fields.booking_id, 'b9');
 });
+
+// ---- fix 5: a day and month without a year ----
+test('fix 5: "12/06" for a stay means the next 12 June, not one that has passed', () => {
+  const { parseDate, parseAnswer } = core;
+  assert.equal(parseDate('12/06', TODAY), '2027-06-12');
+  assert.equal(parseDate('12 June', TODAY), '2027-06-12');
+  assert.equal(parseDate('12 juin', TODAY), '2027-06-12');
+  assert.equal(parseDate('29/11', TODAY), '2026-11-29', 'today itself counts');
+  assert.equal(parseDate('28/11', TODAY), '2027-11-28');
+  assert.equal(parseDate('12 November', TODAY), '2027-11-12');
+  // a year that was given is respected, also when it is in the past
+  assert.equal(parseDate('12/06/2026', TODAY), '2026-06-12');
+  assert.equal(parseDate('12/06/27', TODAY), '2027-06-12');
+  assert.equal(parseDate('12 June 2026', TODAY), '2026-06-12');
+  assert.equal(parseDate('31/02', TODAY), null, 'not a real day');
+  const ctx = ctxOf([]);
+  assert.equal(parseAnswer('arrival', '12/06', ctx), '2027-06-12');
+  assert.equal(parseAnswer('due', '03/12', ctx), '2026-12-03');
+});
+test('fix 5: the date of an expense or a payment is the nearest such day, usually in the past', () => {
+  const { parseDate, parseAnswer } = core;
+  assert.equal(parseDate('12/11', TODAY, 'near'), '2026-11-12');
+  assert.equal(parseDate('12/06', TODAY, 'near'), '2026-06-12');
+  assert.equal(parseDate('05/12', TODAY, 'near'), '2026-12-05');
+  assert.equal(parseAnswer('date', '12/11', ctxOf([])), '2026-11-12');
+});

@@ -2,6 +2,7 @@
 // Pure functions only: no fetch, no DOM. Everything the model is told, and everything decided
 // deterministically about its answer, lives here.
 import { parseMoney as parseCents } from './assistant/money.js';
+import { isDate, nextOccurrence } from './assistant/dates.js';
 
 export const CATEGORIES = ['garden','pool','gas','electricity','water','internet_tv','cleaning','laundry_linen','maintenance_repairs','appliances','pest_control','security_alarm','staff_wages','staff_social_security','chef_catering','concierge_services','transport_fuel','supplies_consumables','furniture_decor','insurance','property_tax_ibi','community_fees','licences_permits','professional_fees','agency_commission','bank_fees','marketing_photography','guest_refund','other'];
 export const OPS_STATUS = ['inquiry','tentative','confirmed','deposit_paid','preparing','checked_in','checked_out','completed','cancelled'];
@@ -126,16 +127,30 @@ export const stripLabel = s => String(s || '').replace(/^\s*Answer to "[^"]*"\s*
 // Money: the one parser lives in assistant/money.js and returns integer cents. This core works in euros, so it divides.
 export function parseMoney(str) { const c = parseCents(str); return c === null ? null : c / 100; }
 const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-export function parseDate(v, today) {
+// A date as a person writes it -> YYYY-MM-DD, or null.
+// Fix 5: a day and month WITHOUT a year used to mean "this year", also when that day had passed, so a stay typed as
+// "12/06" in November landed five months in the past. mode 'future' (default: stays, due dates) takes the next such
+// day, today included. mode 'near' (the date of an expense or a payment) takes the such day closest to today.
+// A year that was written is always respected.
+export function parseDate(v, today, mode) {
   const s = String(v || '').trim(); const l = fold(s);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return isDate(s) ? s : null;
   if (/^(today|aujourd hui|hoy)$/.test(l)) return today; if (/^(tomorrow|demain|manana)$/.test(l)) return addDays(today, 1);
   if (/this week|cette semaine|esta semana/.test(l)) return addDays(today, 3); if (/next week|semaine prochaine|proxima semana/.test(l)) { const d = new Date(today + 'T00:00:00Z').getUTCDay(); return addDays(today, ((8 - d) % 7) || 7); }
   const DN = [['sunday', 'dimanche', 'domingo'], ['monday', 'lundi', 'lunes'], ['tuesday', 'mardi', 'martes'], ['wednesday', 'mercredi', 'miercoles'], ['thursday', 'jeudi', 'jueves'], ['friday', 'vendredi', 'viernes'], ['saturday', 'samedi', 'sabado']];
   const di = DN.findIndex(names => names.some(n => l.includes(n))); if (di >= 0) { const cur = new Date(today + 'T00:00:00Z').getUTCDay(); let n = (di - cur + 7) % 7; if (!n) n = 7; return addDays(today, n); }
-  const dm = s.match(/^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?$/); if (dm) { let y = dm[3] ? (dm[3].length === 2 ? '20' + dm[3] : dm[3]) : today.slice(0, 4); return y + '-' + dm[2].padStart(2, '0') + '-' + dm[1].padStart(2, '0'); }
-  const MON = { jan: 1, feb: 2, fev: 2, mar: 3, apr: 4, avr: 4, abr: 4, may: 5, mai: 5, jun: 6, jui: 7, jul: 7, aug: 8, aou: 8, ago: 8, sep: 9, oct: 10, nov: 11, dec: 12, dic: 12 };
-  const md = l.match(/(\d{1,2})(?:st|nd|rd|th|er)?\s*(?:of\s+|de\s+)?([a-z]{3})/); if (md && MON[md[2]]) { let y = Number(today.slice(0, 4)); const cand = y + '-' + String(MON[md[2]]).padStart(2, '0') + '-' + md[1].padStart(2, '0'); return cand < today && Number(today.slice(5, 7)) > MON[md[2]] + 1 ? (y + 1) + cand.slice(4) : cand; }
+  const p2 = n => String(n).padStart(2, '0');
+  const withYear = (y, m, d) => { const iso = y + '-' + p2(m) + '-' + p2(d); return isDate(iso) ? iso : null; };
+  const noYear = (m, d) => {
+    if (mode !== 'near') return nextOccurrence(Number(m), Number(d), today);
+    const y = Number(today.slice(0, 4)); const t0 = Date.parse(today + 'T00:00:00Z');
+    return [y - 1, y, y + 1].map(yy => withYear(yy, m, d)).filter(Boolean).sort((a, b) => Math.abs(Date.parse(a + 'T00:00:00Z') - t0) - Math.abs(Date.parse(b + 'T00:00:00Z') - t0))[0] || null;
+  };
+  const dm = s.match(/^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?$/);
+  if (dm) return dm[3] ? withYear(dm[3].length === 2 ? '20' + dm[3] : dm[3], dm[2], dm[1]) : noYear(dm[2], dm[1]);
+  const MON = { jan: 1, ene: 1, feb: 2, fev: 2, mar: 3, apr: 4, avr: 4, abr: 4, may: 5, mai: 5, jun: 6, jui: 7, jul: 7, aug: 8, aou: 8, ago: 8, sep: 9, oct: 10, nov: 11, dec: 12, dic: 12 };
+  const md = l.match(/(\d{1,2})(?:st|nd|rd|th|er)?\s*(?:of\s+|de\s+)?([a-z]{3})/);
+  if (md && MON[md[2]]) { const mo = /^juil/.test(l.slice(l.indexOf(md[2]))) ? 7 : /^juin/.test(l.slice(l.indexOf(md[2]))) ? 6 : MON[md[2]]; const yr = (l.match(/\b(20\d{2})\b/) || [])[1]; return yr ? withYear(yr, mo, md[1]) : noYear(mo, md[1]); }
   return null;
 }
 export function parseTime(v) { const m = String(v || '').match(/(\d{1,2})(?:[:h.](\d{2}))?\s*(am|pm|h)?/i); if (!m) return null; let h = Number(m[1]); if (m[3] && /pm/i.test(m[3]) && h < 12) h += 12; if (m[3] && /am/i.test(m[3]) && h === 12) h = 0; if (h > 23) return null; return String(h).padStart(2, '0') + ':' + (m[2] || '00'); }
@@ -162,7 +177,7 @@ export function parseAnswer(field, raw, ctx) {
     case 'amount': case 'rent': case 'deposit': case 'commission_pct': case 'price': case 'cost': { const n = parseMoney(v.replace(/%/g, '')); return n == null ? undefined : Math.abs(n); }
     case 'guest_count': { const n = parseInt(v.replace(/\D/g, ''), 10); return Number.isFinite(n) && n > 0 && n < 60 ? n : undefined; }
     case 'time': case 'start_time': case 'end_time': case 'check_in_time': case 'check_out_time': return parseTime(v) || undefined;
-    case 'due': case 'date': case 'arrival': { if (field === 'arrival' && /arrival day|jour d arrivee|dia de llegada/.test(l)) return undefined; return parseDate(v, ctx.today) || undefined; }
+    case 'due': case 'date': case 'arrival': { if (field === 'arrival' && /arrival day|jour d arrivee|dia de llegada/.test(l)) return undefined; return parseDate(v, ctx.today, field === 'date' ? 'near' : 'future') || undefined; }
     case 'departure': { const nm = l.match(/(\d+)\s*(nights?|nuits?|noches?)/); if (nm) return { nights: Number(nm[1]) }; const wk = l.match(/(\d+|a|une|un|una)\s*(weeks?|semaines?|semanas?)/); if (wk) return { nights: 7 * (/^\d/.test(wk[1]) ? Number(wk[1]) : 1) }; return parseDate(v, ctx.today) || undefined; }
     case 'to': { const em = v.match(/[\w.+-]+@[\w-]+\.[\w.-]+/); if (em) return em[0]; const ph = v.match(/(?:\+|00)?\d[\d\s().-]{6,}\d/); if (ph) return ph[0].replace(/[\s().-]/g, ''); return undefined; }
     default: return v.replace(/^(it s|its|c est|es|the|le|la)\s+/i, '').replace(/^"|"$/g, '').trim();

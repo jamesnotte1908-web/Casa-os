@@ -35,13 +35,15 @@ refuses every other address, including Netlify preview links.
 waiting card is never replaced, invoice photos are linked, and the rest of the list in `PROGRESS.md`). No database
 change is needed for this part.
 
-## Part 2. Look before changing the database (once)
+## Part 2. Look before changing the database (done on 29 November 2026)
 
-1. Supabase, SQL Editor. Paste `sql/check-security.sql`, Run, copy the result. Same for `sql/check-schema.sql`.
-2. Send both results to Claude. Until they have been read, the security review is unfinished and no migration should
-   be run on live: the migrations were written against a schema reconstructed from the code (`sql/schema-inferred.sql`).
-3. Make a second Supabase project for trying things (free tier is fine). Run `sql/ops.sql` and your existing setup
-   script there first, so it looks like live.
+James ran `sql/check-all.sql` on live. Its output is kept in `sql/observed/check-all-2026-11-29.txt`, and
+`sql/schema-observed.sql` is the live layout written out as SQL. The tests build their database from that file, and
+one test checks that it matches the live output table by table. If live is ever changed by hand, run the check
+again, save the new output next to the old one and update `schema-observed.sql`, or the tests no longer describe live.
+
+Still worth doing before the first migration on live: make a second Supabase project for trying things, and run
+the migrations there first.
 
 ## Part 3. The migrations, in number order
 
@@ -53,6 +55,7 @@ For each file in `sql/migrations/`:
 
 | File | What it adds | What you will notice |
 |---|---|---|
+| `005_members_guard.sql` | closes a hole in the live rules: a person invited as "can only look" could make himself owner | nothing. Run this one first, also on its own |
 | `010_helpers.sql` | small helper functions and two read-only views | nothing |
 | `020_status.sql` | one booking status: check-in and check-out are stored as facts | Operations offers six statuses to choose from; "Deposit paid", "Preparing" and "Completed" follow from payments and dates |
 | `030_contacts.sql` | contacts and notes, filled from what is already there | Settings shows Contacts and Notes and rules |

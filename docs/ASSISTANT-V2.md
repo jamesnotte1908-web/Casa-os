@@ -21,7 +21,7 @@ Deploys come from Git. The Worker is bundled by Wrangler (`wrangler.jsonc`), so 
 
 ## 2. Database
 
-Baseline: `sql/schema-inferred.sql` (reconstructed from the code, to be replaced by the live dump) then `sql/ops.sql`.
+Baseline: `sql/schema-observed.sql` (reconstructed from the code, to be replaced by the live dump) then `sql/ops.sql`.
 Migrations are additive and idempotent. The old site keeps working after each one. None has been run on the live project.
 
 ### 2.1 Helpers (`010_helpers.sql`)
@@ -277,6 +277,9 @@ Guards (section 8.7 of the master prompt), all in code:
 7. Gemini prices used for the monthly cap (voice): $0.30 in and $2.50 out per million tokens, the figures the old usage screen used. They are settings on the Worker (`GEMINI_PRICE_IN`, `GEMINI_PRICE_OUT`); check them against your Google bill.
 8. Burst limit: 30 assistant requests a minute per person (`wrangler.jsonc`).
 9. Undoing a STAY card that brought a new agency leaves the agency (and its contact) in place; remove it under Settings, Agencies if it was a mistake. Undoing a CONTACT card that made an agency removes the agency too, unless a booking already uses it.
+
+10. Migration 020 and the one booking on live with `ops_status = checked_in`: if its status is still "option" it becomes "confirmed" (a guest who has checked in has a confirmed stay), and its rent then counts as income. `sql/preview/020_status_preview.sql` shows the booking before anything changes.
+11. Migration 005 (run first): closes the rule that let a "can only look" member make himself owner. Managers can still change roles, as the app's Access screen intends. Say so if managers should not be able to.
 
 ## 8. Guards added after the first design (each has a test in `tests/chat-guards.test.mjs` or `tests/chat-photo.test.mjs`)
 

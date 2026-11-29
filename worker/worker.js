@@ -261,7 +261,7 @@ async function reconcileMemories(env, req, wsId, cands, existing, src) {
     // The site then asks "Shall I remember ...?" and only a Yes makes it active. Only when the owner himself said
     // "remember ..." (src.explicit) is it active at once. Only active memories are ever shown to the model.
     const explicit = !!(src && src.explicit);
-    const row = { workspace_id: wsId, kind: c.kind || 'fact', subject: c.subject, subject_id: c.subject_id || null, predicate: c.predicate, value: c.value == null ? null : c.value, text: c.text, confidence: c.confidence == null ? 0.9 : c.confidence, confirmed: explicit, active: explicit, source_chat_id: src.chatId || null, source_message_id: src.messageId || null };
+    const row = { workspace_id: wsId, kind: c.kind || 'fact', subject: c.subject, subject_id: UUID.test(String(c.subject_id || '')) ? c.subject_id : null, predicate: c.predicate, value: c.value == null ? null : c.value, text: c.text, confidence: c.confidence == null ? 0.9 : c.confidence, confirmed: explicit, active: explicit, source_chat_id: UUID.test(String(src.chatId || '')) ? src.chatId : null, source_message_id: UUID.test(String(src.messageId || '')) ? src.messageId : null }; // uuid columns on live: the General chat's id "general" made every insert fail
     const [emb] = (await embed(env, [c.text])) || [null]; if (emb) row.embedding = emb;
     if (same && explicit) { await sbFetch(env, req, 'memories?' + qs({ id: 'eq.' + same.id }), { method: 'PATCH', body: JSON.stringify({ active: false, updated_at: new Date().toISOString() }) }).catch(() => {}); }
     const ins = await sbFetch(env, req, 'memories', { method: 'POST', body: JSON.stringify(row) }).catch(e => { console.log('memory insert failed', e.message); return null; });

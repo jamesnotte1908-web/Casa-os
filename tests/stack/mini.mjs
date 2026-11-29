@@ -19,9 +19,10 @@ import { sign, verify } from './jwt.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const sqlFile = f => ({ file: path.join(ROOT, f) });
-// the local database: the inferred baseline, the Operations script, then every migration in order
-export const BASELINE = ['sql/schema-inferred.sql', 'sql/ops.sql'].map(sqlFile);
-export const MIGRATION_FILES = ['010_helpers', '020_status', '030_contacts', '040_totals', '050_assistant_tables', '051_assistant_read', '052_assistant_write', '060_access'];
+// the local database: the LIVE layout as observed on 29 November 2026 (sql/schema-observed.sql; a test compares it
+// with what live returned), then every migration in order
+export const BASELINE = ['sql/schema-observed.sql'].map(sqlFile);
+export const MIGRATION_FILES = ['005_members_guard', '010_helpers', '020_status', '030_contacts', '040_totals', '050_assistant_tables', '051_assistant_read', '052_assistant_write', '060_access'];
 export const migrations = (upTo) => MIGRATION_FILES.filter(f => !upTo || f <= upTo).map(f => sqlFile('sql/migrations/' + f + '.sql'));
 
 class HttpError extends Error { constructor(status, body) { super(body.message || String(status)); this.status = status; this.body = body; } }
@@ -30,6 +31,8 @@ export async function startStack({ name, sql } = {}) {
   const dbName = (name || 'stack') + '_' + process.pid;
   await createDatabase(dbName, { sql: sql || BASELINE.concat(migrations()) });
   const admin = await adminPool(dbName);
+  // live has one storage bucket, "files"; the baseline describes tables and rules, the bucket is made here
+  await admin.query("insert into storage.buckets (id, name) values ('files', 'files') on conflict do nothing").catch(() => {});
   const api = await apiPool(dbName);
   const secret = crypto.randomBytes(32).toString('hex');
   const anonKey = 'sb_publishable_test_' + crypto.randomBytes(6).toString('hex');
@@ -140,6 +143,8 @@ export async function startStack({ name, sql } = {}) {
       try { return await callRpc(token ? claimsOf(token) : null, fn, args || {}); }
       catch (e) { if (e instanceof HttpError) { const err = new Error(e.body.message); Object.assign(err, e.body, { status: e.status }); throw err; } throw e; }
     },
+    // run SQL as a signed-in user, under row-level security: what a form does through the table API
+    async sqlAs(token, text, params) { return asCaller(token ? claimsOf(token) : null, c => c.query(text, params || [])); },
     // put a file in storage as a user (the same row-level security check as a real upload)
     async putFile(token, bucket, name, bytes, type) {
       const claims = claimsOf(token);

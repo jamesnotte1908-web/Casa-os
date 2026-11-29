@@ -36,6 +36,26 @@ test('fix 19: what the assistant picks up by itself is NOT active until the owne
     assert.equal(ins.length, 1, 'one memory candidate was stored');
     assert.equal(ins[0].body.active, false, 'not active: the site asks "Shall I remember…?" first');
     assert.equal(ins[0].body.confirmed, false);
+    // On live source_chat_id, source_message_id and subject_id are uuid columns. The General chat's id is the word
+    // "general": sent as it is, the insert failed and nothing was ever remembered there.
+    assert.equal(ins[0].body.source_chat_id, null, '"general" is not a uuid and must not be sent as one');
+    assert.equal(ins[0].body.source_message_id, null);
+    assert.equal(ins[0].body.subject_id, null);
+  } finally { net.restore(); }
+});
+
+test('a memory from a named chat keeps the ids of its chat and message, when they are real ids', async () => {
+  const chatId = '00000000-0000-4000-8000-00000000c0c0', msgId = '00000000-0000-4000-8000-00000000d0d0';
+  const net = fakeNet({ model: body => toolName(body) === 'extract_memories'
+    ? toolReply({ candidates: [{ kind: 'fact', subject: 'Bob', subject_id: 'person:bob', predicate: 'is_gardener', value: true, text: 'Bob is the gardener', confidence: 0.9 }] })
+    : chat });
+  try {
+    const r = await call('/ai/intake', intakeBody('Bob is my gardener, he always comes on Mondays', { chatId, lastMessageId: msgId }));
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    await settle();
+    const ins = net.calls.filter(c => c.url === SB + '/rest/v1/memories' && c.method === 'POST');
+    assert.equal(ins.length, 1);
+    assert.deepEqual([ins[0].body.source_chat_id, ins[0].body.subject_id], [chatId, null], 'a real chat id is kept; a made-up subject id is dropped');
   } finally { net.restore(); }
 });
 

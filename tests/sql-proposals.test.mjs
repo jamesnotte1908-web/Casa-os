@@ -162,7 +162,12 @@ test('every tool and action in the registry can be applied and undone', async ()
     const u = await undo(f.owner, p.id);
     if (c.noUndo) { assert.equal(u.code, 'not_undoable', key); continue; }
     assert.ok(u.ok, key + ' undo: ' + JSON.stringify(u));
-    if (c.target) assert.deepEqual(await rowOf(c.table, c.target), before, key + ': undo restores the record exactly');
+    if (c.target) {
+      // bookings and expenses have a "touch" trigger on live: updated_at moves on every write, the undo included.
+      // Everything else must be exactly as it was.
+      const sameBut = r => { const o = Object.assign({}, r); if (['bookings', 'expenses'].includes(c.table)) delete o.updated_at; return o; };
+      assert.deepEqual(sameBut(await rowOf(c.table, c.target)), sameBut(before), key + ': undo restores the record exactly');
+    }
     else if (r.result.table !== 'guests') { const made = await rowOf(r.result.table, r.result.id); assert.ok(made === null || made.deleted_at, key + ': undo removes what was created'); }
   }
   // the agency's commission follows a contact update and comes back on undo

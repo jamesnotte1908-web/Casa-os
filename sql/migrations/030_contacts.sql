@@ -119,12 +119,18 @@ begin
   end if;
   if tg_table_name = 'agencies' then
     if tg_op = 'INSERT' then
-      insert into contacts (workspace_id, name, kind, agency_id)
-      select new.workspace_id, new.name, 'agency', new.id
+      insert into contacts (workspace_id, name, kind, phone, email, agency_id)
+      select new.workspace_id, new.name, 'agency', nullif(btrim(coalesce(to_jsonb(new) ->> 'contact_phone', '')), ''), nullif(btrim(coalesce(to_jsonb(new) ->> 'contact_email', '')), ''), new.id
       where not exists (select 1 from contacts c where c.agency_id = new.id);
     elsif tg_op = 'UPDATE' then
       if new.name is distinct from old.name then
         update contacts set name = new.name, updated_at = now() where agency_id = new.id and name = old.name;
+      end if;
+      -- the Agencies form holds a phone and an email for the agency: the contact follows when they are filled in or changed
+      if to_jsonb(new) -> 'contact_phone' is distinct from to_jsonb(old) -> 'contact_phone' or to_jsonb(new) -> 'contact_email' is distinct from to_jsonb(old) -> 'contact_email' then
+        update contacts set phone = coalesce(nullif(btrim(coalesce(to_jsonb(new) ->> 'contact_phone', '')), ''), phone),
+                            email = coalesce(nullif(btrim(coalesce(to_jsonb(new) ->> 'contact_email', '')), ''), email), updated_at = now()
+         where agency_id = new.id;
       end if;
     else
       update contacts set deleted_at = coalesce(deleted_at, now()), updated_at = now() where agency_id = old.id;

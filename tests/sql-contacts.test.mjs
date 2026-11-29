@@ -24,6 +24,14 @@ test('an agency added in a form is a contact; renamed with it; gone with it', as
   assert.ok((await rows('Sunset Villas Ibiza'))[0].deleted_at);
 });
 
+test('the phone and email the Agencies form holds reach the agency\'s contact', async () => {
+  const id = (await stack.sql("insert into agencies (workspace_id, name, commission_bps, contact_email) values ($1, 'Harbour Lettings', 1000, 'hello@harbour.example') returning id", [f.ws])).rows[0].id;
+  assert.deepEqual((await find('Harbour')).map(c => [c.kind, c.email, c.phone]), [['agency', 'hello@harbour.example', null]]);
+  await stack.sql("update agencies set contact_phone = '+34 971 000 111' where id = $1", [id]);
+  assert.deepEqual((await find('Harbour')).map(c => [c.email, c.phone]), [['hello@harbour.example', '+34 971 000 111']]);
+  await stack.sql('delete from agencies where id = $1', [id]);
+});
+
 test('a guest added in a form is a contact, with the phone and email the form holds', async () => {
   const id = (await stack.sql("insert into guests (workspace_id, name, phone) values ($1, 'Familie Braun', '+49 170 1234567') returning id", [f.ws])).rows[0].id;
   assert.deepEqual((await find('Braun')).map(c => [c.name, c.kind, c.phone]), [['Familie Braun', 'guest', '+49 170 1234567']]);

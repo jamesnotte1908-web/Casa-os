@@ -231,3 +231,28 @@ test('every action in the registry was walked above', () => {
   assert.deepEqual([...walked].sort(), all.sort(), 'an action in the registry has no end-to-end walk in this file, or the other way round');
   assert.equal(all.length, 24);
 });
+
+test('live layout: columns that are NOT NULL with a default take their default when the owner gave nothing', async () => {
+  // expenses.description is NOT NULL on live. An expense with no description must still be saved.
+  const e = await turn('Paid 18 for stamps, shared', [() => rec('propose_expense', 'create', '', { amount: '18', villa: 'shared' })]);
+  assert.equal(e.proposals.length, 1, e.texts[e.texts.length - 1]);
+  assert.equal(e.proposals[0].patch.description, '', 'never null');
+  const c = await t.confirm(e.proposals[0].id);
+  assert.ok(c.ok, JSON.stringify(c));
+  assert.deepEqual(await one('select description, category, source, needs_review from expenses where id = $1', [c.result.id]), { description: '', category: 'other', source: 'chat', needs_review: true });
+  // a direct booking has no commission: commission_cents is NOT NULL on live and must be 0, deposit_cents keeps its default
+  const s = await turn('The Okafors booked Casa Blanca from 2 to 9 October, 6,000, direct', [() => rec('propose_stay', 'create', '', { villa: f.villa.blanca, guest: 'Okafor', arrival: '2027-10-02', departure: '2027-10-09', rent: '6000', agency: 'none' })]);
+  assert.equal(s.proposals.length, 1, s.texts[s.texts.length - 1]);
+  const cs = await t.confirm(s.proposals[0].id);
+  assert.ok(cs.ok, JSON.stringify(cs));
+  assert.deepEqual(await one('select commission_cents::int c, deposit_cents::int d, commission_bps, source, guest_name from bookings where id = $1', [cs.result.id]), { c: 0, d: 0, commission_bps: null, source: 'chat', guest_name: 'Okafor' });
+  // money that belongs to no stay becomes a booking row with source "income": it must satisfy every rule of the live table
+  await t.say('Got 250 cash from the neighbour for parking at Villa Sol', [() => calls([use('ask_choice', { question: 'Is the 250 from the neighbour for a stay, or does it belong to no stay?', options: ['It belongs to no stay', 'It is for a stay'] })])]);
+  const inc = await turn('It belongs to no stay', [() => rec('propose_payment', 'record', '', { amount: '250', method: 'cash', payer: 'Neighbour', villa: f.villa.sol })]);
+  assert.equal(inc.proposals.length, 1, inc.texts[inc.texts.length - 1]);
+  const ci = await t.confirm(inc.proposals[0].id);
+  assert.ok(ci.ok, JSON.stringify(ci));
+  const row = await one('select source, status, house_id, guest_name, rent_cents::int r, (departure > arrival) as ok_dates, jsonb_array_length(payments) n from bookings where id = $1', [ci.result.id]);
+  assert.deepEqual([row.source, row.house_id, row.guest_name, row.ok_dates, row.n], ['income', f.villa.sol, 'Neighbour', true, 1]);
+  assert.ok((await t.stack.rpc(f.owner.token, 'undo_proposal', { p_id: ci.proposals ? ci.proposals[0].id : inc.proposals[0].id })).ok);
+});

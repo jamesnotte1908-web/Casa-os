@@ -13,6 +13,10 @@ create or replace function public.casa_insert(p_table text, p_row jsonb, p_cols 
 language plpgsql security invoker set search_path = public, pg_temp as $fn$
 declare v_cols text; v jsonb;
 begin
+  -- A value that is JSON null means "not given": leave the column out so its default applies. Live has columns that
+  -- are NOT NULL with a default (expenses.description, bookings.commission_cents); an explicit null there is an error.
+  -- Only the top level is cleaned: nulls inside a JSON value (a payment line's "due") are data and stay.
+  select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) into p_row from jsonb_each(p_row) e where e.value <> 'null'::jsonb;
   select string_agg(format('%I', c), ', ' order by c) into v_cols from unnest(p_cols) c where p_row ? c;
   if v_cols is null then raise exception 'nothing to insert into %', p_table; end if;
   execute format('insert into %I (%s) select %s from jsonb_populate_record(null::%I, $1) returning to_jsonb(%I.*)',

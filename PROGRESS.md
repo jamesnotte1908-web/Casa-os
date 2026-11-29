@@ -6,9 +6,8 @@ Tick a box only when its test passes. Add a dated line under "Log" for anything 
 ## Phase 0. See everything, change nothing
 - [x] Git repository exists and the folder is committed as received
 - [x] `tests/verify_core.mjs` and `tests/verify_accounts.mjs` run (now `*.test.mjs`, pass/fail)
-- [ ] James ran `sql/check-security.sql` and `sql/check-schema.sql`; results saved in `sql/schema-observed.sql`
-      (not done: the build container cannot reach Supabase. `sql/schema-inferred.sql` is the schema reconstructed from the code.)
-- [ ] Tables without row-level security listed (needs the two check files)
+- [x] James ran the database check on live (29 November 2026, as one query: `sql/check-all.sql`). Output: `sql/observed/check-all-2026-11-29.txt`. The live layout as SQL: `sql/schema-observed.sql`, which is now the baseline of every database test (`tests/schema-observed.test.mjs` proves it matches live).
+- [x] Tables without row-level security: none. All 21 tables have it on, with "members read, writers write". One hole found in the rules: see migration 005.
 - [x] Deploys come from the repository: James linked Netlify (`casa-os3`, publish `site`) and Cloudflare Workers Builds (`casa-ai`, `npm ci` then `npx wrangler deploy`) to the branch `claude/hopeful-tesla-vc3tiu` on 29 November 2026. Every push to that branch now goes live on both.
 - [x] Test database: a local Postgres with a Supabase stand-in (`tests/stack`). A hosted test project is still worth creating before the first live migration.
 - [x] Report sent to James
@@ -106,3 +105,11 @@ and refuses what `claude-sonnet-5-5` refuses. It proves the code. It does not pr
   - A cloud environment named `casa-os` now exists for this repository (same network rules as Default; its setup script runs `npm ci`). The script has not yet been proven by a fresh session.
   - Phase 7 has not started. Deleting the old endpoint and the 8.11 list needs James's OK (removing a feature).
 - 2026-11-29 (deploy): Netlify and Cloudflare are connected to the branch `claude/hopeful-tesla-vc3tiu`. From this commit on, a push to that branch IS a deploy of the site and the Worker. Phase 1 is live once both builds are green. No migration has run, so everything from Phase 2 on is still switched off on live. Check `https://casa-ai.jamesnotte1908.workers.dev/health` after a Worker deploy: it must show `"v": 48`.
+
+- 2026-11-29 (live schema): the real database was read. What differed from the reconstruction, and what was done:
+  - `expenses.description` is NOT NULL (default ''): an expense card without a description would have failed on Confirm. `casa_insert` now leaves out values that are null so defaults apply, and the Worker sends '' (`tests/chat-registry.test.mjs`).
+  - `bookings` and `expenses` have a trigger that moves `updated_at` on every write, so an undo restores everything except `updated_at`. The stale check and the undo check both compare whole rows and are unaffected.
+  - `bookings.house_id` is NOT NULL; `agencies` has `contact_email` and `contact_phone` (now copied to the agency's contact) and a unique name per workspace; `memories.source_chat_id`, `source_message_id` and `subject_id` are uuid columns, so the old assistant's memory insert failed in the General chat whose id is the word "general" (fixed in the Worker).
+  - Security: every table has row-level security. The rule `members_claim` lets a person change any column of a member row with his email, so a "can only look" member can make himself owner. `sql/migrations/005_members_guard.sql` closes it (`tests/sql-security.test.mjs` shows the hole on the live layout and the fix). Managers can change roles, which the app intends.
+  - Data on that day: 23 bookings (17 option, 4 completed, 1 confirmed, 1 enquiry), 2 income rows, 5 payment lines (all whole cents, all with ids), one booking with `ops_status = checked_in`. Migration 020 turns that one into status confirmed plus a check-in time if it is still an option: look at `sql/preview/020_status_preview.sql` first, because a confirmed stay counts as income and an option does not.
+  - `sql/schema-inferred.sql` is deleted; `schema-observed.sql` replaces it.

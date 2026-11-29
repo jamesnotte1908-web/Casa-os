@@ -510,7 +510,8 @@ export function Chat({ S, open, toast }) {
   let lastDay = null;
 
 const pendingMem = (S.memories || []).filter(mm => mm.active === false && mm.confirmed === false && !mm.superseded_by).slice(0, 3);
-  const memYes = async (mm) => { try { await db.update('memories', mm.id, { active: true, confirmed: true, updated_at: new Date().toISOString() }); toast(t('Remembered')); } catch (e) { toast(plainErr(e)); } };
+  // Yes: this memory becomes active, and an older active one about the same thing steps aside (fix 19: nothing is active before this tap)
+  const memYes = async (mm) => { try { const now = new Date().toISOString(); await db.update('memories', mm.id, { active: true, confirmed: true, updated_at: now }); for (const old of (S.memories || []).filter(x => x.id !== mm.id && x.active && x.predicate === mm.predicate && String(x.subject || '').toLowerCase() === String(mm.subject || '').toLowerCase())) await db.update('memories', old.id, { active: false, superseded_by: mm.id, updated_at: now }); toast(t('Remembered')); } catch (e) { toast(plainErr(e)); } };
   const memNo = async (mm) => { try { const s = JSON.stringify(mm.value == null ? null : mm.value); let h = 0; for (let k = 0; k < s.length; k++) h = (h * 31 + s.charCodeAt(k)) | 0; await db.insert('memory_suppressions', { workspace_id: S.ws.id, subject: mm.subject, predicate: mm.predicate, value_hash: (h >>> 0).toString(16) }); await db.remove('memories', mm.id); toast(t('Forgotten')); } catch (e) { toast(plainErr(e)); } };
     return html`
     ${pendingMem.map(mm => html`<div key=${mm.id} class="strip sand" style="align-items:center;flex-wrap:wrap;gap:8px;"><span style="flex:1;min-width:0;">${t('Shall I remember:')} “${mm.text}”?</span><button class="small" onClick=${() => memYes(mm)}>${t('Yes')}</button><button class="small" onClick=${() => memNo(mm)}>${t('No')}</button></div>`)}

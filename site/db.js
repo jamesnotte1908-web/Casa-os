@@ -1,6 +1,7 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
 import { uid } from './lib.js?vmud6uo9u';
+import { t } from './i18n.js?vmud6uo9u';
 
 const cfg = window.CASA_CONFIG || {};
 export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
@@ -13,6 +14,17 @@ export async function signInWithGoogle() {
 }
 export const signOut = () => sb.auth.signOut();
 export async function token() { const { data } = await sb.auth.getSession(); return data.session ? data.session.access_token : null; }
+
+// The one place a database error becomes words a person can act on. (ops.js called this before it existed,
+// so every failed save in Operations threw "db.plainError is not a function" instead of showing a message.)
+export function plainError(e) {
+  const m = String(e && e.message || e);
+  if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.');
+  if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.');
+  if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.');
+  if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.');
+  return m;
+}
 
 // ---- workspace ----
 export async function myWorkspaces(user) {
@@ -56,7 +68,7 @@ export async function loadAll(wsId) {
   const err = [houses, bookings, expenses, tasks].find(r => r.error);
   if (err) throw err.error;
   const or = (r) => r.error ? [] : (r.data || []);
-  return { houses: houses.data, agencies: or(agencies), bookings: bookings.data, expenses: expenses.data, tasks: tasks.data, messages: or(messages), facts: or(facts), members: or(members), ailog: or(ailog), chats: or(chats), chatsMissing: !!chats.error, guests: or(guests), house_default_tasks: or(hdt), stay_tasks: or(stt), guest_services: or(gsv), stay_events: or(sev), guest_requests: or(grq), opsMissing: !!stt.error };
+  return { houses: houses.data, agencies: or(agencies), bookings: bookings.data, expenses: expenses.data, tasks: tasks.data, messages: or(messages), facts: or(facts), memories: or(memories), members: or(members), ailog: or(ailog), chats: or(chats), chatsMissing: !!chats.error, guests: or(guests), house_default_tasks: or(hdt), stay_tasks: or(stt), guest_services: or(gsv), stay_events: or(sev), guest_requests: or(grq), opsMissing: !!stt.error };
 }
 
 // realtime: one channel, one callback per table with the changed row

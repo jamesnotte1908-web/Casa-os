@@ -186,7 +186,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: url
 .member { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid #F0EBE2; }
 .member .e { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.bar { background: #F0EBE2; border-radius: 5px; margin-top: 6px; }
+.bar { background: #F0EBE2; border-radius: 5px; margin-top: 6px; overflow: hidden; }
 .bar > div { height: 9px; border-radius: 5px; }
 .print-only { display: none; }
 @media print { body * { visibility: hidden; } .printsheet, .printsheet * { visibility: visible; } .printsheet { position: fixed; inset: 0; background: #fff; padding: 28px 32px; } .noprint { display: none !important; } }

@@ -37,6 +37,8 @@ export const iso = d => d.toISOString().slice(0, 10);
 export const addDays = (s, n) => { const d = D(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
 export const diff = (a, b) => Math.round((D(b) - D(a)) / 86400000);
 export const pad = n => String(n).padStart(2, '0');
+// How wide a bar is, in percent of its track: never under `min` (so a small amount is still visible), never over 100.
+export const barPct = (value, max, min) => Math.min(100, Math.max(min || 0, max > 0 ? (value / max) * 100 : 0));
 const MONTHS_ALL = {
   en: ['January','February','March','April','May','June','July','August','September','October','November','December'],
   fr: ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'],

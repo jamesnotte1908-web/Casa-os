@@ -6,6 +6,7 @@ import { shrinkImage } from './ai.js?vmud6uo9u';
 import { Sheet, Chips, Field, Confirm } from './ui.js?vmud6uo9u';
 import { t } from './i18n.js?vmud6uo9u';
 import * as db from './db.js?vmud6uo9u';
+import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
 const plainErr = e => db.plainError(e);
 const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
 
@@ -27,7 +28,12 @@ export function guestFor(S, booking) {
   return r.id ? (S.guests || []).find(x => x.id === r.id) : null;
 }
 // derive an operational status when none was set explicitly
+// One status (Phase 2): once migration 020 has run, a booking carries checked_in_at and checked_out_at, and its label
+// is DERIVED from the stored facts in one place (assistant/stage.js; the database's casa_stay_stage gives the same
+// answer). Before the migration the row has no such column and the old rules below still apply.
+export const oneStatus = b => !!b && Object.prototype.hasOwnProperty.call(b, 'checked_in_at');
 export function opsStatusOf(b, T) {
+  if (oneStatus(b)) return stayStage(b, T);
   if (b.ops_status) return b.ops_status;
   if (b.status === 'cancelled') return 'cancelled';
   if (b.status === 'completed' || b.departure <= T) return b.departure <= T ? 'checked_out' : 'completed';
@@ -196,7 +202,10 @@ export function StayOps({ S, id, onClose, open, toast }) {
       </div>
       <p class="muted" style="margin:6px 0 0;font-size:14px;">${diff(b.arrival, b.departure)} ${t('nights')}${tv && tv.hours !== null ? ' · ' + (tv.hours <= 5 ? '⚠ ' : '') + tv.hours + 'h ' + t('turnover after') + ' ' + tv.prev.guest_name : ''}</p>
       ${S.canWrite && html`<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
-        <select class="input" style="flex:1;min-width:140px;min-height:42px;font-size:15px;" value=${st} onChange=${e => bk({ ops_status: e.target.value })}>${OPS_STATUS.map(([v, l]) => html`<option value=${v}>${t(l)}</option>`)}</select>
+        ${oneStatus(b)
+          // the picker writes facts (status, checked in, checked out). Labels that follow from dates or payments are shown, not chosen.
+          ? html`<select class="input" aria-label="Status" style="flex:1;min-width:140px;min-height:42px;font-size:15px;" value=${st} onChange=${e => { const patch = stagePatch(e.target.value, new Date().toISOString()); if (patch) bk(patch); }}>${OPS_STATUS.filter(([v]) => SETTABLE_STAGES.includes(v) || v === st).map(([v, l]) => html`<option value=${v} disabled=${!SETTABLE_STAGES.includes(v)}>${t(l)}</option>`)}</select>`
+          : html`<select class="input" aria-label="Status" style="flex:1;min-width:140px;min-height:42px;font-size:15px;" value=${st} onChange=${e => bk({ ops_status: e.target.value })}>${OPS_STATUS.map(([v, l]) => html`<option value=${v}>${t(l)}</option>`)}</select>`}
         <select class="input" style="flex:1;min-width:140px;min-height:42px;font-size:15px;" value=${b.source_channel || 'direct'} onChange=${e => bk({ source_channel: e.target.value })}>${SOURCES.map(([v, l]) => html`<option value=${v}>${t(l)}</option>`)}</select>
         <button class="small" style="min-height:42px;" onClick=${() => open({ kind: 'booking_form', initial: { id: b.id } })}>${t('Edit booking')}</button>
       </div>`}

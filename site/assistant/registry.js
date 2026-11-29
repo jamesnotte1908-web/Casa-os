@@ -606,3 +606,48 @@ export function strictBudget() {
   tools.forEach(t => walk(t.input_schema));
   return { strictTools: tools.length, optional, unions, total: claudeTools().length };
 }
+
+// ------------------------------------------------------------------ the forms, mapped
+// Every place a FORM writes a record, and the assistant action that reaches the same thing by chat.
+// tests/form-writes.test.mjs scans site/ for write calls and fails when one is missing here, so a new form feature
+// cannot ship without someone deciding how the assistant reaches it. { no: reason } marks what is form-only on purpose.
+const SETUP = 'Set up once in Settings by the owner; not something to dictate in a chat.';
+export const FORM_WRITES = {
+  'bookings.insert': { by: ['propose_stay.create', 'propose_payment.record'] },
+  'bookings.update': { by: ['propose_stay.update', 'propose_stay.cancel', 'propose_payment.record', 'propose_payment.update', 'propose_payment.delete'] },
+  'bookings.delete': { by: ['propose_stay.delete'] },
+  'expenses.insert': { by: ['propose_expense.create'] },
+  'expenses.update': { by: ['propose_expense.update'] },
+  'expenses.delete': { by: ['propose_expense.delete'] },
+  'tasks.insert': { by: ['propose_job.create'] },
+  'tasks.update': { by: ['propose_job.update', 'propose_job.complete'] },
+  'tasks.delete': { by: ['propose_job.delete'] },
+  'stay_tasks.insert': { by: ['propose_job.create'] },
+  'stay_tasks.update': { by: ['propose_job.update', 'propose_job.complete'] },
+  'guest_services.insert': { by: ['propose_stay_item.add'] },
+  'guest_services.update': { by: ['propose_stay_item.update'] },
+  'guest_services.delete': { by: ['propose_stay_item.delete'] },
+  'stay_events.insert': { by: ['propose_stay_item.add'] },
+  'stay_events.delete': { by: ['propose_stay_item.delete'] },
+  'guest_requests.insert': { by: ['propose_stay_item.add'] },
+  'guest_requests.update': { by: ['propose_stay_item.update'] },
+  // a guest's preferences and contact details by chat; the guest photo and the VIP mark stay in the guest form
+  'guests.insert': { by: ['propose_stay_item.add', 'propose_contact.save'] },
+  'guests.update': { by: ['propose_stay_item.add', 'propose_stay_item.delete', 'propose_contact.update'] },
+  'agencies.insert': { by: ['propose_contact.save', 'propose_stay.create'] },
+  'agencies.update': { by: ['propose_contact.update'] },
+  'agencies.delete': { by: ['propose_contact.delete'] },
+  // the old "What it has learned" list. Its successor by chat is a note or a standing rule; the list goes with the old assistant (8.11).
+  'facts.insert': { by: ['propose_note.save', 'propose_contact.save'] },
+  'facts.update': { by: ['propose_note.save', 'propose_note.delete', 'propose_contact.update'] },
+  // form-only on purpose
+  'houses.insert': { no: 'A villa is created in Settings with its name, colour and photo. ' + SETUP },
+  'houses.update': { no: 'A villa is edited in Settings (name, colour, photo). A note about a villa is saved by chat with propose_note.' },
+  'houses.delete': { no: 'Deleting a villa removes everything filed under it and asks twice. It is never proposed by the assistant.' },
+  'house_default_tasks.insert': { no: 'The standard check-in and check-out list of a villa. ' + SETUP },
+  'house_default_tasks.delete': { no: 'The standard check-in and check-out list of a villa. ' + SETUP },
+  'members.insert': { no: 'Who may open the workspace is decided by the owner in Settings, never by a sentence in a chat.' },
+  'members.update': { no: 'Who may open the workspace is decided by the owner in Settings, never by a sentence in a chat.' },
+  'members.delete': { no: 'Who may open the workspace is decided by the owner in Settings, never by a sentence in a chat.' },
+  'workspaces.insert': { no: 'The first-run setup of an invited account. There is no chat before a workspace exists.' }
+};

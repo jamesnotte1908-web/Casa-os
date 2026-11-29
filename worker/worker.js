@@ -329,7 +329,7 @@ function finalize(parsed, state, ctx, thread, opts) {
   if (question) { nextState.field = question.field; nextState.lastQuestion = question.text; nextState.asked.push(question.field); nextState.questions += 1; }
   else nextState.mode = 'confirming';
   // never claim to have saved
-  let reply = String(parsed.reply || '').replace(/\b(I'?ve|I have|have) (sent|saved|added|created|recorded|booked)\b/i, 'I am preparing');
+  let reply = String(parsed.reply || '').replace(/\b(I['’]?ve|I have|have) (sent|saved|added|created|recorded|booked)\b/i, 'I am preparing');
   if (question && (!reply || /\?\s*$/.test(reply))) reply = question.text;
   const proposal = { kind, reply, summary: parsed.summary || '', done, confidence: parsed.confidence == null ? 0.8 : parsed.confidence, question: question ? { text: question.text, field: question.field, options: (question.options || []).slice(0, 3) } : null, fields: v.fields, field_sources: Array.isArray(parsed.field_sources) ? parsed.field_sources : [], unresolved: v.unresolved };
   return { proposal, state: nextState };

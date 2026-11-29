@@ -376,7 +376,7 @@ export function Chat({ S, open, toast }) {
         const body = f.message || '';
         let url;
         if (f.channel === 'whatsapp') { const num = String(f.to).replace(/[^\d]/g, ''); url = 'https://wa.me/' + num + '?text=' + encodeURIComponent(body); }
-        else url = 'https://mail.google.com/mail/?vmud6uo9u=cm&fs=1&to=' + encodeURIComponent(f.to) + '&su=' + encodeURIComponent(f.subject || '') + '&body=' + encodeURIComponent(body);
+        else url = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(f.to) + '&su=' + encodeURIComponent(f.subject || '') + '&body=' + encodeURIComponent(body);
         window.open(url, '_blank', 'noopener');
         const who = S.facts.find(x => x.active && new RegExp(String(f.to).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(x.label));
         if (!who && f.to && /@|\d{6,}/.test(f.to)) await db.insert('facts', { workspace_id: wsId, label: (p.summary.match(/to ([^,.]+)/i) || [null, f.to])[1].trim() + (f.channel === 'whatsapp' ? ' WhatsApp: ' : ' email: ') + f.to, value: { channel: f.channel, to: f.to } }).catch(() => {});

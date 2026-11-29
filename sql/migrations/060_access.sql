@@ -23,7 +23,7 @@ create policy invites_select_own on invites for select using (email = lower(coal
 
 -- Is the signed-in person invited to create a workspace?
 create or replace function public.casa_invited() returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from invites i where i.email = lower(coalesce(auth.jwt() ->> 'email', '')));
 $$;
 
@@ -34,7 +34,7 @@ create policy workspaces_invited_only on workspaces as restrictive for insert to
 
 -- remember which workspace an invitation was used for
 create or replace function public.casa_invite_used() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   update invites set used_at = coalesce(used_at, now()), workspace_id = coalesce(workspace_id, new.id)
    where email = lower(coalesce(auth.jwt() ->> 'email', ''));
@@ -45,7 +45,7 @@ create trigger casa_invite_used after insert on workspaces for each row execute 
 
 -- What the site asks before it shows anything to someone without a workspace.
 create or replace function public.casa_my_access() returns jsonb
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select jsonb_build_object(
     'invited', public.casa_invited(),
     'workspaces', (select count(*) from members m where m.user_id = auth.uid() or lower(m.email) = lower(coalesce(auth.jwt() ->> 'email', ''))));
@@ -56,7 +56,7 @@ grant execute on function public.casa_invited(), public.casa_my_access() to auth
 -- invited nor a member (Authentication, Hooks, "Before user created", choose this function).
 -- Check the current Supabase documentation for that hook before enabling it.
 create or replace function public.casa_before_user_created(event jsonb) returns jsonb
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_email text := lower(coalesce(event #>> '{user,email}', ''));
 begin
   if v_email <> '' and (exists (select 1 from invites i where i.email = v_email) or exists (select 1 from members m where lower(m.email) = v_email)) then

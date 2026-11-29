@@ -319,3 +319,10 @@ $$;
 grant execute on function public.assistant_find_stays(uuid, jsonb), public.assistant_get_stay(uuid, uuid, date),
   public.assistant_find_expenses(uuid, jsonb), public.assistant_find_jobs(uuid, jsonb), public.assistant_find_contacts(uuid, jsonb),
   public.assistant_search_history(uuid, text, jsonb), public.assistant_row(text, uuid), public.assistant_open_jobs_for(uuid, uuid) to authenticated;
+
+-- The site asks this number so it never uses something a migration has not provided yet. It only ever goes up.
+do $$ declare cur integer := 0; begin
+  begin execute 'select public.casa_schema_version()' into cur; exception when undefined_function then cur := 0; end;
+  execute format('create or replace function public.casa_schema_version() returns integer language sql immutable as $f$ select %s $f$', greatest(coalesce(cur, 0), 51));
+  execute 'grant execute on function public.casa_schema_version() to anon, authenticated';
+end $$;

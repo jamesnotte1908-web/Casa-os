@@ -179,9 +179,9 @@ begin
   if not public.can_write(v_ws) then raise exception 'you may look but not change things in this workspace' using errcode = '42501'; end if;
   if v_target is not null then
     v_now := public.assistant_row(v_table, v_target);
-    if v_now is null then raise exception 'the record this card is about was not found' using errcode = 'P0002'; end if;
+    if v_now is null then raise exception 'the record this card is about was not found' using errcode = 'CASA2'; end if;
     if v_now ->> 'workspace_id' is distinct from v_ws::text then raise exception 'that record belongs to another workspace' using errcode = '42501'; end if;
-    if v_before is null or v_now is distinct from v_before then raise exception 'the record changed while the card was being prepared' using errcode = 'P0003', hint = 'Look the record up again and propose again.'; end if;
+    if v_before is null or v_now is distinct from v_before then raise exception 'the record changed while the card was being prepared' using errcode = 'CASA3', hint = 'Look the record up again and propose again.'; end if;
   end if;
   insert into assistant_proposals (workspace_id, chat_id, turn_id, tool, action, target_table, target_id, before, patch, summary, card, warnings, created_by)
   values (v_ws, p ->> 'chat_id', public.casa_uuid(p ->> 'turn_id'), p ->> 'tool', p ->> 'action', v_table, v_target, v_before,
@@ -291,7 +291,7 @@ begin
       if coalesce(p ->> 'invoice_number', '') <> '' and coalesce(p ->> 'vendor', '') <> '' and exists (
            select 1 from expenses e where e.workspace_id = ws and e.deleted_at is null
              and public.casa_fold(e.invoice_number) = public.casa_fold(p ->> 'invoice_number') and public.casa_fold(e.vendor) = public.casa_fold(p ->> 'vendor')) then
-        raise exception 'this invoice is already entered' using errcode = 'P0004';
+        raise exception 'this invoice is already entered' using errcode = 'CASA4';
       end if;
       v := public.casa_insert('expenses', p || jsonb_build_object('workspace_id', ws, 'created_by', auth.uid()), public.casa_cols('expenses'));
       return jsonb_build_object('table', 'expenses', 'id', (v ->> 'id')::uuid, 'after', v);
@@ -398,8 +398,9 @@ begin
         if not found then raise exception 'the agency was not found, or you may not change it' using errcode = '42501'; end if;
       end if;
       if p ? 'name' and v_agency is not null then update agencies set name = p ->> 'name' where id = v_agency; end if;
-      v := public.casa_update('contacts', pr.target_id, (p - 'commission_bps') || jsonb_build_object('updated_at', now()), public.casa_cols('contacts'));
-      return jsonb_build_object('table', 'contacts', 'id', pr.target_id, 'after', v, 'agency_prev', v_prev, 'changed', (select coalesce(jsonb_agg(k), '[]'::jsonb) from jsonb_object_keys(p - 'commission_bps') k));
+      v_row := (p - 'commission_bps') || jsonb_build_object('updated_at', now());
+      v := public.casa_update('contacts', pr.target_id, v_row, public.casa_cols('contacts'));
+      return jsonb_build_object('table', 'contacts', 'id', pr.target_id, 'after', v, 'agency_prev', v_prev, 'changed', (select coalesce(jsonb_agg(k), '[]'::jsonb) from jsonb_object_keys(v_row) k));
     elsif pr.action = 'delete' then
       v := public.casa_update('contacts', pr.target_id, jsonb_build_object('deleted_at', now()), public.casa_cols('contacts'));
       return jsonb_build_object('table', 'contacts', 'id', pr.target_id, 'after', v, 'changed', '["deleted_at"]'::jsonb);
@@ -445,7 +446,7 @@ begin
     v_res := public.casa_apply(pr);
   exception when others then
     get stacked diagnostics v_msg = message_text, v_state = returned_sqlstate;
-    return jsonb_build_object('ok', false, 'code', case v_state when 'P0004' then 'duplicate' when '42501' then 'forbidden' when '23514' then 'check' else 'failed' end, 'status', 'pending', 'message', v_msg);
+    return jsonb_build_object('ok', false, 'code', case v_state when 'CASA4' then 'duplicate' when '42501' then 'forbidden' when '23514' then 'check' else 'failed' end, 'status', 'pending', 'message', v_msg);
   end;
 
   update assistant_proposals set status = 'applied', result = v_res, decided_at = now(), decided_by = auth.uid() where id = p_id;
@@ -567,3 +568,10 @@ grant execute on function
   public.assistant_propose(jsonb), public.apply_proposal(uuid), public.undo_proposal(uuid), public.dismiss_proposal(uuid),
   public.assistant_thread(uuid, text, integer, timestamptz), public.assistant_usage_summary(uuid), public.assistant_report(jsonb)
 to authenticated;
+
+-- The site asks this number so it never uses something a migration has not provided yet. It only ever goes up.
+do $$ declare cur integer := 0; begin
+  begin execute 'select public.casa_schema_version()' into cur; exception when undefined_function then cur := 0; end;
+  execute format('create or replace function public.casa_schema_version() returns integer language sql immutable as $f$ select %s $f$', greatest(coalesce(cur, 0), 52));
+  execute 'grant execute on function public.casa_schema_version() to anon, authenticated';
+end $$;

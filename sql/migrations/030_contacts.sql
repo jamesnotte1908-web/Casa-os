@@ -123,7 +123,8 @@ insert into notes (workspace_id, kind, body)
 select f.workspace_id, 'rule', f.label
 from facts f
 where f.active and coalesce(btrim(f.label), '') <> ''
-  and not (jsonb_typeof(f.value) = 'object' and (coalesce(f.value ->> 'people_name', '') <> '' or (f.value ? 'to' and f.value ? 'channel')))
+  -- coalesce: a fact with no value at all (typed into Settings by hand) must not fall through SQL's NULL logic
+  and not coalesce(jsonb_typeof(f.value) = 'object' and (coalesce(f.value ->> 'people_name', '') <> '' or (f.value ? 'to' and f.value ? 'channel')), false)
   and not exists (select 1 from notes n where n.workspace_id = f.workspace_id and n.body = f.label);
 
 insert into notes (workspace_id, kind, body)
@@ -131,3 +132,10 @@ select m.workspace_id, 'rule', m.text
 from memories m
 where m.active and m.confirmed and m.kind in ('rule', 'procedure') and coalesce(btrim(m.text), '') <> ''
   and not exists (select 1 from notes n where n.workspace_id = m.workspace_id and n.body = m.text);
+
+-- The site asks this number so it never uses something a migration has not provided yet. It only ever goes up.
+do $$ declare cur integer := 0; begin
+  begin execute 'select public.casa_schema_version()' into cur; exception when undefined_function then cur := 0; end;
+  execute format('create or replace function public.casa_schema_version() returns integer language sql immutable as $f$ select %s $f$', greatest(coalesce(cur, 0), 30));
+  execute 'grant execute on function public.casa_schema_version() to anon, authenticated';
+end $$;

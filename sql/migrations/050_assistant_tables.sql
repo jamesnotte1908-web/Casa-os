@@ -143,3 +143,10 @@ do $$ declare t text; begin
     begin execute format('alter publication supabase_realtime add table %I', t); exception when duplicate_object then null; when undefined_object then null; end;
   end loop;
 end $$;
+
+-- The site asks this number so it never uses something a migration has not provided yet. It only ever goes up.
+do $$ declare cur integer := 0; begin
+  begin execute 'select public.casa_schema_version()' into cur; exception when undefined_function then cur := 0; end;
+  execute format('create or replace function public.casa_schema_version() returns integer language sql immutable as $f$ select %s $f$', greatest(coalesce(cur, 0), 50));
+  execute 'grant execute on function public.casa_schema_version() to anon, authenticated';
+end $$;

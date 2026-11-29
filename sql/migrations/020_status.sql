@@ -91,3 +91,10 @@ update bookings
 
 create trigger casa_ops_status_sync before insert or update on bookings
   for each row execute function public.casa_ops_status_apply();
+
+-- The site asks this number so it never uses something a migration has not provided yet. It only ever goes up.
+do $$ declare cur integer := 0; begin
+  begin execute 'select public.casa_schema_version()' into cur; exception when undefined_function then cur := 0; end;
+  execute format('create or replace function public.casa_schema_version() returns integer language sql immutable as $f$ select %s $f$', greatest(coalesce(cur, 0), 20));
+  execute 'grant execute on function public.casa_schema_version() to anon, authenticated';
+end $$;

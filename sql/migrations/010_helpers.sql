@@ -72,3 +72,10 @@ join public.bookings b on b.id = s.booking_id
 where b.deleted_at is null and s.status <> 'cancelled';
 
 grant select on public.v_payments, public.v_extras to authenticated;
+
+-- The site asks this number so it never uses something a migration has not provided yet. It only ever goes up.
+do $$ declare cur integer := 0; begin
+  begin execute 'select public.casa_schema_version()' into cur; exception when undefined_function then cur := 0; end;
+  execute format('create or replace function public.casa_schema_version() returns integer language sql immutable as $f$ select %s $f$', greatest(coalesce(cur, 0), 10));
+  execute 'grant execute on function public.casa_schema_version() to anon, authenticated';
+end $$;

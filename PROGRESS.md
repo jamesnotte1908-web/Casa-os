@@ -93,7 +93,7 @@ and refuses what `claude-sonnet-5-5` refuses. It proves the code. It does not pr
   - Tests: `npm test`. Database tests need the local Postgres (`pg_ctlcluster 16 main start`). `tests/helpers/app.mjs` boots the real site in a DOM with an in-memory backend.
   - The fix 19 Worker change landed inside the "Fix 17" commit, and fixes 1, 12, 2, 6, 8, 9 share one commit (one file). Each has its own named test.
   - Decisions still open for James are listed in `docs/ASSISTANT-V2.md` section 7.
-- 2026-11-29 (session 2, later): Phases 2 to 6 done in code. `npm test`: 228 tests, 224 pass, 4 marked todo (old-engine cases that the new assistant replaces). Nothing is deployed and no migration has run on live.
+- 2026-11-29 (session 2, later): Phases 2 to 6 done in code. `npm test`: 229 tests, 225 pass, 4 marked todo (old-engine cases that the new assistant replaces). Nothing is deployed and no migration has run on live.
   What a later session must know:
   - The new assistant is `worker/src/` (chat loop, tools, guards, invoice reading) and `site/chat2.js` (screen). It is off until a workspace has `workspace_admin.assistant_v2 = true` AND migration 052 has run. `docs/DEPLOY.md` has the order of steps for James.
   - Not yet measured with the real model: pass rates, cache hits, cost per message. `evals/` is ready; a live run needs `ANTHROPIC_API_KEY` in the environment. Read `evals/results/latest.md` after a run, and the transcripts of failures in the JSON next to it, before changing rules or tools.

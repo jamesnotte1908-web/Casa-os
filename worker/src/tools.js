@@ -41,9 +41,13 @@ const villaList = ctx => ctx.pre.villas.map(v => v.name + ' = ' + v.id).join('; 
 const err = text => ({ text: 'REJECTED: ' + text, isError: true });
 const more = (r, hint) => r.more > 0 ? '\n' + r.more + ' more not shown. ' + hint : '';
 
+// One record is one line. A line break or control character inside a name, a title or a description (it is the
+// owner's data, or text from an invoice) must not be able to start what looks like another row or another message.
+export const flat = s => String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ');
+
 function stayLine(turn, s, i) {
-  return (i + 1) + '. id ' + s.id + ' | ' + s.guest + ' | ' + (s.villa || 'no villa') + ' | ' + s.arrival + ' to ' + s.departure + ' (' + s.nights + ' nights) | ' + s.status + (s.stage && s.stage !== s.status ? ' (' + s.stage.replace('_', ' ') + ')' : '') +
-    (s.friend ? ' | friends or family, no rent' : ' | rent ' + money(turn, s.rent_cents) + ' | paid ' + money(turn, s.paid_cents) + ' | owed ' + money(turn, s.owed_cents)) + ' | ' + (s.agency ? 'via ' + s.agency : 'direct') + (s.kind === 'income' ? ' | money received that belongs to no stay' : '');
+  return flat((i + 1) + '. id ' + s.id + ' | ' + s.guest + ' | ' + (s.villa || 'no villa') + ' | ' + s.arrival + ' to ' + s.departure + ' (' + s.nights + ' nights) | ' + s.status + (s.stage && s.stage !== s.status ? ' (' + s.stage.replace('_', ' ') + ')' : '') +
+    (s.friend ? ' | friends or family, no rent' : ' | rent ' + money(turn, s.rent_cents) + ' | paid ' + money(turn, s.paid_cents) + ' | owed ' + money(turn, s.owed_cents)) + ' | ' + (s.agency ? 'via ' + s.agency : 'direct') + (s.kind === 'income' ? ' | money received that belongs to no stay' : ''));
 }
 export const stayLabel = s => s.guest + ' · ' + (s.villa || '') + ' · ' + s.arrival + ' to ' + s.departure;
 
@@ -93,7 +97,7 @@ const handlers = {
     if (s.extras.length) lines.push('EXTRAS ENTERED ON THE BOOKING FORM: ' + s.extras.map(x => x.label + ' charged ' + money(t, x.price_cents)).join('; '));
     if (s.guest_record) { remember(t, s.guest_record.id, { kind: 'guest', table: 'guests', parent: s.id, unique: true, label: s.guest_record.name }); lines.push('GUEST PREFERENCES (guest id ' + s.guest_record.id + '): ' + (s.preferences.length ? s.preferences.map(p => p.key + ': ' + p.value).join('; ') : 'none')); }
     else lines.push('GUEST PREFERENCES: none');
-    return { text: lines.join('\n') };
+    return { text: lines.map(flat).join('\n') };
   },
 
   async find_expenses(ctx, a) {
@@ -107,10 +111,9 @@ const handlers = {
     if (a.order) p.order = String(a.order).toLowerCase();
     p.limit = Math.min(Number(a.limit) || LIMITS.readRows, LIMITS.readRowsMax);
     const r = await ctx.rpc('assistant_find_expenses', { p_workspace: ctx.ws, p });
-    const filtered = !!(p.query || p.invoice_number || p.amount_cents !== undefined);
-    r.rows.forEach(e => remember(ctx.turn, e.id, { kind: 'expense', table: 'expenses', unique: !filtered || r.total === 1 || true, label: (e.vendor || 'expense') + ' ' + toolMoney(e.gross_cents) + ' ' + e.date, row: e }));
+    r.rows.forEach(e => remember(ctx.turn, e.id, { kind: 'expense', table: 'expenses', unique: true, label: (e.vendor || 'expense') + ' ' + toolMoney(e.gross_cents) + ' ' + e.date, row: e }));
     if (!r.rows.length) return { text: 'No expense found.' };
-    return { text: r.total + (r.total === 1 ? ' expense' : ' expenses') + (p.order === 'date' ? ', newest date first' : ', most recently added first') + ':\n' + r.rows.map((e, i) => (i + 1) + '. id ' + e.id + ' | ' + e.date + ' | ' + (e.vendor || 'no vendor') + ' | ' + e.category + ' | ' + money(ctx.turn, e.gross_cents) + (e.net_cents != null ? ' (base ' + money(ctx.turn, e.net_cents) + ', IVA ' + money(ctx.turn, e.vat_cents) + ')' : '') + ' | ' + (e.method || 'method not set') + (e.invoice_number ? ' | invoice ' + e.invoice_number : '') + ' | ' + e.villa + (e.description ? ' | ' + String(e.description).slice(0, 80) : '') + (e.has_receipt ? ' | receipt attached' : '')).join('\n') + more(r, 'Narrow by vendor, dates or category.') };
+    return { text: r.total + (r.total === 1 ? ' expense' : ' expenses') + (p.order === 'date' ? ', newest date first' : ', most recently added first') + ':\n' + r.rows.map((e, i) => flat((i + 1) + '. id ' + e.id + ' | ' + e.date + ' | ' + (e.vendor || 'no vendor') + ' | ' + e.category + ' | ' + money(ctx.turn, e.gross_cents) + (e.net_cents != null ? ' (base ' + money(ctx.turn, e.net_cents) + ', IVA ' + money(ctx.turn, e.vat_cents) + ')' : '') + ' | ' + (e.method || 'method not set') + (e.invoice_number ? ' | invoice ' + e.invoice_number : '') + ' | ' + e.villa + (e.description ? ' | ' + String(e.description).slice(0, 80) : '') + (e.has_receipt ? ' | receipt attached' : ''))).join('\n') + more(r, 'Narrow by vendor, dates or category.') };
   },
 
   async find_jobs(ctx, a) {
@@ -128,7 +131,7 @@ const handlers = {
     r.rows.forEach(j => remember(ctx.turn, j.id, { kind: j.type === 'prep' ? 'prep' : 'job', table: j.type === 'prep' ? 'stay_tasks' : 'tasks', unique: !several, label: j.title, row: j }));
     if (!r.rows.length) return { text: 'No job found.' };
     const head = several ? r.total + ' jobs match "' + p.query + '". If you cannot tell which one the owner means, call ask_choice with them as options.' : r.total + (r.total === 1 ? ' job' : ' jobs') + ':';
-    return { text: head + '\n' + r.rows.map((j, i) => (i + 1) + '. id ' + j.id + ' | ' + (j.type === 'prep' ? 'prep task' : 'job') + ' | ' + j.title + ' | ' + j.villa + ' | ' + (j.person || 'nobody assigned') + ' | ' + (j.due ? 'due ' + j.due : 'no date') + ' | ' + (j.done ? 'done' : j.status) + (j.stay ? ' | stay of ' + j.stay.guest : '')).join('\n') + more(r, 'Narrow by villa, person or dates.') };
+    return { text: head + '\n' + r.rows.map((j, i) => flat((i + 1) + '. id ' + j.id + ' | ' + (j.type === 'prep' ? 'prep task' : 'job') + ' | ' + j.title + ' | ' + j.villa + ' | ' + (j.person || 'nobody assigned') + ' | ' + (j.due ? 'due ' + j.due : 'no date') + ' | ' + (j.done ? 'done' : j.status) + (j.stay ? ' | stay of ' + j.stay.guest : ''))).join('\n') + more(r, 'Narrow by villa, person or dates.') };
   },
 
   async find_contacts(ctx, a) {
@@ -141,7 +144,7 @@ const handlers = {
     r.rows.forEach(c => remember(ctx.turn, c.id, { kind: 'contact', table: 'contacts', unique: !several, label: c.name, row: c }));
     if (!r.rows.length) return { text: 'No contact found' + (p.query ? ' for "' + p.query + '"' : '') + '. If the owner is telling you about someone new, propose_contact with action save.' };
     const head = several ? r.total + ' contacts match "' + p.query + '". If you cannot tell which one the owner means, call ask_choice with them as options.' : r.total + (r.total === 1 ? ' contact' : ' contacts') + ':';
-    return { text: head + '\n' + r.rows.map((c, i) => (i + 1) + '. id ' + c.id + ' | ' + c.name + ' | ' + c.kind + (c.role ? ' (' + c.role + ')' : '') + ' | phone ' + (c.phone || 'none') + ' | email ' + (c.email || 'none') + (c.kind === 'agency' ? ' | commission ' + (c.commission_pct === null || c.commission_pct === undefined ? 'not set' : c.commission_pct + '%') : '')).join('\n') + more(r, 'Narrow by name.') };
+    return { text: head + '\n' + r.rows.map((c, i) => flat((i + 1) + '. id ' + c.id + ' | ' + c.name + ' | ' + c.kind + (c.role ? ' (' + c.role + ')' : '') + ' | phone ' + (c.phone || 'none') + ' | email ' + (c.email || 'none') + (c.kind === 'agency' ? ' | commission ' + (c.commission_pct === null || c.commission_pct === undefined ? 'not set' : c.commission_pct + '%') : ''))).join('\n') + more(r, 'Narrow by name.') };
   },
 
   async get_totals(ctx, a) {
@@ -159,7 +162,7 @@ const handlers = {
       'money received in this period: ' + m(t.received_cents) + ' (its own line, not part of net)',
       'still owed by guests today (all confirmed stays, any period): ' + m(t.owed_cents)];
     if (r.groups.length) { lines.push('BY ' + group.toUpperCase() + ':'); r.groups.forEach(g => lines.push('- ' + g.label + ': ' + (group === 'category' ? 'expenses ' + m(g.expenses_cents) : 'booked ' + m(g.booked_cents) + ', commission ' + m(g.commission_cents) + (group === 'agency' ? '' : ', expenses ' + m(g.expenses_cents) + ', net ' + m(g.net_cents) + ', received ' + m(g.received_cents))))); }
-    return { text: lines.join('\n') };
+    return { text: lines.map(flat).join('\n') };
   },
 
   async search_history(ctx, a) {

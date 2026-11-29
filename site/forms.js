@@ -5,6 +5,7 @@ import { useState, useEffect } from 'preact/hooks';
 import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vmud6uo9u';
 import { Sheet, Chips, Field, Confirm, DateField } from './ui.js?vmud6uo9u';
 import { t, getLang, setLang } from './i18n.js?vmud6uo9u';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vmud6uo9u';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 import { applyTheme } from './theme.js?vmud6uo9u';
 import * as db from './db.js?vmud6uo9u';
@@ -286,7 +287,9 @@ export function Settings({ S, onClose, toast }) {
         <${Field} label=${t('Appearance')}><${Chips} options=${[{ value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }, { value: 'auto', label: t('Match phone') }]} value=${localStorage.getItem('casa.theme') || 'light'} onChange=${v => { localStorage.setItem('casa.theme', v); applyTheme(); toast(t('Saved')); }} /><//>
       </div>
     </section>
-    <${Chips} scroll options=${[['houses', t('Villas')], ['defaults', t('Check-in / out tasks')], ['people', t('Access')], ['agencies', t('Agencies')], ['facts', t('What it has learned')], ['removed', t('Removed and cancelled')], ['ai', t('Assistant usage')]].map(([value, label]) => ({ value, label }))} value=${tab} onChange=${setTab} />
+    <${Chips} scroll options=${[['houses', t('Villas')], ['defaults', t('Check-in / out tasks')], ['people', t('Access')], ['agencies', t('Agencies')]].concat((S.schema || 0) >= 30 ? [['contacts', t('Contacts')], ['notes', t('Notes and rules')]] : []).concat([['facts', t('What it has learned')], ['removed', t('Removed and cancelled')], ['ai', t('Assistant usage')]]).map(([value, label]) => ({ value, label }))} value=${tab} onChange=${setTab} />
+    ${tab === 'contacts' && html`<${ContactsSettings} S=${S} toast=${toast} />`}
+    ${tab === 'notes' && html`<${NotesSettings} S=${S} toast=${toast} />`}
     ${tab === 'houses' && html`<${HousesSettings} S=${S} toast=${toast} />`}
     ${tab === 'defaults' && html`<${DefaultTasksSettings} S=${S} toast=${toast} />`}
     ${tab === 'people' && html`<section class="card"><h3 class="eyebrow">${t('Access')}</h3><p class="muted" style="margin:0 0 6px;">${t('Who can open this workspace, and what they may change.')}</p>
@@ -303,7 +306,8 @@ export function Settings({ S, onClose, toast }) {
     </section>`}
     ${tab === 'agencies' && html`<${AgenciesSettings} S=${S} toast=${toast} />`}
     ${tab === 'facts' && html`<section class="card"><h3 class="eyebrow">${t('Memory')}</h3><p class="muted" style="margin:0 0 10px;">${t('What the assistant remembers about your business, across every chat. Tap to edit, or forget it.')}</p>${(() => { const mems = (S.memories || []).filter(m => m.active); const legacy = S.facts.filter(x => x.active && !mems.some(m => m.text === x.label)); const rows = mems.map(m => ({ id: m.id, tbl: 'memories', text: m.text, meta: (m.kind || 'fact') + (m.times_used ? ' · ' + t('used') + ' ' + m.times_used + '×' : '') + (m.confirmed === false ? ' · ' + t('not confirmed yet') : '') })).concat(legacy.map(x => ({ id: x.id, tbl: 'facts', text: x.label, meta: t('fact') }))); if (!rows.length) return html`<p class="muted" style="margin:0;">${t('Nothing yet. Say “remember …” in Chat, or it will offer to remember things as you go.')}</p>`; const groups = {}; rows.forEach(r => { const k = (mems.find(m => m.id === r.id) || {}).subject || t('General'); (groups[k] = groups[k] || []).push(r); }); return Object.keys(groups).sort().map(g => html`<div key=${g}><div class="eyebrow" style="font-size:12px;margin:12px 0 4px;">${g}</div>${groups[g].map(r => html`<div class="row" key=${r.id}><div class="grow"><input class="input" style="border:none;background:none;padding:0;min-height:36px;font-weight:600;" value=${r.text} readOnly=${!S.canWrite} onBlur=${async e => { const v = e.target.value.trim(); if (S.canWrite && v && v !== r.text) { try { await db.update(r.tbl, r.id, r.tbl === 'memories' ? { text: v, updated_at: new Date().toISOString() } : { label: v }); toast(t('Saved')); } catch (er) { toast(plainErr(er)); } } }} /><div class="m">${r.meta}</div></div>${S.canWrite && html`<button class="small" style="color:#6B2E2E;" onClick=${async () => { try { await db.update(r.tbl, r.id, { active: false }); toast(t('Forgotten')); } catch (er) { toast(plainErr(er)); } }}>${t('Forget')}</button>`}</div>`)}</div>`); })()}</section>`}
-    ${tab === 'ai' && html`<section class="card"><h3 class="eyebrow">Assistant usage this month</h3>
+    ${tab === 'ai' && (S.schema || 0) >= 52 && html`<${UsageSettings} S=${S} />`}
+    ${tab === 'ai' && (S.schema || 0) < 52 && html`<section class="card"><h3 class="eyebrow">Assistant usage this month</h3>
       ${[['Calls', String(thisMonth.length)], ['Tokens', tokens.toLocaleString('es-ES')], ['Estimated spend', '€' + est.toFixed(2).replace('.', ',')], ['Model', (thisMonth[0] || {}).model || 'Gemini'], ['Pricing basis', /claude/i.test((thisMonth[0] || {}).model || '') ? 'Claude Sonnet: $3 in / $15 out per million tokens' : 'Gemini Flash paid tier']].map(([k, v]) => html`<div class="kpi" style="padding:8px 0;"><span class="muted">${k}</span><span style="font-weight:700;">${v}</span></div>`)}
       <p class="muted" style="margin:10px 0 0;">Estimate uses Gemini Flash paid pricing. On the free tier the cost is zero but the daily cap applies.</p>
     </section>`}

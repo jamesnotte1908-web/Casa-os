@@ -640,6 +640,12 @@ export const FORM_WRITES = {
   // the old "What it has learned" list. Its successor by chat is a note or a standing rule; the list goes with the old assistant (8.11).
   'facts.insert': { by: ['propose_note.save', 'propose_contact.save'] },
   'facts.update': { by: ['propose_note.save', 'propose_note.delete', 'propose_contact.update'] },
+  // Settings: Contacts, and Notes and rules. The same tables the assistant's cards write.
+  'contacts.insert': { by: ['propose_contact.save'] },
+  'contacts.update': { by: ['propose_contact.update'] },
+  'contacts.delete': { by: ['propose_contact.delete'] },
+  'notes.insert': { by: ['propose_note.save'] },
+  'notes.delete': { by: ['propose_note.delete'] },
   // form-only on purpose
   'houses.insert': { no: 'A villa is created in Settings with its name, colour and photo. ' + SETUP },
   'houses.update': { no: 'A villa is edited in Settings (name, colour, photo). A note about a villa is saved by chat with propose_note.' },

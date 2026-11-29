@@ -115,6 +115,9 @@ export function showResult(result) {
   requestReload();
 }
 
+// rows of one table that are not removed (Settings lists such as contacts and notes)
+export async function list(table, wsId, order) { const { data, error } = await sb.from(table).select('*').eq('workspace_id', wsId).is('deleted_at', null).order(order || 'created_at', { ascending: true }); if (error) throw error; return data || []; }
+
 // ---- writes (all return the saved row) ----
 async function one(p) { const { data, error } = await p; if (error) throw error; return data; }
 export const insert = async (t, row) => { const r = await one(sb.from(t).insert(row).select().single()); emit(t, r, 'INSERT'); return r; };

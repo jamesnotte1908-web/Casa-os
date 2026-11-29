@@ -1,0 +1,5 @@
+# Netlify publishes the site/ folder exactly as it is in the repository. There is no build step.
+# Response headers live in site/_headers.
+[build]
+  publish = "site"
+  command = ""

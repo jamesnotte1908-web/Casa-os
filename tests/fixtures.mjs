@@ -87,8 +87,9 @@ export async function seed(stack) {
     bob: (await one("insert into contacts (workspace_id, name, kind, role, phone) values ($1,'Bob','staff','gardener','+34 611 222 333') returning id", [ws])).id,
     maria: (await one("insert into contacts (workspace_id, name, kind, role, email) values ($1,'María','staff','cleaner','maria@example.com') returning id", [ws])).id,
     antonio: (await one("insert into contacts (workspace_id, name, kind, role) values ($1,'Antonio Piscinas','vendor','pool') returning id", [ws])).id,
-    luxury: (await one("insert into contacts (workspace_id, name, kind, agency_id, email) values ($1,'Ibiza Luxury','agency',$2,'bookings@ibizaluxury.example') returning id", [ws, agency.luxury])).id,
-    angel: (await one("insert into contacts (workspace_id, name, kind, agency_id) values ($1,'White Angel','agency',$2) returning id", [ws, agency.angel])).id
+    // an agency is a contact from the moment it exists (the trigger of migration 030); the fixture only adds an email
+    luxury: (await one("update contacts set email = 'bookings@ibizaluxury.example' where agency_id = $1 returning id", [agency.luxury])).id,
+    angel: (await one('select id from contacts where agency_id = $1', [agency.angel])).id
   };
   const job = {};
   const addJob = async (key, title, house, assignee, contactId, due, status) => {

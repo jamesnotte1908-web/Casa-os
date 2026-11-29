@@ -397,7 +397,10 @@ begin
       if p ->> 'kind' = 'agency' then
         select a.id, a.commission_bps into v_agency, v_bps from agencies a where a.workspace_id = ws and public.casa_fold(a.name) = public.casa_fold(p ->> 'name') limit 1;
         if v_agency is null then
+          -- this card makes the contact itself, so the forms' agency-to-contact trigger stands aside for this one insert
+          perform set_config('casa.no_contact_sync', '1', true);
           insert into agencies (workspace_id, name, commission_bps) values (ws, p ->> 'name', nullif(p ->> 'commission_bps', '')::integer) returning id into v_agency;
+          perform set_config('casa.no_contact_sync', '0', true);
           v_created := true;
         elsif p ? 'commission_bps' then
           v_prev := jsonb_build_object('agency_id', v_agency, 'commission_bps', v_bps);
@@ -517,6 +520,11 @@ begin
   end if;
   if r -> 'agency_prev' is not null and jsonb_typeof(r -> 'agency_prev') = 'object' then
     update agencies set commission_bps = nullif(r #>> '{agency_prev,commission_bps}', '')::integer where id = (r #>> '{agency_prev,agency_id}')::uuid;
+  end if;
+  -- A contact card that made a new agency takes that agency back with it, unless a booking has used it since.
+  -- (An agency that came with a STAY card stays: the undone stay is kept in "Removed" and still names it.)
+  if pr.tool = 'propose_contact' and public.casa_uuid(r ->> 'created_agency_id') is not null then
+    delete from agencies a where a.id = public.casa_uuid(r ->> 'created_agency_id') and not exists (select 1 from bookings b where b.agency_id = a.id);
   end if;
 
   update assistant_proposals set status = 'undone', decided_at = now(), decided_by = auth.uid() where id = p_id;

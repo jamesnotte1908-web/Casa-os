@@ -109,6 +109,59 @@ select m.workspace_id, m.name, m.kind, m.role, m.phone, m.email, m.guest_id, m.a
 from merged m
 where not exists (select 1 from contacts x where x.workspace_id = m.workspace_id and public.casa_fold(x.name) = m.fold);
 
+-- Keep contacts in step with the forms from now on: an agency or a guest added in a form is a contact the assistant
+-- can find. Runs with the rights of the person who made the change (row-level security still applies).
+create or replace function public.casa_contact_sync() returns trigger
+language plpgsql security invoker set search_path = public, pg_temp as $$
+begin
+  if current_setting('casa.no_contact_sync', true) = '1' then
+    if tg_op = 'DELETE' then return old; end if; return new;
+  end if;
+  if tg_table_name = 'agencies' then
+    if tg_op = 'INSERT' then
+      insert into contacts (workspace_id, name, kind, agency_id)
+      select new.workspace_id, new.name, 'agency', new.id
+      where not exists (select 1 from contacts c where c.agency_id = new.id);
+    elsif tg_op = 'UPDATE' then
+      if new.name is distinct from old.name then
+        update contacts set name = new.name, updated_at = now() where agency_id = new.id and name = old.name;
+      end if;
+    else
+      update contacts set deleted_at = coalesce(deleted_at, now()), updated_at = now() where agency_id = old.id;
+      return old;
+    end if;
+  elsif tg_table_name = 'guests' then
+    if tg_op = 'INSERT' then
+      insert into contacts (workspace_id, name, kind, phone, email, guest_id)
+      select new.workspace_id, new.name, 'guest', nullif(btrim(coalesce(new.phone, '')), ''), nullif(btrim(coalesce(new.email, '')), ''), new.id
+      where coalesce(btrim(new.name), '') <> '' and not exists (select 1 from contacts c where c.guest_id = new.id);
+    elsif tg_op = 'UPDATE' then
+      if new.name is distinct from old.name or new.phone is distinct from old.phone or new.email is distinct from old.email then
+        update contacts set name = new.name,
+               phone = coalesce(nullif(btrim(coalesce(new.phone, '')), ''), phone),
+               email = coalesce(nullif(btrim(coalesce(new.email, '')), ''), email), updated_at = now()
+         where guest_id = new.id;
+      end if;
+    else
+      update contacts set deleted_at = coalesce(deleted_at, now()), updated_at = now() where guest_id = old.id;
+      return old;
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists casa_contact_sync on agencies;
+create trigger casa_contact_sync after insert or update on agencies for each row execute function public.casa_contact_sync();
+drop trigger if exists casa_contact_gone on agencies;
+create trigger casa_contact_gone before delete on agencies for each row execute function public.casa_contact_sync();
+do $$ begin
+  if to_regclass('public.guests') is not null then
+    execute 'drop trigger if exists casa_contact_sync on guests';
+    execute 'create trigger casa_contact_sync after insert or update on guests for each row execute function public.casa_contact_sync()';
+    execute 'drop trigger if exists casa_contact_gone on guests';
+    execute 'create trigger casa_contact_gone before delete on guests for each row execute function public.casa_contact_sync()';
+  end if;
+end $$;
+
 -- link a job to its person where the name matches exactly one contact
 update tasks t set contact_id = c.id
 from contacts c

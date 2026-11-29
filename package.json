@@ -8,7 +8,8 @@
     "build:worker": "wrangler deploy --dry-run --outdir dist",
     "stamp": "node tools/stamp.mjs",
     "evals": "node evals/run.mjs",
-    "evals:live": "node evals/run.mjs --live"
+    "evals:live": "node evals/run.mjs --live",
+    "smoke:workerd": "node tests/workerd-smoke.mjs"
   },
   "devDependencies": {
     "@supabase/supabase-js": "2.45.4",

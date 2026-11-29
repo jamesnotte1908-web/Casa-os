@@ -101,4 +101,7 @@ and refuses what `claude-sonnet-5-5` refuses. It proves the code. It does not pr
   - Guards added beyond the first design are listed in `docs/ASSISTANT-V2.md` section 8. Section 7 lists the decisions James still has to confirm.
   - The migrations were edited in place during this session (they have never run anywhere but the local test database). Once one has run on live, never edit it again: add a new numbered file.
   - `tests/stack/rest.mjs`, `schema-cache.mjs` and `storage.mjs` are unfinished and untracked on purpose; the tests use `tests/stack/mini.mjs`.
+  - `npm run smoke:workerd` runs the bundled Worker in workerd (the real Cloudflare runtime that ships with Wrangler) against the local database and the scripted model: health, a chat turn through the SDK, the streamed status lines, a card, Confirm and the burst limit all pass there.
+  - The live evals could not run in this session: a key for Anthropic's API cannot be handed to a session through the secure form. It can only be an environment variable (`ANTHROPIC_API_KEY`) that James adds himself to the `casa-os` cloud environment, where commands in its sessions can read it. Then, in a new session: `npm run evals:live`.
+  - A cloud environment named `casa-os` now exists for this repository (same network rules as Default; its setup script runs `npm ci`). The script has not yet been proven by a fresh session.
   - Phase 7 has not started. Deleting the old endpoint and the 8.11 list needs James's OK (removing a feature).

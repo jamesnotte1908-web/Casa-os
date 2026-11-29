@@ -209,7 +209,8 @@ select.input { appearance: none; -webkit-appearance: none; background-image: url
 
 
 .main.chat { padding-bottom: 0; }
-.main.chat .composer { position: sticky; bottom: 0; margin: auto -16px 0; }
+/* max-width: none, because ".main > *" further down caps every child at 100% and left the bar 32px short of the right edge on a phone */
+.main.chat .composer { position: sticky; bottom: 0; margin: auto -16px 0; max-width: none; }
 
 /* recorder bar */
 .recbar { display: flex; align-items: center; gap: 10px; background: #FFFFFF; border: 1px solid #E7E1D7; border-radius: 999px; padding: 6px 8px 6px 14px; margin-bottom: 8px; }

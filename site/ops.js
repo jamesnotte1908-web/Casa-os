@@ -1,11 +1,11 @@
 // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
-import { html } from './h.js?vwrhfw7mjc';
+import { html } from './h.js?vks63xujcw';
 import { useState, useEffect } from 'preact/hooks';
-import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today } from './lib.js?vwrhfw7mjc';
-import { shrinkImage } from './ai.js?vwrhfw7mjc';
-import { Sheet, Chips, Field, Confirm } from './ui.js?vwrhfw7mjc';
-import { t } from './i18n.js?vwrhfw7mjc';
-import * as db from './db.js?vwrhfw7mjc';
+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today } from './lib.js?vks63xujcw';
+import { shrinkImage } from './ai.js?vks63xujcw';
+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vks63xujcw';
+import { t } from './i18n.js?vks63xujcw';
+import * as db from './db.js?vks63xujcw';
 import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
 const plainErr = e => db.plainError(e);
 const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
@@ -237,7 +237,7 @@ export function StayOps({ S, id, onClose, open, toast }) {
       <//>
       ${b.notes ? html`<${Sec} title=${t('Booking notes')}><p style="margin:0;font-size:15px;line-height:1.5;color:#3A342D;">${b.notes}</p><//>` : null}
     </div>
-    ${adding && html`<div class="scrim" onClick=${e => { if (e.target === e.currentTarget) setAdding(null); }}><div class="sheet" style="max-height:80vh;">
+    ${adding && html`<div class="scrim" onClick=${closeOnOutside(() => setAdding(null))}><div class="sheet" style="max-height:80vh;">
       <div class="sheet-head"><h2>${t({ service: 'New service', event: 'New event', request: 'New guest request', 'task-checkin': 'Check-in task', 'task-checkout': 'Check-out task' }[adding])}</h2><button class="small" onClick=${() => setAdding(null)}>${t('Close')}</button></div>
       <div class="form">
         ${adding === 'service' && html`<${Field} label=${t('Service')}><input class="input" autoFocus value=${form.name || ''} onInput=${e => set('name', e.target.value)} placeholder="Private chef" /><//>

@@ -295,7 +295,7 @@ html.dark a { color: #9FC3D6; }
 .msg.user .quote { max-width: 82%; font-size: 13px; color: #6E665C; background: #ECE7DE; border-left: 3px solid #A09789; border-radius: 10px 10px 4px 10px; padding: 6px 12px; margin-bottom: -2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* no dark backdrop behind sheets — the sheet itself carries the shadow */
-@media (max-width: 899px) { .scrim { background: transparent !important; pointer-events: none !important; } .scrim > .sheet { pointer-events: auto; box-shadow: 0 -8px 40px rgba(28,26,23,0.18), 0 0 0 1px #E7E1D7; } }
+@media (max-width: 899px) { .scrim { background: transparent !important; pointer-events: auto !important; } .scrim > .sheet { pointer-events: auto; box-shadow: 0 -8px 40px rgba(28,26,23,0.18), 0 0 0 1px #E7E1D7; } }
 @media (min-width: 900px) { .scrim { background: rgba(28,26,23,0.42) !important; pointer-events: auto !important; align-items: center; justify-content: center; padding: 32px 0; } .scrim > .sheet { pointer-events: auto; max-width: 720px; max-height: calc(100vh - 64px); border-radius: 22px; box-shadow: 0 30px 80px rgba(28,26,23,0.30); } }
 
 /* tablet */
@@ -353,6 +353,13 @@ img, svg, video { max-width: 100%; }
    stayed inside the photo: it covered the whole screen and swallowed every tap. Only seen when a villa has a photo. */
 .main > .hero { position: relative; }
 .hero-shade { pointer-events: none; }
+/* The title and the Close button of a sheet stay in view while what is under them scrolls. The same for Settings and
+   its Done button. (They used to scroll away with the content of a long sheet.) */
+/* top: -18px, not 0: a sticky row is held inside the sheet's padding (18px), and at 0 the content scrolled past in the
+   gap above it. With -18px the row, which reaches up over that padding, sits against the very top of the sheet. */
+.sheet-head { position: sticky; top: -18px; z-index: 3; background: #F6F3EE; margin: -18px -18px 14px; padding: 18px 18px 10px; }
+.full .titlebar { position: sticky; top: 0; z-index: 3; background: #F6F3EE; margin: calc(-1 * (env(safe-area-inset-top) + 18px)) -16px 0; padding: calc(env(safe-area-inset-top) + 18px) 16px 10px; align-items: center; }
+html.dark .sheet-head, html.dark .full .titlebar { background: #17161A; }
 /* a newer version of the site is on the server (site/update.js) */
 .updatebar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #1C1A17; color: #FBF8F2; font-size: 14px; font-weight: 600; }
 .updatebar span { flex: 1; min-width: 0; }

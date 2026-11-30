@@ -1,13 +1,13 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vwrhfw7mjc';
+import { html } from './h.js?vks63xujcw';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today } from './lib.js?vwrhfw7mjc';
-import { Chips, Mic, Camera, Arrow, DateField } from './ui.js?vwrhfw7mjc';
-import { clashesFor, ClashSheet } from './forms.js?vwrhfw7mjc';
-import * as db from './db.js?vwrhfw7mjc';
-import * as ai from './ai.js?vwrhfw7mjc';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vwrhfw7mjc';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vwrhfw7mjc';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today } from './lib.js?vks63xujcw';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vks63xujcw';
+import { clashesFor, ClashSheet } from './forms.js?vks63xujcw';
+import * as db from './db.js?vks63xujcw';
+import * as ai from './ai.js?vks63xujcw';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vks63xujcw';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vks63xujcw';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;
@@ -571,7 +571,7 @@ const pendingMem = (S.memories || []).filter(mm => mm.active === false && mm.con
     return html`
     ${pendingMem.map(mm => html`<div key=${mm.id} class="strip sand" style="align-items:center;flex-wrap:wrap;gap:8px;"><span style="flex:1;min-width:0;">${t('Shall I remember:')} “${mm.text}”?</span><button class="small" onClick=${() => memYes(mm)}>${t('Yes')}</button><button class="small" onClick=${() => memNo(mm)}>${t('No')}</button></div>`)}
     
-    ${chatMenu && html`<div class="scrim" onClick=${e => { if (e.target === e.currentTarget) setChatMenu(false); }}><div class="sheet">
+    ${chatMenu && html`<div class="scrim" onClick=${closeOnOutside(() => setChatMenu(false))}><div class="sheet">
       <div class="sheet-head"><h2>${t('Chats')}</h2><button class="small" onClick=${() => setChatMenu(false)}>${t('Close')}</button></div>
       <p class="muted" style="margin:0 0 12px;">${t('Separate conversations for separate things — invoices, bookings, jobs. Each one keeps its own history.')}</p>
       <div class="row" style="align-items:center;"><button class="grow" style=${'text-align:left;border:none;background:none;font-size:17px;font-weight:' + (!chatId || chatId === 'general' ? 800 : 600) + ';padding:6px 0;'} onClick=${() => { setChatId(null); setChatMenu(false); }}>${t('General')}${!chatId || chatId === 'general' ? ' ✓' : ''}</button></div>
@@ -582,7 +582,7 @@ const pendingMem = (S.memories || []).filter(mm => mm.active === false && mm.con
       </div>`)}
       <button class="btn block" style="margin-top:14px;" onClick=${() => { setChatMenu(false); if (S.chatsMissing) { toast(t('Run ALL-IN-ONE.sql in Supabase first')); return; } setNewChat(''); }}>+ ${t('New chat')}</button>
     </div></div>`}
-    ${confirmChat && html`<div class="scrim" onClick=${e => { if (e.target === e.currentTarget) setConfirmChat(null); }}><div class="sheet"><div class="sheet-head"><h2>${t('Delete')} “${confirmChat.name}”?</h2></div><p style="margin:0 0 14px;font-size:16px;line-height:1.5;color:#3A342D;">${t('Its messages go with it. Anything you already confirmed — bookings, expenses, jobs — stays in the books.')}</p><div class="form" style="gap:8px;"><button class="btn primary danger fill" onClick=${async () => { setHiddenChats(h => h.concat([confirmChat.id])); setLocalChats(l => l.filter(x => x.id !== confirmChat.id)); if (chatId === confirmChat.id) setChatId(null); setConfirmChat(null); try { await db.remove('chats', confirmChat.id); } catch (e) { toast(plainErr(e)); } }}>${t('Yes, delete it')}</button><button class="btn soft" onClick=${() => setConfirmChat(null)}>${t('Keep it')}</button></div></div></div>`}
+    ${confirmChat && html`<div class="scrim" onClick=${closeOnOutside(() => setConfirmChat(null))}><div class="sheet"><div class="sheet-head"><h2>${t('Delete')} “${confirmChat.name}”?</h2></div><p style="margin:0 0 14px;font-size:16px;line-height:1.5;color:#3A342D;">${t('Its messages go with it. Anything you already confirmed — bookings, expenses, jobs — stays in the books.')}</p><div class="form" style="gap:8px;"><button class="btn primary danger fill" onClick=${async () => { setHiddenChats(h => h.concat([confirmChat.id])); setLocalChats(l => l.filter(x => x.id !== confirmChat.id)); if (chatId === confirmChat.id) setChatId(null); setConfirmChat(null); try { await db.remove('chats', confirmChat.id); } catch (e) { toast(plainErr(e)); } }}>${t('Yes, delete it')}</button><button class="btn soft" onClick=${() => setConfirmChat(null)}>${t('Keep it')}</button></div></div></div>`}
     ${newChat !== null && html`<div class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;"><input class="input" autoFocus placeholder=${t('Bookings')} value=${newChat} onInput=${e => setNewChat(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') createChat(); }} /><button class="btn" style="min-height:44px;" onClick=${createChat}>${t('Create')}</button><button class="small" onClick=${() => setNewChat(null)}>${t('Cancel')}</button></div>`}
     ${renaming && html`<div class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;"><input class="input" autoFocus value=${renaming.name} onInput=${e => setRenaming(Object.assign({}, renaming, { name: e.target.value }))} onKeyDown=${async e => { if (e.key === 'Enter') { setLocalChats(l => l.some(x => x.id === renaming.id) ? l.map(x => x.id === renaming.id ? Object.assign({}, x, { name: renaming.name.trim() || 'Chat' }) : x) : l.concat([Object.assign({}, chats.find(x => x.id === renaming.id) || {}, { name: renaming.name.trim() || 'Chat' })])); await db.update('chats', renaming.id, { name: renaming.name.trim() || 'Chat' }); setRenaming(null); } }} /><button class="btn" style="min-height:44px;" onClick=${async () => { await db.update('chats', renaming.id, { name: renaming.name.trim() || 'Chat' }); setRenaming(null); }}>${t('Save')}</button><button class="small" onClick=${() => setRenaming(null)}>${t('Cancel')}</button></div>`}
     ${session && session.proposal && !session.proposal.done && !busy && html`<div class="strip amber">Waiting on you — one question open</div>`}

@@ -1,16 +1,16 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?vwrhfw7mjc';
-import { DefaultTasksSettings } from './ops.js?vwrhfw7mjc';
+import { html } from './h.js?vks63xujcw';
+import { DefaultTasksSettings } from './ops.js?vks63xujcw';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vwrhfw7mjc';
-import { Sheet, Chips, Field, Confirm, DateField } from './ui.js?vwrhfw7mjc';
-import { t, getLang, setLang } from './i18n.js?vwrhfw7mjc';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vwrhfw7mjc';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vks63xujcw';
+import { Sheet, Chips, Field, Confirm, DateField } from './ui.js?vks63xujcw';
+import { t, getLang, setLang } from './i18n.js?vks63xujcw';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vks63xujcw';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?vwrhfw7mjc';
-import * as db from './db.js?vwrhfw7mjc';
-import { runningVersion } from './update.js?vwrhfw7mjc';
-import { shrinkImage } from './ai.js?vwrhfw7mjc';
+import { applyTheme } from './theme.js?vks63xujcw';
+import * as db from './db.js?vks63xujcw';
+import { runningVersion } from './update.js?vks63xujcw';
+import { shrinkImage } from './ai.js?vks63xujcw';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -270,6 +270,9 @@ export function ExpenseDetail({ S, id, onClose, onEdit, toast }) {
 
 // ---------- settings ----------
 export function Settings({ S, onClose, toast }) {
+  // The chosen appearance is kept here so the button follows the tap at once. It used to be read back from storage on the
+  // next redraw, and the only thing that caused a redraw was the "Saved" message appearing or going away seconds later.
+  const [theme, setTheme] = useState(localStorage.getItem('casa.theme') || 'light');
   const [tab, setTab] = useState('houses');
   const [inv, setInv] = useState({ email: '', role: 'manager' });
   const [restoreList, setRestoreList] = useState(false);
@@ -285,7 +288,7 @@ export function Settings({ S, onClose, toast }) {
     <section class="card"><h3 class="eyebrow">${t('Preferences')}</h3>
       <div class="form" style="gap:14px;">
         <${Field} label=${t('Language')}><${Chips} options=${[{ value: 'en', label: 'English' }, { value: 'fr', label: 'Français' }, { value: 'es', label: 'Español' }]} value=${getLang()} onChange=${l => { setLang(l); toast(t('Saved')); }} /><//>
-        <${Field} label=${t('Appearance')}><${Chips} options=${[{ value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }, { value: 'auto', label: t('Match phone') }]} value=${localStorage.getItem('casa.theme') || 'light'} onChange=${v => { localStorage.setItem('casa.theme', v); applyTheme(); toast(t('Saved')); }} /><//>
+        <${Field} label=${t('Appearance')}><${Chips} options=${[{ value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }, { value: 'auto', label: t('Match phone') }]} value=${theme} onChange=${v => { localStorage.setItem('casa.theme', v); applyTheme(); setTheme(v); }} /><//>
       </div>
     </section>
     <${Chips} scroll options=${[['houses', t('Villas')], ['defaults', t('Check-in / out tasks')], ['people', t('Access')], ['agencies', t('Agencies')]].concat((S.schema || 0) >= 30 ? [['contacts', t('Contacts')], ['notes', t('Notes and rules')]] : []).concat([['facts', t('What it has learned')], ['removed', t('Removed and cancelled')], ['ai', t('Assistant usage')]]).map(([value, label]) => ({ value, label }))} value=${tab} onChange=${setTab} />

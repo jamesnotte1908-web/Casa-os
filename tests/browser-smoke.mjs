@@ -179,7 +179,39 @@ try {
   await page.screenshot({ path: path.join(SHOTS, 'operations.png') });
   console.log('ok  Operations: the filter buttons keep their height on a long page ->', path.join(SHOTS, 'operations.png'));
 
+  // A long sheet (the stay with its checklist): scrolled to its end, the title row with Close is still on screen and
+  // is what a tap there hits; a tap beside the sheet closes it.
+  await page.locator('.main').getByText('Alexander', { exact: true }).first().click();
+  await page.waitForSelector('.scrim .sheet', { timeout: 10000 });
+  await page.waitForTimeout(450);   // the sheet slides and fades in; look at it once it has arrived
+  const sheetState = await page.evaluate(async () => {
+    const sh = document.querySelector('.scrim .sheet');
+    const scrolls = sh.scrollHeight > sh.clientHeight + 100;
+    sh.scrollTop = sh.scrollHeight; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const head = sh.querySelector('.sheet-head'), btn = head.querySelector('button'), box = sh.getBoundingClientRect(), hb = head.getBoundingClientRect(), bb = btn.getBoundingClientRect();
+    const hit = document.elementFromPoint(bb.left + bb.width / 2, bb.top + bb.height / 2);
+    return { scrolls, scrolled: sh.scrollTop > 100, headTop: Math.round(hb.top - box.top), headFull: Math.round(hb.width) >= Math.round(box.width) - 2, closeOnScreen: bb.top >= box.top && bb.bottom <= window.innerHeight, hitIsClose: hit === btn, sheetTop: Math.round(box.top) };
+  });
+  assert.ok(sheetState.scrolls && sheetState.scrolled, 'the test sheet must be long enough to scroll, or it proves nothing: ' + JSON.stringify(sheetState));
+  assert.equal(sheetState.headTop, 0, 'the title row sits at the top of the sheet while its content is scrolled to the end');
+  assert.ok(sheetState.headFull, 'and spans its whole width, so nothing shows beside it');
+  assert.ok(sheetState.closeOnScreen && sheetState.hitIsClose, 'Close is on screen and is what a tap there reaches: ' + JSON.stringify(sheetState));
+  await page.screenshot({ path: path.join(SHOTS, 'sheet-scrolled.png') });
+  assert.ok(sheetState.sheetTop > 20, 'there is room beside the sheet to tap');
+  await page.mouse.click(195, Math.floor(sheetState.sheetTop / 2));      // a tap above the sheet, on the page behind it
+  await page.waitForFunction(() => !document.querySelector('.scrim'), null, { timeout: 5000 });
+  console.log('ok  a long sheet keeps its Close button in view, and a tap beside it closes it ->', path.join(SHOTS, 'sheet-scrolled.png'));
+
   await page.locator('button', { hasText: /^Settings$/ }).click();
+  // Settings scrolled to its end: Done is still on screen
+  const done = await page.evaluate(async () => {
+    const full = document.querySelector('.full');
+    const filler = document.createElement('div'); filler.style.height = '1500px'; filler.id = 'test-filler'; full.querySelector('.inner').appendChild(filler); // a Settings page as long as a real one gets
+    full.scrollTop = full.scrollHeight; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const btn = full.querySelector('.titlebar button'), b = btn.getBoundingClientRect(); const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    const r = { scrolled: full.scrollTop > 100, onScreen: b.top >= 0 && b.bottom <= window.innerHeight, hit: hit === btn }; full.scrollTop = 0; filler.remove(); return r;
+  });
+  assert.ok(done.scrolled && done.onScreen && done.hit, 'Settings: Done stays in view when scrolled to the end: ' + JSON.stringify(done));
   await page.locator('.chip', { hasText: /^Contacts$/ }).click();
   await page.waitForSelector('text=+34 611 222 333', { timeout: 10000 });
   await page.locator('.chip', { hasText: /^Assistant usage$/ }).click();

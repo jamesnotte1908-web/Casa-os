@@ -1,9 +1,21 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?vwrhfw7mjc';
+import { html } from './h.js?vks63xujcw';
 import { useState, useEffect } from 'preact/hooks';
 
+// A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
+// A form half filled in must not vanish by a slip of the thumb; it is closed with its own button.
+export const closeOnOutside = onClose => e => {
+  if (e.target !== e.currentTarget) return;
+  const sheet = e.currentTarget.querySelector('.sheet');
+  if (sheet && sheet.dataset && sheet.dataset.typed === '1') return;
+  onClose();
+};
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('input', e => { const sheet = e.target && e.target.closest ? e.target.closest('.sheet') : null; if (sheet && sheet.dataset) sheet.dataset.typed = '1'; }, true);
+}
+
 export function Sheet({ title, onClose, children }) {
-  return html`<div class="scrim" onClick=${e => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="scrim" onClick=${closeOnOutside(onClose)}>
     <div class="sheet">
       <div class="sheet-head"><h2>${title}</h2><button class="small" onClick=${onClose}>Close</button></div>
       ${children}

@@ -4,14 +4,14 @@
 // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
 // word "Saved" is only ever shown after the database has answered that the write succeeded.
 // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
-import { html } from './h.js?vwrhfw7mjc';
+import { html } from './h.js?vks63xujcw';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vwrhfw7mjc';
-import { Mic, Camera, Arrow } from './ui.js?vwrhfw7mjc';
-import * as db from './db.js?vwrhfw7mjc';
-import * as ai from './ai.js?vwrhfw7mjc';
-import { t, getLang } from './i18n.js?vwrhfw7mjc';
-import { useVoice, fmtClock } from './voice.js?vwrhfw7mjc';
+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vks63xujcw';
+import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vks63xujcw';
+import * as db from './db.js?vks63xujcw';
+import * as ai from './ai.js?vks63xujcw';
+import { t, getLang } from './i18n.js?vks63xujcw';
+import { useVoice, fmtClock } from './voice.js?vks63xujcw';
 import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -170,7 +170,7 @@ export function Chat2({ S, open, toast }) {
       </div>`}
       ${busy && html`<div class="working"><div class="typing"><span></span><span></span><span></span></div>${status ? html`<span class="statusline">${status}</span>` : null}</div>`}
     </div>
-    ${wrong && html`<div class="scrim" onClick=${e => { if (e.target === e.currentTarget) setWrong(null); }}><div class="sheet">
+    ${wrong && html`<div class="scrim" onClick=${closeOnOutside(() => setWrong(null))}><div class="sheet">
       <div class="sheet-head"><h2>${t('This was wrong')}</h2><button class="small" onClick=${() => setWrong(null)}>${t('Close')}</button></div>
       <p class="muted" style="margin:0 0 10px;">${t('Tell us in a few words what should have happened. The messages are sent along so it can be fixed.')}</p>
       <textarea class="input" rows="3" value=${wrong.note} onInput=${e => setWrong(Object.assign({}, wrong, { note: e.target.value }))} placeholder=${t('It picked the wrong booking')}></textarea>

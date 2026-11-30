@@ -1,5 +1,5 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?v8odubflep';
+import { html } from './h.js?v917h3z94w';
 import { useState, useEffect } from 'preact/hooks';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.

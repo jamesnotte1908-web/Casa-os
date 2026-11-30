@@ -4,14 +4,14 @@
 // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
 // word "Saved" is only ever shown after the database has answered that the write succeeded.
 // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
-import { html } from './h.js?v8odubflep';
+import { html } from './h.js?v917h3z94w';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?v8odubflep';
-import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?v8odubflep';
-import * as db from './db.js?v8odubflep';
-import * as ai from './ai.js?v8odubflep';
-import { t, getLang } from './i18n.js?v8odubflep';
-import { useVoice, fmtClock } from './voice.js?v8odubflep';
+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?v917h3z94w';
+import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?v917h3z94w';
+import * as db from './db.js?v917h3z94w';
+import * as ai from './ai.js?v917h3z94w';
+import { t, getLang } from './i18n.js?v917h3z94w';
+import { useVoice, fmtClock } from './voice.js?v917h3z94w';
 import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
 
 const MAX_PDF = 8 * 1024 * 1024;

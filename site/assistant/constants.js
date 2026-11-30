@@ -53,5 +53,6 @@ export const LIMITS = {
   summaryEvery: 12,          // refresh the running summary after this many new turns
   maxRentCents: 100000000,   // 1,000,000.00
   maxExpenseCents: 20000000, // 200,000.00
+  maxRemovalsPerMessage: 3,  // cards that remove or cancel a record, per owner message
   maxNights: 365
 };

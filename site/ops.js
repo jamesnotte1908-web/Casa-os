@@ -1,11 +1,11 @@
 // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
-import { html } from './h.js?v8odubflep';
+import { html } from './h.js?v917h3z94w';
 import { useState, useEffect } from 'preact/hooks';
-import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today } from './lib.js?v8odubflep';
-import { shrinkImage } from './ai.js?v8odubflep';
-import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?v8odubflep';
-import { t } from './i18n.js?v8odubflep';
-import * as db from './db.js?v8odubflep';
+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today } from './lib.js?v917h3z94w';
+import { shrinkImage } from './ai.js?v917h3z94w';
+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?v917h3z94w';
+import { t } from './i18n.js?v917h3z94w';
+import * as db from './db.js?v917h3z94w';
 import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
 const plainErr = e => db.plainError(e);
 const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };

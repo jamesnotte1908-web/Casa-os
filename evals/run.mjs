@@ -17,6 +17,7 @@ import { CASES } from './cases.mjs';
 import { MORE } from './more-cases.mjs';
 import { STAY_CASES } from './cases-stays.mjs';
 import { PAYMENT_CASES } from './cases-payments.mjs';
+import { MIXED_CASES } from './cases-mixed.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.pdf': 'application/pdf' };
@@ -34,7 +35,8 @@ export async function runCase(c, o) {
     const f = t.f;
     if (c.code) out.why = await c.code({ t, f });
     else {
-      const ideal = o.live ? null : (o.wrong ? c.wrong(f) : c.ideal(f));
+      // o.steps: another player for the model (evals/standin.mjs), given the case and the number of the owner's message
+      const ideal = o.live ? null : o.steps ? c.turns.map((_, i) => o.steps(c, i)) : (o.wrong ? c.wrong(f) : c.ideal(f));
       const turns = [];
       for (let i = 0; i < c.turns.length; i++) {
         const turn = c.turns[i];
@@ -59,7 +61,7 @@ export async function runCase(c, o) {
     out.pass = !out.why;
   } catch (e) { out.why = 'the run crashed: ' + String(e && e.message || e).slice(0, 300); }
   finally { if (t) await t.close().catch(() => {}); out.ms = Date.now() - started; }
-  if (out.pass) delete out.transcript; // transcripts are kept for failures: read them before changing anything
+  if (out.pass && !o.keep) delete out.transcript; // transcripts are kept for failures: read them before changing anything
   return out;
 }
 
@@ -111,7 +113,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const model = arg('model') || process.env.ANTHROPIC_CHAT_MODEL || 'claude-sonnet-5-5';
   const effort = arg('effort') || process.env.ANTHROPIC_EFFORT || 'medium';
   if (live && !process.env.ANTHROPIC_API_KEY) { console.error('Set ANTHROPIC_API_KEY in the environment for a live run (never in a file).'); process.exit(2); }
-  const cases = (arg('starter') ? CASES : CASES.concat(MORE, STAY_CASES, PAYMENT_CASES)).filter(c => !only || only.includes(c.id)); // --starter: only the 30 of the master prompt and the conversation
+  const cases = (arg('starter') ? CASES : CASES.concat(MORE, STAY_CASES, PAYMENT_CASES, MIXED_CASES)).filter(c => !only || only.includes(c.id)); // --starter: only the 30 of the master prompt and the conversation
   const jobs = []; for (let run = 1; run <= runs; run++) for (const c of cases) jobs.push({ c, run });
   const env = live ? { ANTHROPIC_CHAT_MODEL: model, ANTHROPIC_EFFORT: effort } : {};
   let done = 0;

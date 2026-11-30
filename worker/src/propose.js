@@ -18,6 +18,9 @@ import { fold, isUuid, remember, resolveVilla, villaNamed, stayLabel } from './t
 
 const no = text => ({ reject: text });
 const NO_VILLA = ctx => 'No villa: this is the All villas chat and the owner did not name one. Call ask_choice asking which villa, with these options: ' + ctx.pre.villas.map(v => v.name).join(' | ') + '.';
+// two values with the same content, whatever the order of their keys (the database hands a patch back with its keys sorted)
+const canon = v => Array.isArray(v) ? v.map(canon) : (v && typeof v === 'object') ? Object.keys(v).sort().reduce((o, k) => { o[k] = canon(v[k]); return o; }, {}) : v;
+const sameJson = (a, b) => JSON.stringify(canon(a || {})) === JSON.stringify(canon(b || {}));
 const villaName = (ctx, id) => { const v = ctx.pre.villas.find(x => x.id === id); return v ? v.name : (id ? 'unknown villa' : 'Shared, all villas'); };
 const eur = c => toolMoney(c);
 
@@ -580,6 +583,12 @@ export async function runWriteTool(ctx, name, input) {
     }
   } catch (e) { return fail('The records could not be checked (' + String(e && e.message || e).slice(0, 120) + '). Try the call once more; if it fails again, tell the owner.'); }
   if (built.reject) return fail(built.reject);
+  // The same card twice in one message (a sentence dictated twice, or the model repeating itself) would be saved twice.
+  const same = p => p.tool === name && p.action === action && (p.target_id || null) === (built.target || null) && sameJson(p.patch, built.patch);
+  if (ctx.proposals.some(same)) return fail('This is exactly the card you already showed for this message. One card is enough. If the owner really means two of the same, ask him.');
+  // "Delete all the expenses": never a wall of removal cards. A few at a time, each one the owner named.
+  const removes = a => a === 'delete' || a === 'cancel';
+  if (removes(action) && ctx.proposals.filter(p => removes(p.action)).length >= LIMITS.maxRemovalsPerMessage) return fail('That is more than ' + LIMITS.maxRemovalsPerMessage + ' removals for one message. Make no more removal cards. Tell the owner you remove a few records at a time, and ask which ones he means.');
   const card = { title: built.title || toolTitle(name, action), confirm: built.confirm || confirmLabel(name, action), subject: built.subject || '', rows: built.rows };
   let stored;
   try {

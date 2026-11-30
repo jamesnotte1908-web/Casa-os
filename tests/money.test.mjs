@@ -59,3 +59,27 @@ test('fix 20: the Worker keeps "350.50" as 350.50 (it used to become 35050)', ()
   assert.equal(p.fields.guest_count, 6);
   assert.equal(normalise({ fields: { amount: 'lots' } }).fields.amount, null);
 });
+
+// 30 November 2026, stand-in run of case 329: "three hundred and twenty euros, cash" was refused ("the amount 320 does
+// not appear in the owner's words"), the model then tried a one-button question, was refused again, and ended with
+// "I could not match the amount from your words. Please type it in numbers". Four rounds for nothing. The check that an
+// amount was really said by the owner now reads amounts written in words, in English, Spanish and French.
+test('an amount written in words counts as said by the owner', async () => {
+  const { wordAmounts } = await import('../site/assistant/money.js');
+  const cents = t => [...moneyCandidates(t)].sort((a, b) => a - b);
+  assert.deepEqual(cents('The pool guy Antonio came to Villa Sol, three hundred and twenty euros, cash'), [32000]);
+  assert.deepEqual(cents('two thousand five hundred'), [250000]);
+  assert.deepEqual(cents('a hundred euros'), [10000]);
+  assert.deepEqual(cents('Pagué a María ciento cincuenta euros en efectivo'), [15000]);
+  assert.deepEqual(cents('dos mil quinientos'), [250000]);
+  assert.deepEqual(cents('mil doscientos treinta y cuatro'), [123400]);
+  assert.deepEqual(cents('veinticinco'), [2500]);
+  assert.deepEqual(cents("J'ai payé quatre-vingt-quinze euros par carte"), [9500]);
+  assert.deepEqual(cents('soixante-dix-huit'), [7800]);
+  assert.deepEqual(cents('mille neuf cent quatre-vingt-dix-neuf'), [199900]);
+  assert.deepEqual(cents('six cent soixante et onze'), [67100]);
+  assert.deepEqual(cents('Paid Bob 280 cash and María one hundred'), [10000, 28000], 'figures and words in one message');
+  // strict on purpose: what is not clearly an amount is not one
+  assert.deepEqual(wordAmounts('two fifty'), [2, 50], '"two fifty" is not read as 250');
+  for (const none of ['the other one', 'I paid once and that is it', 'un plombier est venu', 'una vez', 'a grand piano', 'one of them']) assert.deepEqual(wordAmounts(none), [], none);
+});

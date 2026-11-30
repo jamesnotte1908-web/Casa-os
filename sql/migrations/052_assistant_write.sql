@@ -98,6 +98,18 @@ begin
                         from houses h where h.workspace_id = p_workspace), '[]'::jsonb),
     'agencies', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'commission_pct', (a.commission_bps / 100.0)::float8) order by a.name)
                           from agencies a where a.workspace_id = p_workspace), '[]'::jsonb),
+    -- Guests the records know as friends or family: every stay under that name was one that nobody paid for. The assistant
+    -- is told their names, so it never asks them who pays or who brought them. (Added 30 November 2026: it asked.)
+    'friends', coalesce((select jsonb_agg(f.name order by f.last_stay desc)
+                         from (select min(btrim(b.guest_name)) as name, max(b.arrival) as last_stay from bookings b
+                               where b.workspace_id = p_workspace and b.deleted_at is null and b.source is distinct from 'income' and coalesce(btrim(b.guest_name), '') <> ''
+                               group by lower(btrim(b.guest_name)) having bool_and(coalesce(b.friend, false))
+                               order by max(b.arrival) desc limit 40) f), '[]'::jsonb),
+    -- People with a role written on their contact card ("friend", "mum", "my brother"). The Worker reads the role.
+    'people', coalesce((select jsonb_agg(jsonb_build_object('name', c.name, 'role', c.role) order by c.name)
+                        from (select c.name, c.role from contacts c
+                              where c.workspace_id = p_workspace and c.deleted_at is null and c.kind in ('guest', 'other', 'owner') and coalesce(btrim(c.role), '') <> ''
+                              order by c.created_at desc limit 60) c), '[]'::jsonb),
     'rules', coalesce((select jsonb_agg(r.body order by r.created_at desc)
                        from (select n.body, n.created_at from notes n where n.workspace_id = p_workspace and n.kind = 'rule' and n.deleted_at is null
                              order by n.created_at desc limit 30) r), '[]'::jsonb),

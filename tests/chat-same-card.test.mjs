@@ -33,12 +33,25 @@ test('two different expenses to the same person in one message are two cards', a
   assert.deepEqual(r.proposals.map(p => p.patch.gross_cents).sort(), [15000, 18000]);
 });
 
-test('"delete all the expenses": the removal cards stop at ' + LIMITS.maxRemovalsPerMessage + ', the rest is refused', async () => {
+test('"delete all the expenses": many removals in one answer make no card at all, and the model is told to ask', async () => {
+  // what the stand-in model did on 30 November 2026: it listed the year's expenses and asked for fifteen removals at once.
+  // The first three used to get through, and it told the owner "I made cards for the three newest": three he never named.
   let seen = [];
   const r = await t.say('Delete all the expenses from this year, I will redo them',
-    [() => calls([use('find_expenses', { limit: 20 })]), body => calls(idsIn(results(body)[0]).slice(0, 8).map(id => rec('propose_expense', 'delete', id))), body => { seen = results(body); return text('I remove a few at a time. Which ones do you mean?'); }]);
+    [() => calls([use('find_expenses', { limit: 20 })]), body => calls(idsIn(results(body)[0]).slice(0, 8).map(id => rec('propose_expense', 'delete', id))), body => { seen = results(body); return text('That would be 15 expenses. Which ones do you mean?'); }]);
   assert.equal(r.status, 200);
+  assert.deepEqual(r.proposals, [], 'no removal card');
+  assert.equal(seen.length, 8);
+  assert.ok(seen.every(x => /^REJECTED: 8 removals at once\. None of them was made\. Never remove or cancel records in bulk/.test(x)), JSON.stringify(seen.map(x => x.slice(0, 50))));
+  assert.equal((await t.pendingCards()).filter(c => c.action === 'delete').length, 0);
+});
+
+test('up to ' + LIMITS.maxRemovalsPerMessage + ' removals the owner named are made; a fourth for the same message is refused', async () => {
+  let seen = [], ids = [];
+  const r = await t.say('Remove the two Endesa bills and the Movistar one, and the Aqualia one too',
+    [() => calls([use('find_expenses', { limit: 20 })]), body => { ids = idsIn(results(body)[0]); return calls(ids.slice(0, 3).map(id => rec('propose_expense', 'delete', id))); },
+      () => calls([rec('propose_expense', 'delete', ids[3])]), body => { seen = results(body); return text('Three removal cards are ready. Tell me the fourth again after these.'); }]);
   assert.equal(r.proposals.length, LIMITS.maxRemovalsPerMessage);
   assert.ok(r.proposals.every(p => p.action === 'delete'));
-  assert.equal(seen.filter(x => /^REJECTED: That is more than 3 removals/.test(x)).length, 5, 'the other five calls were refused: ' + JSON.stringify(seen.map(x => x.slice(0, 40))));
+  assert.match(seen[0], /^REJECTED: That is more than 3 removals/);
 });

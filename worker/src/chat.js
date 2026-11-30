@@ -12,7 +12,7 @@ import { RULES, mapFor } from './rules.js';
 import { rpc as supaRpc, SupaError } from './supa.js';
 import { callClaude, usageOf, describeApiError, DEFAULT_MODEL } from './anthropic.js';
 import { newTurn, runReadTool, fold, isUuid, flat } from './tools.js';
-import { runWriteTool } from './propose.js';
+import { runWriteTool, needlessStayQuestion, friendsOnRecord } from './propose.js';
 import { readInvoice } from './invoice.js';
 import { say, langCode, LANGUAGE_NAME, claimsSaved } from './strings.js';
 import { claudeTools, READ_TOOL_NAMES, PROPOSE_TOOL_NAMES, ASK_TOOL } from '../../site/assistant/registry.js';
@@ -165,7 +165,7 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     // ---- the request: fixed tools, fixed rules (cached), then the small changing map, then the conversation ----
     const h = history(turns);
     const system = [{ type: 'text', text: RULES, cache_control: { type: 'ephemeral' } },
-      { type: 'text', text: mapFor({ today, language: LANGUAGE_NAME[lang], ownerName: (user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name)) || null, chat: { villa: ctx.chatVilla }, villas: pre.villas, agencies: pre.agencies, rules: pre.rules, summary: pre.chat && pre.chat.summary, canWrite: pre.can_write }) }];
+      { type: 'text', text: mapFor({ today, language: LANGUAGE_NAME[lang], ownerName: (user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name)) || null, chat: { villa: ctx.chatVilla }, villas: pre.villas, agencies: pre.agencies, friends: [...friendsOnRecord(ctx).values()], rules: pre.rules, summary: pre.chat && pre.chat.summary, canWrite: pre.can_write }) }];
     const first = (h.notes.length ? h.notes.join('\n') + '\n\n' : '') + [text, attachmentText].filter(Boolean).join('\n\n');
     const mine = [{ role: 'user', content: first }]; // this turn's messages, appended to exactly as sent and received
     const tools = claudeTools();
@@ -204,6 +204,10 @@ export async function handleChat(env, req, user, body, ectx, emit) {
       // Lookups only read, and none depends on another one of the same round: they all start now and run side by side.
       // Cards are written one after another, in the order the model asked for them (a later one may be a duplicate of an
       // earlier one). Every result goes back in the model's order.
+      // "Delete all the expenses": more removals in one answer than fit in a message means the owner asked for a bulk
+      // removal. None of them is made (not the first three either: he did not name those), and the model is told to ask.
+      const removals = calls.filter(c => PROPOSE_TOOL_NAMES.includes(toolOf(c)) && /^(delete|cancel)$/.test(String((c.input && c.input.action) || '')));
+      const bulk = removals.length > LIMITS.maxRemovalsPerMessage;
       const reads = new Map();
       for (const call of calls) {
         const tool = toolOf(call);
@@ -219,9 +223,12 @@ export async function handleChat(env, req, user, body, ectx, emit) {
           const unique = [...new Set(options)];
           if (!q || unique.length < LIMITS.askOptionsMin || unique.length > LIMITS.askOptionsMax) out = { text: 'REJECTED: ask_choice needs one question and ' + LIMITS.askOptionsMin + ' to ' + LIMITS.askOptionsMax + ' different options. With a single possible answer, or an open question such as an amount or a name, ask in plain text instead.', isError: true };
           else if (question) out = { text: 'REJECTED: only one question per turn. The first one was shown.', isError: true };
+          else if (needlessStayQuestion(ctx, q, unique)) out = { text: 'REJECTED: ' + needlessStayQuestion(ctx, q, unique), isError: true };
           else { question = { text: q, options: unique }; ended = true; out = { text: 'The question is shown to the owner with buttons. Your turn is over; wait for his answer.' }; }
         } else if (READ_TOOL_NAMES.includes(tool)) {
           const r = await reads.get(call.id); if (r.error) throw r.error; out = r.out;
+        } else if (bulk && removals.includes(call)) {
+          out = { text: 'REJECTED: ' + removals.length + ' removals at once. None of them was made. Never remove or cancel records in bulk: tell the owner how many records that would be, and ask which ones he means (a vendor, a month, a villa, or one by one). At most ' + LIMITS.maxRemovalsPerMessage + ' removals fit in one message.', isError: true };
         } else if (PROPOSE_TOOL_NAMES.includes(tool)) {
           emit({ type: 'status', text: say(lang, 'status_card') });
           const had = ctx.proposals.length;

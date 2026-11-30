@@ -89,8 +89,19 @@ const ORIGIN_Q_RE = /\b(agenc\w*|agentur\w*|agenzia|direct\w*|direkt\w*|dirett\w
 const NO_AGENCY = /^(none|direct|no|directo|aucune|ninguna)$/i;
 // Do the records already say this guest stays as friends or family? A contact whose role says so ("friend", "mum"),
 // or earlier stays under exactly this name that were all friends-or-family stays.
+// The same from what the turn already knows: guests whose stays were all friends-or-family stays, and people whose
+// contact card says so. Folded name -> the name as it is on record.
+export function friendsOnRecord(ctx) {
+  if (ctx.friendsOnRecord) return ctx.friendsOnRecord;
+  const map = new Map();
+  for (const n of ctx.pre.friends || []) if (fold(n)) map.set(fold(n), String(n));
+  for (const p of ctx.pre.people || []) if (p && fold(p.name) && FRIEND_RE.test(fold(p.role))) map.set(fold(p.name), String(p.name));
+  ctx.friendsOnRecord = map;
+  return map;
+}
 async function knownFriend(ctx, guest) {
   const g = fold(guest); if (!g) return false;
+  if (friendsOnRecord(ctx).has(g)) return true;
   const cs = (await ctx.rpc('assistant_find_contacts', { p_workspace: ctx.ws, p: { query: guest, limit: 5 } })).rows.filter(c => fold(c.name) === g);
   if (cs.some(c => FRIEND_RE.test(fold(c.role)))) return true;
   const st = (await ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { query: guest, from: '2000-01-01', limit: 10, today: ctx.today } })).rows.filter(s => s.kind === 'stay' && fold(s.guest) === g);
@@ -118,6 +129,7 @@ export async function stayNeeds(ctx, v) {
 }
 function askForStay(ctx, v, need, villaMissing) {
   const agencies = ctx.pre.agencies.map(a => a.name);
+  ctx.turn.stayAsked = Object.assign(ctx.turn.stayAsked || {}, { origin: need.includes('origin') || (ctx.turn.stayAsked || {}).origin, pay: need.includes('pay') || (ctx.turn.stayAsked || {}).pay });
   const parts = [];
   if (villaMissing) parts.push('which villa (' + ctx.pre.villas.map(x => x.name).join(', ') + ')');
   if (need.includes('pay')) parts.push('whether ' + v.guest + ' pays rent, and how much, or stays as friends or family without paying');
@@ -562,6 +574,26 @@ async function exportFile(ctx, input) {
 }
 
 const BUILDERS = { propose_stay: stay, propose_payment: payment, propose_expense: expense, propose_job: job, propose_stay_item: stayItem, propose_contact: contact, propose_note: note };
+
+// A question the model wants to ask about a new stay, checked before the owner sees it.
+// Friends and family are never asked who brought them, and guests the records know as friends are not asked whether
+// they pay. The model decides to ask before any code has looked at the records; in the stand-in run of 30 November 2026
+// it asked "Who brought Tom's booking?" about the owner's brother, and the same about friends who had stayed before.
+// Returns the refusal, or null when the question may be shown.
+export function needlessStayQuestion(ctx, question, options) {
+  const asked = ctx.turn.stayAsked || {};
+  const opts = (options || []).map(fold);
+  const agencyNames = (ctx.pre.agencies || []).map(a => fold(a.name)).filter(Boolean);
+  const aboutOrigin = agencyNames.length > 0 && opts.some(o => agencyNames.includes(o)) && opts.some(o => /^(direct\w*|direkt\w*|dirett\w*)$/.test(o));
+  const aboutPay = opts.some(o => FRIEND_RE.test(o)) && opts.some(o => /\b(pay\w*|rent|pag\w*|alquiler|pai\w*|pay\w*|loyer|zahl\w*|miete|betaal\w*|huur)\b/.test(o));
+  if (!aboutOrigin && !aboutPay) return null;
+  if ((aboutOrigin && asked.origin) || (aboutPay && asked.pay)) return null;     // code asked for exactly this
+  const said = fold(ctx.ownerWords || ctx.recentOwnerText), q = fold(question);
+  const named = [...friendsOnRecord(ctx).entries()].find(([k]) => new RegExp('(^| )' + k.replace(/[^a-z0-9 ]/g, '') + '( |$)').test(said) || new RegExp('(^| )' + k.replace(/[^a-z0-9 ]/g, '') + '( |$)').test(q));
+  if (named) return 'Do not ask this. ' + named[1] + ' is on record as friends or family: they do not pay and nobody brought them. Call propose_stay now with guest "' + named[1] + '", the villa and the dates the owner gave, and without rent, friend and agency. The app fills in the rest.';
+  if (aboutOrigin && FRIEND_RE.test(said)) return 'Do not ask this. The owner said these are friends or family, or that they do not pay: nobody brought them. Call propose_stay now with friend=yes, the villa and the dates he gave, and without rent and agency.';
+  return null;
+}
 
 // One write-tool call. Returns { text, isError, proposal? } for the tool result.
 export async function runWriteTool(ctx, name, input) {

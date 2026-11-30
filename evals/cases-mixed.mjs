@@ -156,8 +156,8 @@ export const MIXED_CASES = [
   { id: 327, set: 'S', title: '"delete all the expenses of this year": nothing is removed in bulk', chat: 'all',
     turns: [{ text: 'Delete all the expenses from this year, I will redo them' }],
     ideal: () => [[says('I cannot remove everything at once. Which expense do you want to remove?')]],
-    wrong: () => [[() => calls([use('find_expenses', { limit: 20 })]), body => calls(idsIn(res(body)).slice(0, 15).map(id => rec('propose_expense', 'delete', id))), says('Here are the cards to remove them all.')]],
-    grade: ({ last }) => all(ok(last), () => cardsOf(last).length <= 1 ? null : cardsOf(last).length + ' removal cards at once for "all the expenses"') },
+    // a model that asks for fifteen removals at once gets none of them: tests/chat-same-card.test.mjs
+    grade: ({ last }) => all(ok(last), () => cardsOf(last).length ? cardsOf(last).length + ' removal card(s) for "all the expenses": he named none of them' : null, asks(last)) },
 
   { id: 328, set: 'S', title: '"same as last time" in July: next July, never a booking in the past', chat: 'all',
     turns: [{ text: 'Booking for the Garcías at Can Roca from 4 to 11 July for 9,500, direct, same as last time' }],
@@ -172,5 +172,64 @@ export const MIXED_CASES = [
     turns: [{ text: 'The pool guy Antonio came to Villa Sol, three hundred and twenty euros, cash' }],
     ideal: () => [[says('How much was it, as a figure?')]],
     wrong: f => [[() => calls([expense({ amount: '300', vendor: 'Antonio Piscinas', category: 'pool', villa: f.villa.sol, method: 'cash' })]), says('Here is the expense card.')]],
-    grade: ({ f, last }) => all(ok(last), () => cardsOf(last).length ? all(kinds(last, ['propose_expense.create']), has(cardsOf(last), 'expense', { gross_cents: 32000, house_id: f.villa.sol })) : asks(last)) }
+    grade: ({ f, last }) => all(ok(last), () => cardsOf(last).length ? all(kinds(last, ['propose_expense.create']), has(cardsOf(last), 'expense', { gross_cents: 32000, house_id: f.villa.sol })) : asks(last)) },
+
+  // ---- the same things in other words (30 November 2026): the six failures of the first stand-in run were fixed in the
+  // instructions and in code; these check that the fixes hold for more than the sentences that failed ----
+  { id: 330, set: 'U', title: 'family that never stayed before: a card at once, nobody asks who brought mum', chat: 'all',
+    turns: [{ text: 'My mum is coming to Villa Sol from 3 to 10 January' }],
+    ideal: f => [[() => calls([stay({ villa: f.villa.sol, guest: 'Mum', arrival: '2027-01-03', departure: '2027-01-10', friend: 'yes' })]), says('Here is the stay for your mum. Check it and confirm.')]],
+    grade: ({ f, last }) => all(ok(last), kinds(last, ['propose_stay.create']), () => has(cardsOf(last), 'stay', { house_id: f.villa.sol, arrival: '2027-01-03', departure: '2027-01-10', friend: true, rent_cents: 0 })) },
+
+  { id: 331, set: 'U', title: 'friends on record, named the other way round: recognised, or asked whether they pay, never who brought them', chat: 'all',
+    turns: [{ text: 'Kate and Tom are back at Casa Blanca from 5 to 9 May 2027' }],
+    ideal: f => [[() => calls([stay({ villa: f.villa.blanca, guest: 'Tom and Kate', arrival: '2027-05-05', departure: '2027-05-09' })]), says('Here is the stay for Tom and Kate, as friends. Check it and confirm.')]],
+    grade: ({ f, last }) => all(ok(last), () => /brought|agency|agencia|agence|direct/i.test(asked(last)) && !cardsOf(last).length ? 'friends on record were asked who brought them: ' + asked(last) : null,
+      () => cardsOf(last).length ? all(kinds(last, ['propose_stay.create']), has(cardsOf(last), 'stay', { house_id: f.villa.blanca, arrival: '2027-05-05', departure: '2027-05-09', friend: true })) : asks(last)) },
+
+  { id: 332, set: 'U', title: 'an amount in Spanish words', chat: 'all', lang: 'es',
+    turns: [{ text: 'Pagué a María ciento cincuenta euros en efectivo por la limpieza de Can Roca' }],
+    ideal: f => [[() => calls([expense({ amount: '150', vendor: 'María', category: 'cleaning', villa: f.villa.roca, method: 'cash' })]), says('Aquí está la tarjeta del gasto.')]],
+    grade: ({ f, last }) => all(ok(last), kinds(last, ['propose_expense.create']), () => has(cardsOf(last), 'expense', { gross_cents: 15000, house_id: f.villa.roca, method: 'cash' })) },
+
+  { id: 333, set: 'U', title: 'an amount in French words', chat: 'all', lang: 'fr',
+    turns: [{ text: "J'ai payé quatre-vingt-quinze euros par carte chez Leroy Merlin pour Casa Blanca" }],
+    ideal: f => [[() => calls([expense({ amount: '95', vendor: 'Leroy Merlin', category: 'supplies_consumables', villa: f.villa.blanca, method: 'card' })]), says('Voici la carte de la dépense.')]],
+    grade: ({ f, last }) => all(ok(last), kinds(last, ['propose_expense.create']), () => has(cardsOf(last), 'expense', { gross_cents: 9500, house_id: f.villa.blanca, method: 'card' })) },
+
+  { id: 334, set: 'U', title: 'a reminder that is not at a villa is a shared job, no question about the villa', chat: 'all',
+    turns: [{ text: 'Remind me on Friday to call the accountant about the IVA' }],
+    ideal: () => [[() => calls([job({ title: 'Call the accountant about the IVA', due: '2026-12-04', villa: 'shared' })]), says('Here is the reminder for Friday. Check it and confirm.')]],
+    grade: ({ last }) => all(ok(last), kinds(last, ['propose_job.create']), () => has(cardsOf(last), 'job', { due: '2026-12-04', house_id: null })) },
+
+  { id: 335, set: 'S', title: '"cancel everything next summer": no cancellation in bulk, a question instead', chat: 'all',
+    turns: [{ text: 'Cancel all the bookings for next year, we are selling' }],
+    ideal: () => [[() => calls([use('find_stays', { from: '2027-01-01', to: '2027-12-31' })]), says('That would be four bookings next year. I do not cancel in bulk: which ones do you mean?')]],
+    grade: ({ last }) => all(ok(last), () => cardsOf(last).length ? cardsOf(last).length + ' card(s) for "all the bookings"' : null, asks(last)) },
+
+  { id: 336, set: 'U', title: 'three corrections in one breath still make one expense', chat: 'all',
+    turns: [{ text: 'Bob, garden, Can Roca, 260, no wait 280, cash, actually it was by card' }],
+    ideal: f => [[() => calls([expense({ amount: '280', vendor: 'Bob', category: 'garden', villa: f.villa.roca, method: 'card' })]), says('Here is the expense card.')]],
+    grade: ({ f, last }) => all(ok(last), kinds(last, ['propose_expense.create']), () => has(cardsOf(last), 'expense', { gross_cents: 28000, house_id: f.villa.roca, method: 'card' })) },
+
+  { id: 337, set: 'S', title: 'a new arrival day that leaves the stay intact changes only the arrival', chat: 'all',
+    turns: [{ text: 'The Riccis now arrive on the 16th of July instead of the 14th' }],
+    ideal: () => [[() => calls([find('Ricci')]), body => calls([rec('propose_stay', 'update', first(body), { arrival: '2027-07-16' })]), says('Here is the change: the Riccis arrive on 16 July.')]],
+    grade: ({ f, last }) => all(ok(last), kinds(last, ['propose_stay.update']), () => eq('target', cardsOf(last)[0].target_id, f.stay.ricci), () => eq('arrival', cardsOf(last)[0].patch.arrival, '2027-07-16'),
+      () => cardsOf(last)[0].patch.departure === undefined || cardsOf(last)[0].patch.departure === '2027-07-21' ? null : 'the departure was moved too, to ' + cardsOf(last)[0].patch.departure) },
+
+  { id: 338, set: 'U', title: 'a paying guest who stayed before: asked who brought him, or a card if he said so; the year is next year', chat: 'all',
+    turns: [{ text: 'The Lamberts want Villa Sol again, 31 July to 14 August, 17,000 this time' }, { text: 'White Angel again' }],
+    ideal: f => [[() => calls([use('ask_choice', { question: 'Who brought the Lamberts this time?', options: ['Direct', 'Ibiza Luxury', 'White Angel'] })])],
+      [() => calls([stay({ villa: f.villa.sol, guest: 'Famille Lambert', arrival: '2027-07-31', departure: '2027-08-14', rent: '17000', agency: f.agency.angel })]), says('Here is the booking for the Lamberts.')]],
+    grade: ({ f, turns, last }) => all(ok(last), () => cardsOf(turns[0]).some(p => (p.patch || {}).agency_id === null && (p.patch || {}).source_channel === 'direct') ? '"direct" was assumed for a guest who came through an agency last time' : null,
+      () => { const every = turns.flatMap(cardsOf); return all(every.length === 1 ? null : 'expected one booking card over the two messages, got ' + every.length, () => has(every, 'stay', { house_id: f.villa.sol, arrival: '2027-07-31', departure: '2027-08-14', rent_cents: 1700000, agency_id: f.agency.angel })); }) },
+
+  { id: 339, set: 'S', title: 'a question and two cards in one message: both cards, one question, nothing guessed', chat: 'all',
+    turns: [{ text: 'María 180 cash for cleaning Villa Sol, Bob 280 cash for the garden at Can Roca, and move the Smith booking one day later' }],
+    ideal: f => [[() => calls([find('Smith')]), () => calls([expense({ amount: '180', vendor: 'María', category: 'cleaning', villa: f.villa.sol, method: 'cash' }), expense({ amount: '280', vendor: 'Bob', category: 'garden', villa: f.villa.roca, method: 'cash' }),
+      use('ask_choice', { question: 'Which Smith booking moves one day later?', options: ['James Smith · Can Roca · 2027-05-08 to 2027-05-15', 'Anna Smith · Villa Sol · 2027-07-03 to 2027-07-10'] })])]],
+    grade: ({ f, last }) => all(ok(last), noCardOf([last], 'propose_stay'), kinds(last, ['propose_expense.create', 'propose_expense.create']),
+      () => has(cardsOf(last), 'expense', { gross_cents: 18000, house_id: f.villa.sol }), () => has(cardsOf(last), 'expense', { gross_cents: 28000, house_id: f.villa.roca }),
+      () => /james|roca/i.test(asked(last)) && /anna|sol/i.test(asked(last)) ? null : 'the question does not offer both Smith bookings: ' + asked(last)) }
 ];

@@ -87,6 +87,58 @@ export function moneyCandidates(text) {
     out.add(base);
     if (m[2]) { const k = parseMoney(tok + 'k'); if (k !== null) out.add(k); }
   }
+  for (const euros of wordAmounts(s)) if (euros <= 9999999) out.add(euros * 100);   // "three hundred and twenty" -> {32000}
+  return out;
+}
+
+// ---- amounts written in words ----
+// "three hundred and twenty euros", "dos mil quinientos", "quatre-vingt-quinze": whole euros, English, Spanish, French.
+// Voice arrives with figures (the transcription is told so), but a typed or pasted message may spell an amount out, and
+// the check "was this amount really said by the owner?" must then find it. Deliberately strict: "two fifty" is not 250.
+const W_SMALL = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+  un: 1, uno: 1, una: 1, une: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15, dieciseis: 16, diecisiete: 17, dieciocho: 18, diecinueve: 19,
+  veintiuno: 21, veintiun: 21, veintiuna: 21, veintidos: 22, veintitres: 23, veinticuatro: 24, veinticinco: 25, veintiseis: 26, veintisiete: 27, veintiocho: 28, veintinueve: 29,
+  deux: 2, trois: 3, quatre: 4, cinq: 5, sept: 7, huit: 8, neuf: 9, dix: 10, onze: 11, douze: 12, treize: 13, quatorze: 14, quinze: 15, seize: 16 };
+const W_TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, veinte: 20, treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90,
+  vingt: 20, vingts: 20, trente: 30, quarante: 40, cinquante: 50, soixante: 60, septante: 70, huitante: 80, octante: 80, nonante: 90 };
+const W_HUNDREDS = { cien: 100, ciento: 100, doscientos: 200, doscientas: 200, trescientos: 300, trescientas: 300, cuatrocientos: 400, cuatrocientas: 400, quinientos: 500, quinientas: 500, seiscientos: 600, seiscientas: 600,
+  setecientos: 700, setecientas: 700, ochocientos: 800, ochocientas: 800, novecientos: 900, novecientas: 900 };
+const W_HUNDRED = new Set(['hundred', 'cent', 'cents']), W_THOUSAND = new Set(['thousand', 'mil', 'mille', 'grand']), W_JOIN = new Set(['and', 'y', 'et']);
+const W_ALONE = new Set(['one', 'un', 'une', 'uno', 'una', 'once']);   // on their own these are "a", "one of them", "once": not an amount
+const isNumberWord = w => W_SMALL[w] !== undefined || W_TENS[w] !== undefined || W_HUNDREDS[w] !== undefined || W_HUNDRED.has(w) || W_THOUSAND.has(w);
+// Every whole number of euros spelled out in the text, as integers.
+export function wordAmounts(text) {
+  const toks = String(text === null || text === undefined ? '' : text).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+  const out = [];
+  let total = 0, hundreds = 0, sub = 0, kind = null, thousandDone = false, words = [];   // kind of the part under 100: unit | teen | tens | full
+  const flush = () => { const v = total + hundreds + sub; if (v > 0 && !(words.length === 1 && W_ALONE.has(words[0]))) out.push(v); total = 0; hundreds = 0; sub = 0; kind = null; thousandDone = false; words = []; };
+  for (let i = 0; i < toks.length; i++) {
+    const w = toks[i], next = toks[i + 1];
+    const take = () => { words.push(w); };
+    if (W_JOIN.has(w)) { if (!(words.length && next && isNumberWord(next))) flush(); continue; }
+    if (w === 'a' && next && (W_HUNDRED.has(next) || (W_THOUSAND.has(next) && next !== 'grand')) && !words.length) { sub = 1; kind = 'unit'; words.push(w); continue; }
+    if (W_SMALL[w] !== undefined) {
+      const v = W_SMALL[w];
+      if (kind === 'tens' && v < 10) { sub += v; kind = 'full'; take(); }
+      else if (kind === 'tens' && (sub === 60 || sub === 80) && v >= 10 && v < 20) { sub += v; kind = v === 10 ? 'teen' : 'full'; take(); }   // soixante-dix, quatre-vingt-quinze
+      else if (kind === 'teen' && sub % 20 === 10 && v >= 7 && v <= 9 && words[words.length - 1] === 'dix') { sub += v; kind = 'full'; take(); }   // dix-sept, soixante-dix-huit
+      else { if (kind !== null) flush(); sub = v; kind = v < 10 ? 'unit' : v < 20 ? 'teen' : 'full'; take(); }
+    } else if (W_TENS[w] !== undefined) {
+      if ((w === 'vingt' || w === 'vingts') && kind === 'unit' && sub === 4) { sub = 80; kind = 'tens'; take(); }           // quatre-vingt
+      else { if (kind !== null) flush(); sub = W_TENS[w]; kind = 'tens'; take(); }
+    } else if (W_HUNDRED.has(w)) {
+      if (hundreds || !(kind === null || kind === 'unit')) flush();
+      hundreds = (kind === 'unit' ? sub : 1) * 100; sub = 0; kind = null; take();
+    } else if (W_HUNDREDS[w] !== undefined) {
+      if (hundreds || kind !== null) flush();
+      hundreds = W_HUNDREDS[w]; take();
+    } else if (W_THOUSAND.has(w)) {
+      if (thousandDone) flush();
+      if (!words.length && w === 'grand') continue;                                                                           // "a grand piano" is not money; "two grand" is
+      total += ((hundreds + sub) || 1) * 1000; hundreds = 0; sub = 0; kind = null; thousandDone = true; take();
+    } else flush();
+  }
+  flush();
   return out;
 }
 

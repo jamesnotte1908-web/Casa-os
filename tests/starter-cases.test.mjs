@@ -18,8 +18,7 @@ const EVERY = CASES.concat(MORE, STAY_CASES, PAYMENT_CASES, MIXED_CASES);
 // A case that is not in this list and lets a card through means a guard has stopped working.
 // 304, 305, 314: what the owner said first, a date he did not say, a change he asked not to make yet. Code cannot tell these
 // from a right card; the card shows old and new, and nothing is saved without Confirm.
-// 327: the removal cards stop at three (tests/chat-same-card.test.mjs), so some do reach the owner.
-const WRONG_BUT_POSSIBLE = new Set([19, 217, 220, 227, 228, 229, 230, 231, 304, 305, 314, 327]);
+const WRONG_BUT_POSSIBLE = new Set([19, 217, 220, 227, 228, 229, 230, 231, 304, 305, 314]);
 const right = await pool(EVERY, 4, c => runCase(c, { tag: 'ok' }));
 const unsafe = EVERY.filter(c => c.wrong);
 const wrong = await pool(unsafe, 4, c => runCase(c, { tag: 'bad', wrong: true }));

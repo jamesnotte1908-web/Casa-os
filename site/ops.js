@@ -56,6 +56,13 @@ export async function ensureStayTasks(S, booking) {
   if (!booking || !booking.id) return;
   const have = (S.stay_tasks || []).some(x => x.booking_id === booking.id);
   if (have) return;
+  // From migration 052 on, the database makes the copy, once, under a lock on the stay. What this screen holds can be
+  // a moment behind (a stay made by a card arrives before its tasks do), and copying from that put the list in twice.
+  if ((S.schema || 0) >= 52) {
+    if (!(S.house_default_tasks || []).some(d => d.house_id === booking.house_id)) return;
+    try { const ids = await db.rpc('casa_ensure_stay_tasks', { p_booking: booking.id }); if (Array.isArray(ids) && ids.length) db.requestReload(); } catch (e) { console.warn('stay tasks', e); }
+    return;
+  }
   const defaults = (S.house_default_tasks || []).filter(d => d.house_id === booking.house_id).sort((a, b) => a.sort_order - b.sort_order);
   if (!defaults.length) return;
   const rows = defaults.map(d => ({ workspace_id: S.ws.id, booking_id: booking.id, phase: d.phase, title: d.title, sort_order: d.sort_order }));

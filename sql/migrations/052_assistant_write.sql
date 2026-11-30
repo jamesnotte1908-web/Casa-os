@@ -202,6 +202,32 @@ language sql stable security invoker set search_path = public, pg_temp as $$
 $$;
 
 -- ---------- proposals ----------
+-- "Did this record change?" compares whole rows, without two columns that say nothing about its content:
+-- updated_at (it moves on every write, also one that changes nothing) and guest_id (linking a stay to a guest record,
+-- which a preference card does, is not a change to the stay). Without this, confirming "he is vegan" made the
+-- payment card of the same message stale. (Review, 29 November 2026.)
+create or replace function public.casa_cmp(j jsonb) returns jsonb
+language sql immutable as $$ select case when j is null or jsonb_typeof(j) <> 'object' then j else j - 'updated_at' - 'guest_id' end $$;
+
+-- A villa's default checklist is copied onto a stay ONCE, here, under a lock on the stay. The site used to do the copy
+-- itself from what it had on screen, so a stay made by a card (which copies the list in the same write) got the list
+-- a second time on every device that had Operations open, and one prep task added by chat stopped the list from ever
+-- arriving. From schema 52 the site calls this function instead. Returns the ids it inserted (none on a second call).
+create or replace function public.casa_ensure_stay_tasks(p_booking uuid) returns uuid[]
+language plpgsql security invoker set search_path = public, pg_temp as $fn$
+declare b bookings; v_ids uuid[];
+begin
+  select * into b from bookings where id = p_booking for update;
+  if not found then return array[]::uuid[]; end if;
+  if exists (select 1 from stay_tasks t where t.booking_id = p_booking) then return array[]::uuid[]; end if;
+  with ins as (
+    insert into stay_tasks (workspace_id, booking_id, phase, title, sort_order)
+    select b.workspace_id, b.id, d.phase, d.title, d.sort_order from house_default_tasks d where d.house_id = b.house_id order by d.sort_order
+    returning id)
+  select array_agg(id) into v_ids from ins;
+  return coalesce(v_ids, array[]::uuid[]);
+end $fn$;
+
 create or replace function public.assistant_propose(p jsonb) returns jsonb
 language plpgsql security invoker set search_path = public, pg_temp as $fn$
 declare
@@ -216,7 +242,7 @@ begin
     v_now := public.assistant_row(v_table, v_target);
     if v_now is null then raise exception 'the record this card is about was not found' using errcode = 'CASA2'; end if;
     if v_now ->> 'workspace_id' is distinct from v_ws::text then raise exception 'that record belongs to another workspace' using errcode = '42501'; end if;
-    if v_before is null or v_now is distinct from v_before then raise exception 'the record changed while the card was being prepared' using errcode = 'CASA3', hint = 'Look the record up again and propose again.'; end if;
+    if v_before is null or public.casa_cmp(v_now) is distinct from public.casa_cmp(v_before) then raise exception 'the record changed while the card was being prepared' using errcode = 'CASA3', hint = 'Look the record up again and propose again.'; end if;
   end if;
   insert into assistant_proposals (workspace_id, chat_id, turn_id, tool, action, target_table, target_id, before, patch, summary, card, warnings, created_by)
   values (v_ws, p ->> 'chat_id', public.casa_uuid(p ->> 'turn_id'), p ->> 'tool', p ->> 'action', v_table, v_target, v_before,
@@ -257,16 +283,17 @@ begin
         'status', coalesce(nullif(p ->> 'status', ''), 'option'), 'source', 'chat', 'created_by', auth.uid());
       v := public.casa_insert('bookings', v_row, public.casa_cols('bookings'));
       v_id := (v ->> 'id')::uuid;
-      with ins as (
-        insert into stay_tasks (workspace_id, booking_id, phase, title, sort_order)
-        select ws, v_id, d.phase, d.title, d.sort_order from house_default_tasks d where d.house_id = (v ->> 'house_id')::uuid
-        returning id)
-      select array_agg(id) into v_ids from ins;
+      v_ids := public.casa_ensure_stay_tasks(v_id);
       return jsonb_build_object('table', 'bookings', 'id', v_id, 'after', v, 'created_agency_id', case when v_created then v_agency end, 'prep_task_ids', coalesce(to_jsonb(v_ids), '[]'::jsonb));
     elsif pr.action = 'update' then
       v_row := p;
       if p ? 'rent_cents' or p ? 'commission_bps' or p ? 'friend' then
         if coalesce((coalesce(p -> 'friend', pr.before -> 'friend'))::boolean, false) then
+          -- What the card shows is what is written. A card that sets a rent or a commission on a friends-or-family
+          -- stay without also making it a paying stay is refused; it is never "saved" with 0 in place of the rent.
+          if coalesce((p ->> 'rent_cents')::bigint, 0) > 0 or coalesce(nullif(p ->> 'commission_bps', '')::integer, 0) > 0 then
+            raise exception 'a friends-or-family stay has no rent or commission; say that it is a paying stay now' using errcode = '23514';
+          end if;
           v_row := v_row || jsonb_build_object('rent_cents', 0, 'commission_bps', null, 'commission_cents', 0);
         else
           v_rent := coalesce((p ->> 'rent_cents')::bigint, (pr.before ->> 'rent_cents')::bigint, 0);
@@ -342,6 +369,9 @@ begin
   elsif pr.tool = 'propose_job' then
     if coalesce(pr.target_table, p ->> 'table', 'tasks') = 'stay_tasks' then
       if pr.action = 'create' then
+        -- the villa's own checklist first, if this stay does not have it yet: a task added by chat must not be the
+        -- reason the checklist never arrives
+        perform public.casa_ensure_stay_tasks((p ->> 'booking_id')::uuid);
         v := public.casa_insert('stay_tasks', (p - 'table') || jsonb_build_object('workspace_id', ws,
                'sort_order', coalesce((select max(s.sort_order) + 1 from stay_tasks s where s.booking_id = (p ->> 'booking_id')::uuid), 1)), public.casa_cols('stay_tasks'));
         return jsonb_build_object('table', 'stay_tasks', 'id', (v ->> 'id')::uuid, 'after', v);
@@ -403,8 +433,15 @@ begin
         return jsonb_build_object('table', pr.target_table, 'id', pr.target_id, 'after', v, 'changed', (select coalesce(jsonb_agg(k), '[]'::jsonb) from jsonb_object_keys(p - 'table' - 'item_type') k));
       elsif pr.action = 'delete' then
         if pr.target_table not in ('guest_services', 'stay_events', 'guest_requests') then raise exception 'cannot remove from %', pr.target_table; end if;
+        -- An event takes its preparation tasks with it (the database removes them) and lets go of its services.
+        -- Both are kept with the card, so that Undo brings back the whole event and not an empty one.
+        if pr.target_table = 'stay_events' then
+          select coalesce(jsonb_agg(to_jsonb(t) order by t.sort_order, t.created_at), '[]'::jsonb) into v_prev from stay_tasks t where t.event_id = pr.target_id;
+          select coalesce(jsonb_agg(gs.id), '[]'::jsonb) into v_set from guest_services gs where gs.event_id = pr.target_id;
+        end if;
         execute format('delete from %I where id = $1', pr.target_table) using pr.target_id;
-        return jsonb_build_object('table', pr.target_table, 'id', pr.target_id, 'after', null, 'deleted', true);
+        return jsonb_build_object('table', pr.target_table, 'id', pr.target_id, 'after', null, 'deleted', true)
+               || case when pr.target_table = 'stay_events' then jsonb_build_object('event_tasks', v_prev, 'event_services', v_set) else '{}'::jsonb end;
       end if;
     end if;
 
@@ -426,19 +463,26 @@ begin
         end if;
       end if;
       v := public.casa_insert('contacts', (p - 'commission_bps') || jsonb_build_object('workspace_id', ws, 'agency_id', v_agency), public.casa_cols('contacts'));
-      return jsonb_build_object('table', 'contacts', 'id', (v ->> 'id')::uuid, 'after', v, 'created_agency_id', case when v_created then v_agency end, 'agency_prev', v_prev);
+      return jsonb_build_object('table', 'contacts', 'id', (v ->> 'id')::uuid, 'after', v, 'created_agency_id', case when v_created then v_agency end, 'agency_prev', v_prev,
+                                'agency_after', case when v_prev is not null then public.assistant_row('agencies', v_agency) end);
     elsif pr.action = 'update' then
       v_agency := public.casa_uuid(pr.before ->> 'agency_id');
-      if p ? 'commission_bps' then
-        if v_agency is null then raise exception 'only an agency has a commission'; end if;
-        select jsonb_build_object('agency_id', a.id, 'commission_bps', a.commission_bps) into v_prev from agencies a where a.id = v_agency;
-        update agencies set commission_bps = nullif(p ->> 'commission_bps', '')::integer where id = v_agency;
+      if p ? 'commission_bps' and v_agency is null then raise exception 'only an agency has a commission'; end if;
+      if v_agency is not null and (p ? 'commission_bps' or p ? 'name') then
+        -- what the agency was, so that Undo can put back everything this card changes on it (the name too)
+        select jsonb_build_object('agency_id', a.id) || case when p ? 'commission_bps' then jsonb_build_object('commission_bps', a.commission_bps) else '{}'::jsonb end
+                                                     || case when p ? 'name' then jsonb_build_object('name', a.name) else '{}'::jsonb end
+          into v_prev from agencies a where a.id = v_agency;
+        update agencies set commission_bps = case when p ? 'commission_bps' then nullif(p ->> 'commission_bps', '')::integer else commission_bps end,
+                            name = case when p ? 'name' then p ->> 'name' else name end
+         where id = v_agency;
         if not found then raise exception 'the agency was not found, or you may not change it' using errcode = '42501'; end if;
       end if;
-      if p ? 'name' and v_agency is not null then update agencies set name = p ->> 'name' where id = v_agency; end if;
       v_row := (p - 'commission_bps') || jsonb_build_object('updated_at', now());
       v := public.casa_update('contacts', pr.target_id, v_row, public.casa_cols('contacts'));
-      return jsonb_build_object('table', 'contacts', 'id', pr.target_id, 'after', v, 'agency_prev', v_prev, 'changed', (select coalesce(jsonb_agg(k), '[]'::jsonb) from jsonb_object_keys(v_row) k));
+      return jsonb_build_object('table', 'contacts', 'id', pr.target_id, 'after', v, 'agency_prev', v_prev,
+                                'agency_after', case when v_prev is not null then public.assistant_row('agencies', v_agency) end,
+                                'changed', (select coalesce(jsonb_agg(k), '[]'::jsonb) from jsonb_object_keys(v_row) k));
     elsif pr.action = 'delete' then
       v := public.casa_update('contacts', pr.target_id, jsonb_build_object('deleted_at', now()), public.casa_cols('contacts'));
       return jsonb_build_object('table', 'contacts', 'id', pr.target_id, 'after', v, 'changed', '["deleted_at"]'::jsonb);
@@ -474,7 +518,7 @@ begin
 
   if pr.target_id is not null then
     v_now := public.assistant_row(pr.target_table, pr.target_id);
-    if v_now is null or v_now is distinct from pr.before then
+    if v_now is null or public.casa_cmp(v_now) is distinct from public.casa_cmp(pr.before) then
       update assistant_proposals set status = 'expired', decided_at = now(), decided_by = auth.uid(), result = jsonb_build_object('reason', 'stale') where id = p_id;
       return jsonb_build_object('ok', false, 'code', 'stale', 'status', 'expired', 'message', 'This changed since the card was made. Ask again.');
     end if;
@@ -506,13 +550,26 @@ begin
   if v_table is null then return jsonb_build_object('ok', false, 'code', 'not_undoable', 'message', 'There is nothing to undo for this card.'); end if;
 
   v_now := public.assistant_row(v_table, v_tid);
-  if v_now is distinct from nullif(r -> 'after', 'null'::jsonb) then
+  if public.casa_cmp(v_now) is distinct from public.casa_cmp(nullif(r -> 'after', 'null'::jsonb)) then
     return jsonb_build_object('ok', false, 'code', 'changed', 'message', 'This was changed again after it was saved. Correct it by hand, or tell the assistant what to change.');
+  end if;
+  -- a contact card that also wrote to the agency: the agency must still be as the card left it
+  if jsonb_typeof(r -> 'agency_after') = 'object'
+     and public.casa_cmp(public.assistant_row('agencies', public.casa_uuid(r #>> '{agency_after,id}'))) is distinct from public.casa_cmp(r -> 'agency_after') then
+    return jsonb_build_object('ok', false, 'code', 'changed', 'message', 'The agency was changed again after this was saved. Correct it by hand, or tell the assistant what to change.');
   end if;
 
   if coalesce((r ->> 'deleted')::boolean, false) then
     -- a hard delete: put the row back exactly as it was
     perform public.casa_insert(v_table, pr.before, public.casa_cols(v_table));
+    if v_table = 'stay_events' then
+      if jsonb_typeof(r -> 'event_tasks') = 'array' then
+        insert into stay_tasks select * from jsonb_populate_recordset(null::stay_tasks, r -> 'event_tasks');
+      end if;
+      if jsonb_typeof(r -> 'event_services') = 'array' then
+        update guest_services gs set event_id = v_tid where gs.event_id is null and gs.id in (select x::uuid from jsonb_array_elements_text(r -> 'event_services') x);
+      end if;
+    end if;
   elsif pr.before is null or pr.target_id is null then
     -- something was created
     if v_table = 'guests' then
@@ -537,7 +594,11 @@ begin
     perform public.casa_update(v_table, v_tid, v_restore, public.casa_cols(v_table));
   end if;
   if r -> 'agency_prev' is not null and jsonb_typeof(r -> 'agency_prev') = 'object' then
-    update agencies set commission_bps = nullif(r #>> '{agency_prev,commission_bps}', '')::integer where id = (r #>> '{agency_prev,agency_id}')::uuid;
+    -- put back exactly what the card changed on the agency: its commission, its name, or both
+    update agencies a
+       set commission_bps = case when r -> 'agency_prev' ? 'commission_bps' then nullif(r #>> '{agency_prev,commission_bps}', '')::integer else a.commission_bps end,
+           name = case when r -> 'agency_prev' ? 'name' then r #>> '{agency_prev,name}' else a.name end
+     where a.id = (r #>> '{agency_prev,agency_id}')::uuid;
   end if;
   -- A contact card that made a new agency takes that agency back with it, unless a booking has used it since.
   -- (An agency that came with a STAY card stays: the undone stay is kept in "Removed" and still names it.)
@@ -609,7 +670,8 @@ grant execute on function
   public.assistant_preflight(uuid, text, date), public.assistant_begin_turn(uuid, text, uuid, text, text), public.assistant_finish_turn(uuid, jsonb),
   public.assistant_log_usage(jsonb), public.assistant_set_summary(uuid, text, text, timestamptz), public.assistant_turns_to_summarise(uuid, text, integer),
   public.assistant_propose(jsonb), public.apply_proposal(uuid), public.undo_proposal(uuid), public.dismiss_proposal(uuid),
-  public.assistant_thread(uuid, text, integer, timestamptz), public.assistant_usage_summary(uuid), public.assistant_report(jsonb), public.casa_ai_allowed(uuid)
+  public.assistant_thread(uuid, text, integer, timestamptz), public.assistant_usage_summary(uuid), public.assistant_report(jsonb), public.casa_ai_allowed(uuid),
+  public.casa_ensure_stay_tasks(uuid), public.casa_cmp(jsonb)
 to authenticated;
 
 -- The site asks this number so it never uses something a migration has not provided yet. It only ever goes up.

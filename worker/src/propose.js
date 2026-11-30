@@ -226,6 +226,19 @@ async function stay(ctx, c) {
   set('guests', 'guest_count', 'int', v.guests); if (v.deposit !== undefined) set('deposit', 'deposit_cents', 'money', v.deposit); set('notes', 'notes', 'text', v.notes);
   if (v.checked_in !== undefined && v.checked_in !== !!before.checked_in_at) { patch.checked_in_at = v.checked_in ? new Date().toISOString() : null; rows.push(row(tool, 'checked_in', 'bool', !!before.checked_in_at, v.checked_in)); }
   if (v.checked_out !== undefined && v.checked_out !== !!before.checked_out_at) { patch.checked_out_at = v.checked_out ? new Date().toISOString() : null; rows.push(row(tool, 'checked_out', 'bool', !!before.checked_out_at, v.checked_out)); }
+  // Friends or family and money exclude each other, and the card must show what will be written.
+  const paysNow = (patch.rent_cents || 0) > 0 || (patch.commission_bps || 0) > 0;
+  if (v.friend === true && paysNow) return no('friend=yes and a rent or commission cannot go together. Ask the owner: is this a paying stay (then leave friend out or set friend=no), or friends or family (then no rent)?');
+  if (before.friend && patch.friend === undefined && paysNow) {
+    // the owner put a rent on a friends stay: it is a paying stay from now on, and the card says so
+    patch.friend = false; rows.unshift(row(tool, 'friend', 'bool', true, false));
+    warnings.push('This stay was friends or family. With a rent it becomes a paying stay and counts as income.');
+  }
+  if (patch.friend === true) {
+    // a paying stay becomes friends or family: the rent and the commission go, and the card shows that too
+    if ((before.rent_cents || 0) > 0 && patch.rent_cents === undefined) { patch.rent_cents = 0; rows.push(row(tool, 'rent', 'money', before.rent_cents, 0)); }
+    if (before.commission_bps && patch.commission_bps === undefined) { patch.commission_bps = null; rows.push(row(tool, 'commission_pct', 'percent', before.commission_bps, null)); }
+  }
   if (!rows.length) return no('Nothing to change: the stay already has these values (' + subject + '). Tell the owner so; do not propose anything.');
   const arrival = patch.arrival || before.arrival, departure = patch.departure || before.departure, house = patch.house_id || before.house_id;
   if (departure <= arrival) return no('departure ' + departure + ' must be after arrival ' + arrival + '. If the owner moved the whole stay, set both dates.');

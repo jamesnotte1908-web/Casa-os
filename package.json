@@ -10,7 +10,8 @@
     "evals": "node evals/run.mjs",
     "evals:live": "node evals/run.mjs --live",
     "smoke:workerd": "node tests/workerd-smoke.mjs",
-    "smoke:browser": "node tests/browser-smoke.mjs"
+    "smoke:browser": "node tests/browser-smoke.mjs",
+    "smoke:layout": "node tests/browser-layout.mjs"
   },
   "devDependencies": {
     "@supabase/supabase-js": "2.45.4",

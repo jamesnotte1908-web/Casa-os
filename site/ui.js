@@ -1,5 +1,5 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?vks63xujcw';
+import { html } from './h.js?v8odubflep';
 import { useState, useEffect } from 'preact/hooks';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
@@ -7,16 +7,20 @@ import { useState, useEffect } from 'preact/hooks';
 export const closeOnOutside = onClose => e => {
   if (e.target !== e.currentTarget) return;
   const sheet = e.currentTarget.querySelector('.sheet');
-  if (sheet && sheet.dataset && sheet.dataset.typed === '1') return;
+  if (sheet && sheet.dataset && sheet.dataset.typed === '1' && sheet.dataset.instant !== '1') return;
   onClose();
 };
 if (typeof document !== 'undefined' && document.addEventListener) {
   document.addEventListener('input', e => { const sheet = e.target && e.target.closest ? e.target.closest('.sheet') : null; if (sheet && sheet.dataset) sheet.dataset.typed = '1'; }, true);
 }
 
-export function Sheet({ title, onClose, children }) {
+// A text box that is as tall as its text, from the moment it is drawn (use as ref and from onInput).
+export const fitText = el => { if (el && el.scrollHeight) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; } };
+
+// instant: a sheet whose fields save as they change (the stay in Operations). Nothing in it can be lost by closing.
+export function Sheet({ title, onClose, children, instant }) {
   return html`<div class="scrim" onClick=${closeOnOutside(onClose)}>
-    <div class="sheet">
+    <div class="sheet" data-instant=${instant ? '1' : null}>
       <div class="sheet-head"><h2>${title}</h2><button class="small" onClick=${onClose}>Close</button></div>
       ${children}
     </div>

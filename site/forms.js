@@ -1,16 +1,16 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?vks63xujcw';
-import { DefaultTasksSettings } from './ops.js?vks63xujcw';
+import { html } from './h.js?v8odubflep';
+import { DefaultTasksSettings } from './ops.js?v8odubflep';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vks63xujcw';
-import { Sheet, Chips, Field, Confirm, DateField } from './ui.js?vks63xujcw';
-import { t, getLang, setLang } from './i18n.js?vks63xujcw';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vks63xujcw';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?v8odubflep';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v8odubflep';
+import { t, getLang, setLang } from './i18n.js?v8odubflep';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v8odubflep';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?vks63xujcw';
-import * as db from './db.js?vks63xujcw';
-import { runningVersion } from './update.js?vks63xujcw';
-import { shrinkImage } from './ai.js?vks63xujcw';
+import { applyTheme } from './theme.js?v8odubflep';
+import * as db from './db.js?v8odubflep';
+import { runningVersion } from './update.js?v8odubflep';
+import { shrinkImage } from './ai.js?v8odubflep';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -216,8 +216,8 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
       <p style="margin:8px 0 0;font-size:16px;font-weight:600;">${h.name}${b.friend ? ' · friend or family' : ''}</p>
       <p class="muted" style="margin:4px 0 0;">${fmtFull(b.arrival)} to ${fmtFull(b.departure)} · ${diff(b.arrival, b.departure)} nights · ${b.guest_count || '?'} guests</p>
       <p class="muted" style="margin:2px 0 0;">${ag ? ag.name : 'Direct booking'}</p>
-      ${S.canWrite && html`<div style="display:flex;gap:8px;margin-top:14px;">
-        <button class="btn" style="flex:1;min-height:48px;" onClick=${() => onEdit(b.id)}>Edit this booking</button>
+      ${S.canWrite && html`<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;">
+        <button class="btn" style="flex:1;min-height:48px;white-space:nowrap;" onClick=${() => onEdit(b.id)}>Edit this booking</button>
         <button class="btn ghost" style="min-height:48px;" onClick=${() => onOps && onOps(b.id)}>${t('Operations')}</button>
         <button class="btn danger" style="min-height:48px;" onClick=${() => setConfirm(true)}>Remove</button>
       </div>`}
@@ -269,6 +269,35 @@ export function ExpenseDetail({ S, id, onClose, onEdit, toast }) {
 }
 
 // ---------- settings ----------
+// Settings > Removed and cancelled. What was removed is not gone: it is listed here and can be put back.
+// (The tab was there from the start and every "remove" message points to it, but it never showed anything.)
+// each table by name, so the list of what forms may write (tests/form-writes.test.mjs) sees them
+const PUT_BACK = { bookings: id => db.restore('bookings', id), expenses: id => db.restore('expenses', id), tasks: id => db.restore('tasks', id) };
+function RemovedSettings({ S, toast }) {
+  const [rows, setRows] = useState(null);
+  const load = () => Promise.all(['bookings', 'expenses', 'tasks'].map(tb => db.listRemoved(tb, S.ws.id).then(list => list.map(r => ({ tb, r }))).catch(() => [])))
+    .then(parts => setRows(parts.flat().sort((a, b) => (String(a.r.deleted_at) < String(b.r.deleted_at) ? 1 : -1))));
+  useEffect(() => { load(); }, [S.ws.id]);
+  const villa = id => { const h = S.houses.find(x => x.id === id); return h ? h.short_name || h.name : t('All villas'); };
+  const cancelled = S.bookings.filter(b => !b.deleted_at && b.status === 'cancelled').map(r => ({ tb: 'bookings', r, cancelled: true }));
+  const what = ({ tb, r }) => tb === 'bookings' ? { title: r.guest_name || t('Stay'), meta: villa(r.house_id) + ' · ' + fmtDay(r.arrival) + ' – ' + fmtDay(r.departure) + (r.friend ? '' : ' · ' + fmt(r.rent_cents || 0)) }
+    : tb === 'expenses' ? { title: r.vendor || t('Expense'), meta: villa(r.house_id) + ' · ' + fmtDay(r.date) + ' · ' + fmt(r.gross_cents || 0) }
+    : { title: r.title || t('Job'), meta: villa(r.house_id) + (r.due ? ' · ' + fmtDay(r.due) : '') };
+  const back = async x => {
+    if (x.tb === 'bookings') { const taken = clashesFor(S.bookings, x.r.house_id, x.r.arrival, x.r.departure, x.r.id); if (taken.length) return toast(t('Those nights are taken now by') + ' ' + taken[0].guest_name + '. ' + t('Change that stay first.')); }
+    try { if (x.cancelled) await db.update('bookings', x.r.id, { status: 'option' }); else await PUT_BACK[x.tb](x.r.id); toast(x.cancelled ? t('Put back as an option. Open it to confirm it.') : t('Put back')); db.requestReload(); load(); }
+    catch (e) { toast(plainErr(e)); }
+  };
+  const KIND = { bookings: 'Stay', expenses: 'Expense', tasks: 'Job' };
+  const line = (x, tag) => { const w = what(x); return html`<div class="row" key=${x.tb + x.r.id} style="align-items:center;"><div class="grow" style="min-width:0;"><div class="t">${w.title}</div><div class="m">${t(KIND[x.tb])} · ${w.meta}</div><div class="m" style="color:#8A8177;">${tag}</div></div>${S.canWrite ? html`<button class="small" style="flex:0 0 auto;" onClick=${() => back(x)}>${t('Put back')}</button>` : null}</div>`; };
+  return html`<section class="card"><h3 class="eyebrow">${t('Removed and cancelled')}</h3><p class="muted" style="margin:0 0 8px;">${t('Nothing here counts in your figures. Put a record back and it counts again.')}</p>
+    ${rows === null ? html`<p class="muted" style="margin:0;">${t('Loading…')}</p>` : null}
+    ${rows && !rows.length && !cancelled.length ? html`<p class="muted" style="margin:0;">${t('Nothing has been removed or cancelled.')}</p>` : null}
+    ${cancelled.map(x => line(x, t('Cancelled')))}
+    ${(rows || []).map(x => line(x, t('Removed') + ' ' + fmtDay(String(x.r.deleted_at).slice(0, 10))))}
+  </section>`;
+}
+
 export function Settings({ S, onClose, toast }) {
   // The chosen appearance is kept here so the button follows the tap at once. It used to be read back from storage on the
   // next redraw, and the only thing that caused a redraw was the "Saved" message appearing or going away seconds later.
@@ -309,7 +338,8 @@ export function Settings({ S, onClose, toast }) {
       </div>`}
     </section>`}
     ${tab === 'agencies' && html`<${AgenciesSettings} S=${S} toast=${toast} />`}
-    ${tab === 'facts' && html`<section class="card"><h3 class="eyebrow">${t('Memory')}</h3><p class="muted" style="margin:0 0 10px;">${t('What the assistant remembers about your business, across every chat. Tap to edit, or forget it.')}</p>${(() => { const mems = (S.memories || []).filter(m => m.active); const legacy = S.facts.filter(x => x.active && !mems.some(m => m.text === x.label)); const rows = mems.map(m => ({ id: m.id, tbl: 'memories', text: m.text, meta: (m.kind || 'fact') + (m.times_used ? ' · ' + t('used') + ' ' + m.times_used + '×' : '') + (m.confirmed === false ? ' · ' + t('not confirmed yet') : '') })).concat(legacy.map(x => ({ id: x.id, tbl: 'facts', text: x.label, meta: t('fact') }))); if (!rows.length) return html`<p class="muted" style="margin:0;">${t('Nothing yet. Say “remember …” in Chat, or it will offer to remember things as you go.')}</p>`; const groups = {}; rows.forEach(r => { const k = (mems.find(m => m.id === r.id) || {}).subject || t('General'); (groups[k] = groups[k] || []).push(r); }); return Object.keys(groups).sort().map(g => html`<div key=${g}><div class="eyebrow" style="font-size:12px;margin:12px 0 4px;">${g}</div>${groups[g].map(r => html`<div class="row" key=${r.id}><div class="grow"><input class="input" style="border:none;background:none;padding:0;min-height:36px;font-weight:600;" value=${r.text} readOnly=${!S.canWrite} onBlur=${async e => { const v = e.target.value.trim(); if (S.canWrite && v && v !== r.text) { try { await db.update(r.tbl, r.id, r.tbl === 'memories' ? { text: v, updated_at: new Date().toISOString() } : { label: v }); toast(t('Saved')); } catch (er) { toast(plainErr(er)); } } }} /><div class="m">${r.meta}</div></div>${S.canWrite && html`<button class="small" style="color:#6B2E2E;" onClick=${async () => { try { await db.update(r.tbl, r.id, { active: false }); toast(t('Forgotten')); } catch (er) { toast(plainErr(er)); } }}>${t('Forget')}</button>`}</div>`)}</div>`); })()}</section>`}
+    ${tab === 'removed' && html`<${RemovedSettings} S=${S} toast=${toast} />`}
+    ${tab === 'facts' && html`<section class="card"><h3 class="eyebrow">${t('Memory')}</h3><p class="muted" style="margin:0 0 10px;">${t('What the assistant remembers about your business, across every chat. Tap to edit, or forget it.')}</p>${(() => { const mems = (S.memories || []).filter(m => m.active); const legacy = S.facts.filter(x => x.active && !mems.some(m => m.text === x.label)); const rows = mems.map(m => ({ id: m.id, tbl: 'memories', text: m.text, meta: (m.kind || 'fact') + (m.times_used ? ' · ' + t('used') + ' ' + m.times_used + '×' : '') + (m.confirmed === false ? ' · ' + t('not confirmed yet') : '') })).concat(legacy.map(x => ({ id: x.id, tbl: 'facts', text: x.label, meta: t('fact') }))); if (!rows.length) return html`<p class="muted" style="margin:0;">${t('Nothing yet. Say “remember …” in Chat, or it will offer to remember things as you go.')}</p>`; const groups = {}; rows.forEach(r => { const k = (mems.find(m => m.id === r.id) || {}).subject || t('General'); (groups[k] = groups[k] || []).push(r); }); return Object.keys(groups).sort().map(g => html`<div key=${g}><div class="eyebrow" style="font-size:12px;margin:12px 0 4px;">${g}</div>${groups[g].map(r => html`<div class="row" key=${r.id}><div class="grow"><textarea rows="1" class="input" ref=${fitText} onInput=${e => fitText(e.target)} style="border:none;background:none;padding:6px 0;min-height:0;font-weight:600;resize:none;overflow:hidden;line-height:1.35;display:block;" value=${r.text} readOnly=${!S.canWrite} onBlur=${async e => { const v = e.target.value.trim(); if (S.canWrite && v && v !== r.text) { try { await db.update(r.tbl, r.id, r.tbl === 'memories' ? { text: v, updated_at: new Date().toISOString() } : { label: v }); toast(t('Saved')); } catch (er) { toast(plainErr(er)); } } }} /><div class="m">${r.meta}</div></div>${S.canWrite && html`<button class="small" style="color:#6B2E2E;" onClick=${async () => { try { await db.update(r.tbl, r.id, { active: false }); toast(t('Forgotten')); } catch (er) { toast(plainErr(er)); } }}>${t('Forget')}</button>`}</div>`)}</div>`); })()}</section>`}
     ${tab === 'ai' && (S.schema || 0) >= 52 && html`<${UsageSettings} S=${S} />`}
     ${tab === 'ai' && (S.schema || 0) < 52 && html`<section class="card"><h3 class="eyebrow">Assistant usage this month</h3>
       ${[['Calls', String(thisMonth.length)], ['Tokens', tokens.toLocaleString('es-ES')], ['Estimated spend', '€' + est.toFixed(2).replace('.', ',')], ['Model', (thisMonth[0] || {}).model || 'Gemini'], ['Pricing basis', /claude/i.test((thisMonth[0] || {}).model || '') ? 'Claude Sonnet: $3 in / $15 out per million tokens' : 'Gemini Flash paid tier']].map(([k, v]) => html`<div class="kpi" style="padding:8px 0;"><span class="muted">${k}</span><span style="font-weight:700;">${v}</span></div>`)}
@@ -381,7 +411,7 @@ function AgenciesSettings({ S, toast }) {
   const [v, setV] = useState({ name: '', pct: '' });
   return html`<section class="card"><h3 class="eyebrow">Agencies</h3>
     ${S.agencies.map(a => html`<div class="row" key=${a.id}><div class="grow"><div class="t">${a.name}</div><div class="m">${a.commission_bps ? a.commission_bps / 100 + '% commission' : 'commission not set'}</div></div>${S.canWrite && html`<button class="link" onClick=${async () => { await db.remove('agencies', a.id); toast(t('Removed')); }}>Remove</button>`}</div>`)}
-    ${S.canWrite && html`<div class="pair" style="margin-top:12px;"><input class="input" placeholder="Agency name" value=${v.name} onInput=${e => setV(Object.assign({}, v, { name: e.target.value }))} /><input class="input" style="max-width:110px;" inputmode="decimal" placeholder="15 %" value=${v.pct} onInput=${e => setV(Object.assign({}, v, { pct: e.target.value }))} /><button class="btn" disabled=${!v.name.trim()} onClick=${async () => { try { await db.upsertAgency(S.ws.id, v.name.trim(), v.pct ? Math.round(parseFloat(v.pct.replace(',', '.')) * 100) : null); setV({ name: '', pct: '' }); toast(t('Added')); } catch (e) { toast(plainErr(e)); } }}>Add</button></div>`}
+    ${S.canWrite && html`<div class="pair" style="margin-top:12px;"><input class="input" placeholder="Agency name" value=${v.name} onInput=${e => setV(Object.assign({}, v, { name: e.target.value }))} /><input class="input" style="flex:0 0 84px;" inputmode="decimal" placeholder="15 %" value=${v.pct} onInput=${e => setV(Object.assign({}, v, { pct: e.target.value }))} /><button class="btn" style="flex:0 0 auto;" disabled=${!v.name.trim()} onClick=${async () => { try { await db.upsertAgency(S.ws.id, v.name.trim(), v.pct ? Math.round(parseFloat(v.pct.replace(',', '.')) * 100) : null); setV({ name: '', pct: '' }); toast(t('Added')); } catch (e) { toast(plainErr(e)); } }}>Add</button></div>`}
   </section>`;
 }
 

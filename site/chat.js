@@ -1,13 +1,13 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vks63xujcw';
+import { html } from './h.js?v8odubflep';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today } from './lib.js?vks63xujcw';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vks63xujcw';
-import { clashesFor, ClashSheet } from './forms.js?vks63xujcw';
-import * as db from './db.js?vks63xujcw';
-import * as ai from './ai.js?vks63xujcw';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vks63xujcw';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vks63xujcw';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today } from './lib.js?v8odubflep';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v8odubflep';
+import { clashesFor, ClashSheet } from './forms.js?v8odubflep';
+import * as db from './db.js?v8odubflep';
+import * as ai from './ai.js?v8odubflep';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v8odubflep';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v8odubflep';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;
@@ -622,7 +622,7 @@ const pendingMem = (S.memories || []).filter(mm => mm.active === false && mm.con
         <button class=${'iconbtn' + (rec ? ' rec' : '')} aria-label=${rec ? 'Stop listening' : 'Tap to speak'} onClick=${micTap} disabled=${busy && !rec}><${Mic} /></button>
         <button class="iconbtn" aria-label="Photograph an invoice" onClick=${() => fileRef.current && fileRef.current.click()} disabled=${busy}><${Camera} /></button>
         <input ref=${fileRef} type="file" accept="image/*,.heic,.heif,application/pdf,.pdf" style="display:none;" onChange=${e => { photo(e.target.files[0]); e.target.value = ''; }} />
-        <textarea ref=${taRef} rows="1" value=${input} placeholder=${session && session.proposal && session.proposal.done ? t('Anything to change? Type it') : session && session.proposal && !session.proposal.done ? t('Type your answer') : t('What happened?')} aria-label="What happened" onInput=${e => setInput(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}></textarea>
+        <textarea ref=${taRef} rows="1" value=${input} placeholder=${session && session.proposal && session.proposal.done ? t('Type a change') : session && session.proposal && !session.proposal.done ? t('Type your answer') : t('What happened?')} aria-label="What happened" onInput=${e => setInput(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}></textarea>
         <button class=${'iconbtn send' + (input.trim() && !busy ? ' ready' : '')} aria-label="Send" onClick=${send} disabled=${busy}><${Arrow} /></button>
       </div>
     </div>`}
@@ -636,7 +636,8 @@ function Photo({ path, local }) {
   const [url, setUrl] = useState(local || null);
   useEffect(() => { if (path) db.signedUrl(path).then(u => u && setUrl(u)); }, [path]);
   if (/\.pdf$/i.test(path || '') || (local && !path && /pdf/i.test(local.type || ''))) return html`<a class="savedchip" href=${url || '#'} target="_blank" rel="noopener">PDF invoice — open</a>`;
-  return url ? html`<img src=${url} alt="Invoice" style="width:210px;border-radius:12px;border:1px solid #E7E1D7;box-shadow:0 6px 18px rgba(28,26,23,0.08);" />` : html`<div class="bubble" style="width:210px;height:120px;background:#F2EEE7;"></div>`;
+  // one size before and after the picture arrives: a photo that grew when it loaded pushed the newest message under the message bar
+  return url ? html`<img src=${url} alt="Invoice" style="width:210px;height:280px;object-fit:contain;background:#F2EEE7;border-radius:12px;border:1px solid #E7E1D7;box-shadow:0 6px 18px rgba(28,26,23,0.08);" />` : html`<div class="bubble" style="width:210px;height:280px;background:#F2EEE7;"></div>`;
 }
 
 function Card({ S, m, busy, canAct, onConfirm, onChange, onDiscard, onField }) {

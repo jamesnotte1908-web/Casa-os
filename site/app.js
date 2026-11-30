@@ -1,19 +1,19 @@
 window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
 // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
-import { html, render } from './h.js?vks63xujcw';
+import { html, render } from './h.js?v8odubflep';
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { fmtFull, today, ACCENTS } from './lib.js?vks63xujcw';
-import * as db from './db.js?vks63xujcw';
-import { workerConfigured, shrinkForUpload } from './ai.js?vks63xujcw';
-import { useToast, Chips, Field, Guard } from './ui.js?vks63xujcw';
-import { Today, Calendar, Todo, Accounts } from './screens.js?vks63xujcw';
-import { Operations, StayOps, ensureStayTasks } from './ops.js?vks63xujcw';
-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vks63xujcw';
-import { Chat } from './chat.js?vks63xujcw';
-import { Chat2 } from './chat2.js?vks63xujcw';
-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vks63xujcw';
-import { t, getLang, startAutoTranslate } from './i18n.js?vks63xujcw';
-import './theme.js?vks63xujcw';
+import { fmtFull, today, ACCENTS } from './lib.js?v8odubflep';
+import * as db from './db.js?v8odubflep';
+import { workerConfigured, shrinkForUpload } from './ai.js?v8odubflep';
+import { useToast, Chips, Field, Guard } from './ui.js?v8odubflep';
+import { Today, Calendar, Todo, Accounts } from './screens.js?v8odubflep';
+import { Operations, StayOps, ensureStayTasks } from './ops.js?v8odubflep';
+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?v8odubflep';
+import { Chat } from './chat.js?v8odubflep';
+import { Chat2 } from './chat2.js?v8odubflep';
+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?v8odubflep';
+import { t, getLang, startAutoTranslate } from './i18n.js?v8odubflep';
+import './theme.js?v8odubflep';
 
 const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
 
@@ -140,7 +140,7 @@ function Onboarding({ user, onDone }) {
       <p class="muted" style="margin:0;">Name, a line of description, a photo if you have one. You can change everything later in Settings.</p>
       ${houses.map((h, i) => html`<div key=${i} class="card" style="display:flex;flex-direction:column;gap:10px;">
         <label class="photo" style="aspect-ratio:3/1;">${h.preview ? html`<img src=${h.preview} alt="" />` : 'Tap to add a photo (optional)'}<input type="file" accept="image/*" style="display:none;" onChange=${e => { const f = e.target.files[0]; if (f) { setH(i, 'file', f); setH(i, 'preview', URL.createObjectURL(f)); } }} /></label>
-        <div class="pair"><input class="input" value=${h.name} onInput=${e => setH(i, 'name', e.target.value)} placeholder="Can Blau" /><input class="input" style="max-width:130px;" value=${h.short_name} onInput=${e => setH(i, 'short_name', e.target.value)} placeholder="Short: Blau" /></div>
+        <div class="pair" style="flex-wrap:wrap;"><input class="input" style="flex:2 1 180px;" value=${h.name} onInput=${e => setH(i, 'name', e.target.value)} placeholder="Can Blau" /><input class="input" style="flex:1 1 110px;" value=${h.short_name} onInput=${e => setH(i, 'short_name', e.target.value)} placeholder="Short: Blau" /></div>
         <input class="input" value=${h.description} onInput=${e => setH(i, 'description', e.target.value)} placeholder="6 bedrooms, Sant Josep, sleeps 12" />
         <div class="chips">${ACCENTS.map(a => html`<button key=${a} class="chip" style=${'width:40px;height:40px;padding:0;border-radius:50%;background:' + a + ';border:3px solid ' + (h.accent === a ? '#1C1A17' : '#FFFDF9')} aria-label="Colour" onClick=${() => setH(i, 'accent', a)}></button>`)}${houses.length > 1 ? html`<button class="link" style="margin-left:auto;" onClick=${() => setHouses(hs => hs.filter((_, j) => j !== i))}>Remove</button>` : null}</div>
       </div>`)}

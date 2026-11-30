@@ -1,7 +1,7 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
-import { uid } from './lib.js?vks63xujcw';
-import { t } from './i18n.js?vks63xujcw';
+import { uid } from './lib.js?v8odubflep';
+import { t } from './i18n.js?v8odubflep';
 
 const cfg = window.CASA_CONFIG || {};
 export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
@@ -124,6 +124,8 @@ export const insert = async (t, row) => { const r = await one(sb.from(t).insert(
 export const update = async (t, id, patch) => { const r = await one(sb.from(t).update(patch).eq('id', id).select().single()); emit(t, r, 'UPDATE'); return r; };
 export const softDelete = (t, id) => update(t, id, { deleted_at: new Date().toISOString() });
 export const restore = (t, id) => update(t, id, { deleted_at: null });
+// removed rows, newest first, for Settings > Removed and cancelled (the ordinary lists never load them)
+export async function listRemoved(table, wsId) { const { data, error } = await sb.from(table).select('*').eq('workspace_id', wsId).not('deleted_at', 'is', null).order('deleted_at', { ascending: false }).limit(50); if (error) throw error; return (data || []).filter(r => r.deleted_at); }
 export const remove = async (t, id) => { const r = await one(sb.from(t).delete().eq('id', id).select().maybeSingle()); emit(t, r || { id }, 'DELETE'); return r; };
 
 export async function upsertAgency(wsId, name, bps) {

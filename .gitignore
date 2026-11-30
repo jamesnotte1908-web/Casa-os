@@ -4,3 +4,4 @@ dist/
 
 .wrangler/
 tests/.shots/
+tests/.fonts/

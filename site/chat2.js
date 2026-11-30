@@ -4,14 +4,14 @@
 // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
 // word "Saved" is only ever shown after the database has answered that the write succeeded.
 // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
-import { html } from './h.js?vks63xujcw';
+import { html } from './h.js?v8odubflep';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vks63xujcw';
-import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vks63xujcw';
-import * as db from './db.js?vks63xujcw';
-import * as ai from './ai.js?vks63xujcw';
-import { t, getLang } from './i18n.js?vks63xujcw';
-import { useVoice, fmtClock } from './voice.js?vks63xujcw';
+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?v8odubflep';
+import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?v8odubflep';
+import * as db from './db.js?v8odubflep';
+import * as ai from './ai.js?v8odubflep';
+import { t, getLang } from './i18n.js?v8odubflep';
+import { useVoice, fmtClock } from './voice.js?v8odubflep';
 import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -49,11 +49,18 @@ export function Chat2({ S, open, toast }) {
   }, [S.ws.id, chatId]);
   async function loadOlder() {
     if (!turns || !turns.length) return;
-    try { const rows = await db.rpc('assistant_thread', { p_workspace: S.ws.id, p_chat: chatId, p_limit: 40, p_before: turns[0].at }); setTurns(ts => (rows || []).concat(ts || [])); setMore((rows || []).length >= 40); }
+    try { const rows = await db.rpc('assistant_thread', { p_workspace: S.ws.id, p_chat: chatId, p_limit: 40, p_before: turns[0].at }); const m = document.querySelector('.main'); keepPlace.current = m ? m.scrollHeight - m.scrollTop : null; setTurns(ts => (rows || []).concat(ts || [])); setMore((rows || []).length >= 40); }
     catch (e) { toast(db.plainError(e)); }
   }
   const toBottom = smooth => requestAnimationFrame(() => { const m = document.querySelector('.main'); if (m) m.scrollTo({ top: m.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); });
-  useEffect(() => { toBottom(false); }, [turns && turns.length, !!sending, busy]);
+  // "Earlier messages" puts older turns in front: the view stays on what he was reading (it used to jump to the newest message)
+  const keepPlace = useRef(null);
+  useEffect(() => {
+    if (keepPlace.current !== null) { const d = keepPlace.current; keepPlace.current = null; const m = document.querySelector('.main'); if (m) m.scrollTop = m.scrollHeight - d; requestAnimationFrame(() => { const m2 = document.querySelector('.main'); if (m2) m2.scrollTop = m2.scrollHeight - d; }); return; }
+    toBottom(false);
+  }, [turns && turns.length, !!sending, busy, early.length]);   // early.length: a card that arrives while the assistant is still working is followed too
+  // the message box grows with its text, up to five lines (the old chat did; this one showed one line of a long message)
+  useEffect(() => { const b = taRef.current; if (!b) return; b.style.height = '46px'; const h = b.value ? Math.min(132, Math.max(46, b.scrollHeight)) : 46; b.style.height = h + 'px'; b.style.overflowY = h >= 132 ? 'auto' : 'hidden'; }, [input]);
 
   // ---- sending ----
   async function run(msg) {
@@ -193,7 +200,8 @@ function Photo({ path, local }) {
   const [url, setUrl] = useState(local || null);
   useEffect(() => { if (path && !local) db.signedUrl(path).then(u => u && setUrl(u)); }, [path]);
   if (/\.pdf$/i.test(path || '')) return html`<a class="savedchip" href=${url || '#'} target="_blank" rel="noopener">${t('PDF invoice — open')}</a>`;
-  return url ? html`<img src=${url} alt="Invoice" style="width:210px;border-radius:12px;border:1px solid #E7E1D7;box-shadow:0 6px 18px rgba(28,26,23,0.08);" />` : html`<div class="bubble" style="width:210px;height:120px;background:#F2EEE7;"></div>`;
+  // one size before and after the picture arrives: a photo that grew when it loaded pushed the newest message under the message bar
+  return url ? html`<img src=${url} alt="Invoice" style="width:210px;height:280px;object-fit:contain;background:#F2EEE7;border-radius:12px;border:1px solid #E7E1D7;box-shadow:0 6px 18px rgba(28,26,23,0.08);" />` : html`<div class="bubble" style="width:210px;height:280px;background:#F2EEE7;"></div>`;
 }
 
 // One card. Its rows are the validated values stored with the proposal; old and new are both shown for a change.

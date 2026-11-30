@@ -181,6 +181,9 @@ test('his words count in his language, and only HIS words: the question itself i
 
 test('the rules and the tool tell the model the same thing, so that it asks before it is refused', async () => {
   assert.match(RULES, /A NEW stay needs three things from the owner before you propose it: the villa .*, who pays, and who brought it/);
+  // 30 November 2026, stand-in run of case 312 ("my brother Tom stays ..., no charge of course"): the model asked "Who brought
+  // Tom's booking?" with the agencies as buttons. The code never needed that for friends; the instructions did not say so.
+  assert.match(RULES, /never ask it for friends or family/);
   assert.match(RULES, /Never fill these in yourself/);
   assert.doesNotMatch(RULES, /Friends or family who do not pay are friend=yes with no rent\.\n/, 'the old line that let the model decide is gone');
   const r = await t.say('Thanks', [() => text('You are welcome.')]);

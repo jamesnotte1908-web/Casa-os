@@ -5,3 +5,4 @@ dist/
 .wrangler/
 tests/.shots/
 tests/.fonts/
+evals/results/standin-*-b[0-9]*

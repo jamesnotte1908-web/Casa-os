@@ -41,11 +41,15 @@ const lib = {
 const cfg = fs.readFileSync(path.join(ROOT, 'site', 'config.js'), 'utf8');
 const SB = cfg.match(/SUPABASE_URL:\s*'([^']+)'/)[1], WORKER = cfg.match(/WORKER_URL:\s*'([^']+)'/)[1];
 const WS = '00000000-0000-4000-8000-0000000000b1', SOL = '00000000-0000-4000-8000-0000000000c1', ROCA = '00000000-0000-4000-8000-0000000000c2';
+const PLUS = n => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const USER = { id: '00000000-0000-4000-8000-0000000000a1', email: 'owner@example.com', user_metadata: { full_name: 'Olive Owner' }, aud: 'authenticated', role: 'authenticated' };
 const tables = {
   members: [{ id: 'm1', workspace_id: WS, email: USER.email, role: 'owner', user_id: USER.id, workspaces: { id: WS, name: 'Ibiza villas', owner_id: USER.id } }],
   houses: [{ id: SOL, workspace_id: WS, name: 'Villa Sol', short_name: 'Sol', accent: '#2F5D74', sort_order: 0, photo_path: WS + '/houses/sol.png' }, { id: ROCA, workspace_id: WS, name: 'Can Roca', short_name: 'Roca', accent: '#6F7A48', sort_order: 1 }],
   workspace_admin: [{ workspace_id: WS, assistant_v2: true, ai_monthly_cap_usd_cents: 2000 }],
+  // a stay arriving in three days with a long checklist: makes the Operations page taller than the phone
+  bookings: [{ id: 'b-ops', workspace_id: WS, house_id: SOL, guest_name: 'Alexander', status: 'option', friend: true, agency_id: null, arrival: PLUS(3), departure: PLUS(9), rent_cents: 0, commission_bps: null, commission_cents: 0, payments: [], extras: [], deleted_at: null, source: 'chat', source_channel: 'direct', checked_in_at: null, checked_out_at: null }],
+  stay_tasks: Array.from({ length: 15 }, (_, i) => ({ id: 'st' + i, workspace_id: WS, booking_id: 'b-ops', event_id: null, phase: i < 8 ? 'checkin' : 'checkout', title: 'Task ' + (i + 1), status: 'pending', sort_order: i })),
   contacts: [{ id: 'c1', workspace_id: WS, name: 'Bob', kind: 'staff', role: 'gardener', phone: '+34 611 222 333', email: null, deleted_at: null }],
   notes: [{ id: 'n1', workspace_id: WS, house_id: null, kind: 'rule', body: 'Bookings from friends are never charged.', deleted_at: null }]
 };
@@ -157,6 +161,23 @@ try {
   assert.equal(today.hit, 'card', 'a tap below the photo lands on the card, not on the shade');
   await page.screenshot({ path: path.join(SHOTS, 'today-photo.png') });
   console.log('ok  Today with a villa photo is not covered or frozen   ->', path.join(SHOTS, 'today-photo.png'));
+
+  // Operations with a long checklist: the page is taller than the phone, and the two rows of filter buttons keep
+  // their full height (they were squashed to a sliver, the page not scrolling instead)
+  await page.locator('.nav button', { hasText: 'Operations' }).click();
+  await page.locator('.pill', { hasText: /^All villas$/ }).click();
+  await page.waitForSelector('text=Alexander', { timeout: 10000 });
+  const ops = await page.evaluate(() => {
+    const m = document.querySelector('.main');
+    return { taller: m.scrollHeight > m.clientHeight + 50, rows: [...document.querySelectorAll('.main > .chips')].map(r => { const b = r.getBoundingClientRect(); const c = r.querySelector('.chip').getBoundingClientRect(); return [Math.round(b.height), Math.round(c.height)]; }),
+      squashed: [...document.querySelectorAll('.main > *')].filter(el => el.scrollHeight > el.clientHeight + 2 && getComputedStyle(el).overflowY !== 'visible').map(el => el.className) };
+  });
+  assert.ok(ops.taller, 'the test page must be taller than the phone, or it proves nothing');
+  assert.equal(ops.rows.length, 2, 'two rows of filter buttons');
+  for (const [row, chip] of ops.rows) assert.ok(row >= chip && chip >= 36, 'a filter row is ' + row + 'px high for buttons of ' + chip + 'px');
+  assert.deepEqual(ops.squashed, [], 'something on the page is cut off in height');
+  await page.screenshot({ path: path.join(SHOTS, 'operations.png') });
+  console.log('ok  Operations: the filter buttons keep their height on a long page ->', path.join(SHOTS, 'operations.png'));
 
   await page.locator('button', { hasText: /^Settings$/ }).click();
   await page.locator('.chip', { hasText: /^Contacts$/ }).click();

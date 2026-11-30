@@ -1,13 +1,13 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vzqprxwz94';
+import { html } from './h.js?vwrhfw7mjc';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today } from './lib.js?vzqprxwz94';
-import { Chips, Mic, Camera, Arrow, DateField } from './ui.js?vzqprxwz94';
-import { clashesFor, ClashSheet } from './forms.js?vzqprxwz94';
-import * as db from './db.js?vzqprxwz94';
-import * as ai from './ai.js?vzqprxwz94';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vzqprxwz94';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vzqprxwz94';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today } from './lib.js?vwrhfw7mjc';
+import { Chips, Mic, Camera, Arrow, DateField } from './ui.js?vwrhfw7mjc';
+import { clashesFor, ClashSheet } from './forms.js?vwrhfw7mjc';
+import * as db from './db.js?vwrhfw7mjc';
+import * as ai from './ai.js?vwrhfw7mjc';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vwrhfw7mjc';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vwrhfw7mjc';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;
@@ -156,7 +156,8 @@ export function Chat({ S, open, toast }) {
   const [atBottom, setAtBottom] = useState(true);
   const atBottomRef = useRef(true);
   useEffect(() => { const m = document.querySelector('.main'); if (!m) return; let raf = 0; const h = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; const v = m.scrollHeight - m.scrollTop - m.clientHeight < 200; if (atBottomRef.current !== v) { atBottomRef.current = v; setAtBottom(v); } }); }; m.addEventListener('scroll', h, { passive: true }); return () => { m.removeEventListener('scroll', h); if (raf) cancelAnimationFrame(raf); }; }, []);
-  const sessKey = 'casa.session.' + S.ws.id + '.' + (localStorage.getItem('casa.chat.' + S.ws.id) || 'general');
+  try { localStorage.removeItem('casa.chat.' + S.ws.id); } catch (e) {} // a named chat chosen before 30 November 2026 no longer applies
+  const sessKey = 'casa.session.' + S.ws.id + '.general';
   const sessKeyRef = useRef(sessKey);
   const [session, setSessionRaw] = useState(() => { try { const s0 = JSON.parse(localStorage.getItem(sessKey) || 'null'); const s = s0 && s0.proposal && /^(remember_|answer|chat|unclear)/.test(s0.proposal.kind || '') ? null : s0; return s && s.proposal ? Object.assign(s, { image: null, pendingRetry: false }) : null; } catch (e) { return null; } });
   const plain = (o) => { try { return JSON.parse(JSON.stringify(o, (k, v) => (k === 'image' || k === 'file' || k === 'blob' || (v && typeof v === 'object' && (v.nodeType || v.__v || v.constructor && /^(HTML|Event|Window)/.test(v.constructor.name || '')))) ? undefined : v)); } catch (e) { return null; } };
@@ -170,7 +171,9 @@ export function Chat({ S, open, toast }) {
   const [localChats, setLocalChats] = useState([]);
   const [hiddenChats, setHiddenChats] = useState([]);
   const chats = (S.chats || []).concat(localChats.filter(l => !(S.chats || []).some(x => x.id === l.id))).slice().sort((a, b) => a.created_at < b.created_at ? -1 : 1).filter(x => !hiddenChats.includes(x.id));
-  const [chatId, setChatId] = useState(localStorage.getItem('casa.chat.' + S.ws.id) || null);
+  // One conversation per villa and one for All villas (James, 30 November 2026): the extra named chats ("General",
+  // "Test", ...) are gone from the screen. Their messages are not deleted; they are just no longer shown.
+  const chatId = null, setChatId = () => {};
   const currentChat = chats.find(x => x.id === chatId) || null;
   useEffect(() => { if (chatId) localStorage.setItem('casa.chat.' + S.ws.id, chatId); else localStorage.removeItem('casa.chat.' + S.ws.id); }, [chatId]);
   const [chatMenu, setChatMenu] = useState(false);
@@ -568,9 +571,6 @@ const pendingMem = (S.memories || []).filter(mm => mm.active === false && mm.con
     return html`
     ${pendingMem.map(mm => html`<div key=${mm.id} class="strip sand" style="align-items:center;flex-wrap:wrap;gap:8px;"><span style="flex:1;min-width:0;">${t('Shall I remember:')} “${mm.text}”?</span><button class="small" onClick=${() => memYes(mm)}>${t('Yes')}</button><button class="small" onClick=${() => memNo(mm)}>${t('No')}</button></div>`)}
     
-    <div class="chatbar pinned">
-      <button class="chip on" style="max-width:60%;overflow:hidden;text-overflow:ellipsis;" onClick=${() => setChatMenu(true)}>${(chats.find(x => x.id === chatId) || {}).name || t('General')} ▾</button>
-    </div>
     ${chatMenu && html`<div class="scrim" onClick=${e => { if (e.target === e.currentTarget) setChatMenu(false); }}><div class="sheet">
       <div class="sheet-head"><h2>${t('Chats')}</h2><button class="small" onClick=${() => setChatMenu(false)}>${t('Close')}</button></div>
       <p class="muted" style="margin:0 0 12px;">${t('Separate conversations for separate things — invoices, bookings, jobs. Each one keeps its own history.')}</p>

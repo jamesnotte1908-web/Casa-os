@@ -1,5 +1,5 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?vzqprxwz94';
+import { html } from './h.js?vwrhfw7mjc';
 import { useState, useEffect } from 'preact/hooks';
 
 export function Sheet({ title, onClose, children }) {

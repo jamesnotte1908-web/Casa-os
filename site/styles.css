@@ -345,6 +345,10 @@ img, svg, video { max-width: 100%; }
 
 /* containment: children of the content column never escape it */
 .main > * { min-width: 0; max-width: 100%; box-sizing: border-box; position: static; }
+/* The page is a column that scrolls. A row that scrolls sideways (the filter chips in Operations) has no minimum height
+   of its own, so as soon as the page was taller than the screen the browser squashed those rows to a sliver instead of
+   letting the page scroll. Nothing in the column shrinks. */
+.main > * { flex-shrink: 0; }
 /* The rule above also made the Today photo "position: static", so its dark shade (.hero-shade, absolutely placed) no longer
    stayed inside the photo: it covered the whole screen and swallowed every tap. Only seen when a villa has a photo. */
 .main > .hero { position: relative; }

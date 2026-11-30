@@ -40,6 +40,18 @@ test('Chat: the pinned bar spans the whole width, so nothing scrolling under it 
   await win.happyDOM.close();
 });
 
+test('a row that scrolls sideways is never squashed when the page is taller than the screen', async () => {
+  const css = fs.readFileSync(new URL('../site/styles.css', import.meta.url), 'utf8');
+  const win = new Window({ width: 390, height: 844 });
+  win.document.head.innerHTML = '<style>' + css + '</style>';
+  win.document.body.innerHTML = '<div class="shell"><div class="body"><main class="main"><div class="chips scroll"><button class="chip">Today</button></div><section class="card">a long page</section></main></div></div>';
+  const style = sel => win.getComputedStyle(win.document.querySelector(sel));
+  assert.equal(style('.main').display, 'flex'); assert.equal(style('.main').flexDirection, 'column');
+  assert.equal(style('.chips.scroll').flexShrink, '0', 'the filter rows of Operations: a scrolling row has no minimum height, so it must not be allowed to shrink');
+  assert.equal(style('.card').flexShrink, '0');
+  await win.happyDOM.close();
+});
+
 test('a newer version on the server: the app says so and offers one button; Settings shows which version is running', async () => {
   assert.equal(app.$('.updatebar'), null, 'nothing newer: no bar');
   app.click(app.byText('button', /^Settings$/));

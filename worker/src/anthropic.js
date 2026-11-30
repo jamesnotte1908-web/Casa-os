@@ -29,7 +29,7 @@ export function usageOf(model, usage) {
 let fallbacksRefused = false; // once the API refuses the fallback beta, stop sending it for the life of this isolate
 
 export function client(env) {
-  return new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 2, timeout: 60000 });
+  return new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 2, timeout: Number(env.ANTHROPIC_TIMEOUT_MS) || 60000 });   // ANTHROPIC_TIMEOUT_MS: set only by evals/standin.mjs, where the answers are slow
 }
 
 // params: { model, system, messages, tools?, effort?, max_tokens?, format? }. Returns the API message.

@@ -38,7 +38,7 @@ export const madridToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'E
 export const PLUS = n => { const [y, m, d] = madridToday().split('-').map(Number); const dt = new Date(Date.UTC(y, m - 1, d)); dt.setUTCDate(dt.getUTCDate() + n); return dt.toISOString().slice(0, 10); };
 
 export async function boot(o) {
-  o = Object.assign({ schema: 60, lang: 'en', width: 390, height: 844, tab: 'ops', house: 'all', tables: {}, role: 'owner', missing: [], rpc: {}, chatQueue: null, photoDelay: 0, wait: '.shell' }, o);
+  o = Object.assign({ schema: 60, lang: 'en', width: 390, height: 844, tab: 'ops', house: 'all', tables: {}, role: 'owner', missing: [], rpc: {}, chatQueue: null, photoDelay: 0, wait: '.shell', intake: null, transcribe: 'hello' }, o);
   const server = http.createServer((req, res) => {
     const p = path.join(SITE_DIR, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/$/, '/index.html'));
     if (!p.startsWith(SITE_DIR) || !fs.existsSync(p)) { res.writeHead(404); res.end('not found'); return; }
@@ -122,7 +122,7 @@ export async function boot(o) {
       return new Response(stream, { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } });
     };
   }, o.chatQueue);
-  const outside = [];
+  const outside = [], intakes = [];
   const fontDir = path.join(ROOT, 'tests', '.fonts'), haveFonts = fs.existsSync(path.join(fontDir, 'fonts.css'));
   await context.route('**/*', async route => {
     const req = route.request(); const url = req.url();
@@ -131,7 +131,8 @@ export async function boot(o) {
     if (lib[url]) return route.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: lib[url] });
     if (url.startsWith(SB + '/auth/v1/user')) return json(route, USER);
     if (url.startsWith(SB + '/auth/v1/')) return json(route, {});
-    if (url.startsWith(SB + '/rest/v1/rpc/')) { const fn = url.split('/rpc/')[1].split('?')[0]; let args = {}; try { args = req.postDataJSON() || {}; } catch (e) {} return rpc[fn] ? json(route, rpc[fn](args)) : json(route, { code: 'PGRST202', message: 'no function ' + fn }, 404); }
+    // an rpc answers with what its function returns; { __status, body } makes it fail (to see what the app does then)
+    if (url.startsWith(SB + '/rest/v1/rpc/')) { const fn = url.split('/rpc/')[1].split('?')[0]; let args = {}; try { args = req.postDataJSON() || {}; } catch (e) {} if (!rpc[fn]) return json(route, { code: 'PGRST202', message: 'no function ' + fn }, 404); const out = await rpc[fn](args); return out && out.__status ? json(route, out.body, out.__status) : json(route, out); }
     if (url.startsWith(SB + '/rest/v1/')) return rest(route, req, url);
     if (url.startsWith(SB + '/storage/v1/object/sign/') && req.method() === 'POST') return json(route, { signedURL: '/object/sign/files/photo.png?token=t' });
     if (url.startsWith(SB + '/storage/v1/object/sign/')) { if (o.photoDelay) await new Promise(r => setTimeout(r, o.photoDelay)); return route.fulfill({ status: 200, contentType: 'image/png', body: fs.readFileSync(path.join(ROOT, 'evals', 'fixtures', 'endesa.png')) }); }
@@ -139,6 +140,10 @@ export async function boot(o) {
     if (url.startsWith('https://fonts.g') && !haveFonts) return route.abort();
     if (url.startsWith('https://fonts.googleapis.com/')) return route.fulfill({ status: 200, contentType: 'text/css', headers: { 'access-control-allow-origin': '*' }, body: fs.readFileSync(path.join(fontDir, 'fonts.css')) });
     if (url.startsWith('https://fonts.gstatic.com/')) { const f = path.join(fontDir, path.basename(new URL(url).pathname)); return fs.existsSync(f) ? route.fulfill({ status: 200, contentType: 'font/woff2', headers: { 'access-control-allow-origin': '*' }, body: fs.readFileSync(f) }) : route.abort(); }
+    // the old assistant's Worker: intake(body, n) answers what the Worker would ({ __status, body } for a failure)
+    if (url === WORKER + '/ai/intake') { let body = {}; try { body = req.postDataJSON(); } catch (e) {} intakes.push(body); if (!o.intake) return json(route, { error: 'no intake handler in this check' }, 500); const r = await o.intake(body, intakes.length); return r && r.__status ? json(route, r.body, r.__status) : json(route, Object.assign({ usage: { model: 'test', input: 1, output: 1, latency_ms: 1 } }, r)); }
+    if (url === WORKER + '/ai/transcribe') return json(route, { text: o.transcribe, usage: { model: 'test', input: 1, output: 1 } });
+    if (url.startsWith(SB + '/storage/v1/object/') && req.method() === 'POST') return json(route, { Key: 'files/x', Id: 'x' });
     outside.push(url); return route.abort();
   });
   const page = await context.newPage();
@@ -150,7 +155,7 @@ export async function boot(o) {
   await page.waitForSelector(o.wait, { timeout: 15000 });   // wait: '.auth' for the screens before the app (sign-in, first-run setup)
   await page.evaluate(() => document.fonts && document.fonts.ready);
   await page.waitForTimeout(500);
-  return { page, context, browser, db, writes, errors, outside, SITE, close: async () => { await browser.close(); server.close(); } };
+  return { page, context, browser, db, writes, errors, outside, intakes, SITE, close: async () => { await browser.close(); server.close(); } };
 }
 
 // ---- the audit, run in the page ----

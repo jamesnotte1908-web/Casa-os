@@ -15,6 +15,24 @@ Both deploys read this repository, so the site and the Worker always go out toge
 4. Leave the build command empty. Publish directory: `site` (it is already in `netlify.toml`).
 5. Save. Netlify now publishes `site/` on every push to that branch.
 
+**Netlify only publishes commits it recognises as yours.** On the free plan a private repository has one Git
+contributor: the GitHub account linked to your Netlify login. A commit recorded under any other name is refused with
+"Build blocked: Unrecognized Git contributor", and the site silently stays on its old version. This happened to every
+push from 29 to 30 November 2026: the Worker updated (Cloudflare has no such rule) and the site did not.
+The commits in this repository are recorded under the assistant's name, so Netlify refuses them. Ways out, for
+James to choose (none is decided yet):
+- Publish by hand after a push that changes the site: Netlify, Deploys, Trigger deploy, Deploy project. Free. Not yet
+  confirmed that the free plan allows it for a commit that is not his.
+- A paid Netlify plan (their message: unlimited contributors on private repositories). Everything is automatic again.
+- Make the GitHub repository public. Free and automatic, but the whole product is then readable by anyone.
+- Serve the site from Cloudflare, where pushes already deploy the Worker. Free and automatic, but the app gets a new
+  address, and the sign-in settings in Supabase and Google have to be changed with it.
+- Record the commits under the owner's own GitHub account. The assistant does not do this on its own: it would be
+  writing under someone else's name. It needs the owner's explicit say-so.
+
+How to tell which version of the site a phone is running: Settings, at the bottom, "Version ...". It must be the
+token in `tools/site.lock`. No version line at all means the site is older than 30 November 2026.
+
 **The Worker (Cloudflare)**
 1. Cloudflare dashboard, Workers and Pages, open `casa-ai`.
 2. Settings, Build, Connect. Choose GitHub, then `Casa-os`, same branch as above.

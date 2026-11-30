@@ -78,6 +78,9 @@ export async function bootApp(opts) {
     const url = typeof input === 'string' ? input : input.url; init = init || {};
     if (input && typeof input !== 'string' && !init.method) init = { method: input.method, headers: input.headers, body: input.body ? await input.text() : undefined };
     try {
+      // the site asks whether a newer version of itself is on the server (site/update.js): o.indexHtml() answers;
+      // without it the server has the version that is running
+      if (url.startsWith(ORIGIN + '/index.html')) { log.index = (log.index || 0) + 1; const { STAMP } = await import('./site.mjs'); return new Response(o.indexHtml ? o.indexHtml() : '<script type="module" src="./app.js?' + STAMP + '"></script>', { status: 200, headers: { 'Content-Type': 'text/html' } }); }
       if (url.startsWith(SB + '/rest/v1/rpc/')) { // database functions: o.rpc(fn, args) answers; without it they do not exist (an old database)
         const fn = url.split('/rest/v1/rpc/')[1].split('?')[0]; const args = init.body ? JSON.parse(init.body) : {};
         const none = () => J({ code: 'PGRST202', message: 'Could not find the function public.' + fn + ' in the schema cache' }, 404);

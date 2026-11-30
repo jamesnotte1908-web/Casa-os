@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stampText, strayStamps, siteFiles, currentToken } from '../tools/stamp.mjs';
+import { stampText, strayStamps, siteFiles, currentToken, siteHash, readLock } from '../tools/stamp.mjs';
 import { read } from './helpers/site.mjs';
 
 test('the stamp changes asset references and nothing else', () => {
@@ -30,4 +30,13 @@ test('no line in site/ carries a stray stamp (the corruption of fix 7)', () => {
 
 test('the Gmail compose link is intact', () => {
   assert.match(read('site/chat.js'), /https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=/);
+});
+
+// The stamp is the site's version: a phone notices a newer site by it (site/update.js). A change to site/ without a new
+// stamp would reach nobody whose app is already open.
+test('site/ has not changed since it was last stamped (if this fails: npm run stamp)', () => {
+  const lock = readLock();
+  assert.ok(lock, 'tools/site.lock is missing: run npm run stamp');
+  assert.equal(lock.token, currentToken(), 'the stamp in index.html is not the one in tools/site.lock: run npm run stamp');
+  assert.equal(siteHash(), lock.hash, 'a file in site/ changed after the last stamp. Run: npm run stamp');
 });

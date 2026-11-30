@@ -28,6 +28,7 @@ Villa bookkeeping by voice for owners of rental villas in Ibiza. Built and owned
 
 - One change per commit, with a test that fails before and passes after.
 - Deploy the site and the Worker together.
+- After any change in `site/`, run `npm run stamp`. The stamp is the site's version: an app that is already open on a phone notices a newer site by it (`site/update.js`). A test fails if you forget.
 - Ask James before any database migration, before removing a feature and before changing how money is calculated.
 - James works from his phone. Keep messages to him short, conclusion first, with exact steps.
 - Keep `PROGRESS.md` current.

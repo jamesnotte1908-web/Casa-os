@@ -1,13 +1,13 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vmud6uo9u';
+import { html } from './h.js?vzqprxwz94';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today } from './lib.js?vmud6uo9u';
-import { Chips, Mic, Camera, Arrow, DateField } from './ui.js?vmud6uo9u';
-import { clashesFor, ClashSheet } from './forms.js?vmud6uo9u';
-import * as db from './db.js?vmud6uo9u';
-import * as ai from './ai.js?vmud6uo9u';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vmud6uo9u';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vmud6uo9u';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today } from './lib.js?vzqprxwz94';
+import { Chips, Mic, Camera, Arrow, DateField } from './ui.js?vzqprxwz94';
+import { clashesFor, ClashSheet } from './forms.js?vzqprxwz94';
+import * as db from './db.js?vzqprxwz94';
+import * as ai from './ai.js?vzqprxwz94';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vzqprxwz94';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vzqprxwz94';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;

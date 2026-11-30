@@ -1,12 +1,12 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?vmud6uo9u';
+import { html } from './h.js?vzqprxwz94';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct } from './lib.js?vmud6uo9u';
-import { Chips, KpiRows, DateField } from './ui.js?vmud6uo9u';
-import { clashesFor } from './forms.js?vmud6uo9u';
-import * as db from './db.js?vmud6uo9u';
-import { turnoverFor, stayBundle } from './ops.js?vmud6uo9u';
-import { t } from './i18n.js?vmud6uo9u';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct } from './lib.js?vzqprxwz94';
+import { Chips, KpiRows, DateField } from './ui.js?vzqprxwz94';
+import { clashesFor } from './forms.js?vzqprxwz94';
+import * as db from './db.js?vzqprxwz94';
+import { turnoverFor, stayBundle } from './ops.js?vzqprxwz94';
+import { t } from './i18n.js?vzqprxwz94';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 
 const live = list => list.filter(x => !x.deleted_at);
@@ -71,7 +71,6 @@ export function Today({ S, open, setTab, toast }) {
   const hi = t(hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening');
   const first = ((S.user.user_metadata && S.user.user_metadata.full_name) || S.user.email || '').split(/[\s@]/)[0];
   return html`
-    ${(() => { const opsB = live(S.bookings).filter(b => scopeH(S, b) && b.status !== 'cancelled' && b.source !== 'income' && b.arrival <= addDays(T, 2) && b.departure >= T).map(b => { const bd = stayBundle(S, b); const tv = turnoverFor(S, b); return { b, pend: bd.checkin.filter(x => x.status !== 'completed').length + bd.checkout.filter(x => x.status !== 'completed').length, req: bd.requests.filter(r => r.status !== 'completed').length, tv }; }).filter(x => x.pend || x.req || (x.tv && x.tv.hours !== null && x.tv.hours <= 5)); return opsB.length ? html`<section class="card" style="cursor:pointer;" onClick=${() => setTab('ops')}><h2 class="eyebrow">${t('Operations today')}</h2>${opsB.slice(0, 4).map(x => html`<div key=${x.b.id} class="row" style="padding:8px 0;"><span class="dot" style=${'margin-top:6px;background:' + ((houseOf(S, x.b.house_id) || {}).accent || '#2F5D74')}></span><div class="grow"><div style="font-size:16px;font-weight:700;">${x.b.guest_name}</div><div class="muted">${x.pend} ${t('prep tasks open')}${x.req ? ' · ' + x.req + ' ' + t('requests') : ''}${x.tv && x.tv.hours !== null && x.tv.hours <= 5 ? ' · ⚠ ' + x.tv.hours + 'h ' + t('turnover') : ''}</div></div></div>`)}<p style="margin:8px 0 0;font-size:14px;font-weight:700;color:#5F5850;">${t('Open Operations')}</p></section>` : null; })()}
     <section class="hero" style=${'background-color:' + ((hero && hero.accent) || '#1C1A17') + ';' + (heroUrl ? 'background-image:url(' + heroUrl + ');' : '')}>
       ${heroUrl ? html`<div class="hero-shade"></div>` : null}
       <div class="hero-body">
@@ -91,6 +90,8 @@ export function Today({ S, open, setTab, toast }) {
       <div class="card" style="padding:14px;"><div class="eyebrow" style="font-size:12px;margin-bottom:6px;">Next arrival</div><div style="font-size:17px;font-weight:700;">${next ? fmtDay(next.arrival) + ' · in ' + diff(T, next.arrival) + ' days' : 'Nothing booked'}</div><div class="muted" style="font-size:14px;">${next ? next.guest_name + ' · ' + (houseOf(S, next.house_id) || {}).short_name + (next.status === 'option' ? ' (option)' : '') : 'No arrivals ahead'}</div></div>
       <div class="card" style="padding:14px;"><div class="eyebrow" style="font-size:12px;margin-bottom:6px;">Next departure</div><div style="font-size:17px;font-weight:700;">${dep ? fmtDay(dep.departure) + ' · in ' + diff(T, dep.departure) + ' days' : 'Nothing booked'}</div><div class="muted" style="font-size:14px;">${dep ? dep.guest_name + ' · ' + (houseOf(S, dep.house_id) || {}).short_name : 'No departures ahead'}</div></div>
     </div>
+    ${/* Operations for the stays of today and the next two days: below the greeting and the next arrival, not on top */ null}
+    ${(() => { const opsB = live(S.bookings).filter(b => scopeH(S, b) && b.status !== 'cancelled' && b.source !== 'income' && b.arrival <= addDays(T, 2) && b.departure >= T).map(b => { const bd = stayBundle(S, b); const tv = turnoverFor(S, b); return { b, pend: bd.checkin.filter(x => x.status !== 'completed').length + bd.checkout.filter(x => x.status !== 'completed').length, req: bd.requests.filter(r => r.status !== 'completed').length, tv }; }).filter(x => x.pend || x.req || (x.tv && x.tv.hours !== null && x.tv.hours <= 5)); return opsB.length ? html`<section class="card" style="cursor:pointer;" onClick=${() => setTab('ops')}><h2 class="eyebrow">${t('Operations today')}</h2>${opsB.slice(0, 4).map(x => html`<div key=${x.b.id} class="row" style="padding:8px 0;"><span class="dot" style=${'margin-top:6px;background:' + ((houseOf(S, x.b.house_id) || {}).accent || '#2F5D74')}></span><div class="grow"><div style="font-size:16px;font-weight:700;">${x.b.guest_name}</div><div class="muted">${x.pend} ${t('prep tasks open')}${x.req ? ' · ' + x.req + ' ' + t('requests') : ''}${x.tv && x.tv.hours !== null && x.tv.hours <= 5 ? ' · ⚠ ' + x.tv.hours + 'h ' + t('turnover') : ''}</div></div></div>`)}<p style="margin:8px 0 0;font-size:14px;font-weight:700;color:#5F5850;">${t('Open Operations')}</p></section>` : null; })()}
     <section class="card"><h2 class="eyebrow" style="margin-bottom:4px;">This month</h2><p class="muted" style="margin:0 0 14px;font-size:13px;">${r.label} · ${name}</p>
       <${KpiRows} rows=${moneyRows(k, { income: 'Income booked', comm: 'Agency commission', exp: 'Expenses logged' })} />
     </section>

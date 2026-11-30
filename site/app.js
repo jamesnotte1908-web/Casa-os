@@ -1,18 +1,19 @@
 window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
 // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
-import { html, render } from './h.js?vmud6uo9u';
+import { html, render } from './h.js?vzqprxwz94';
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { fmtFull, today, ACCENTS } from './lib.js?vmud6uo9u';
-import * as db from './db.js?vmud6uo9u';
-import { workerConfigured, shrinkForUpload } from './ai.js?vmud6uo9u';
-import { useToast, Chips, Field, Guard } from './ui.js?vmud6uo9u';
-import { Today, Calendar, Todo, Accounts } from './screens.js?vmud6uo9u';
-import { Operations, StayOps, ensureStayTasks } from './ops.js?vmud6uo9u';
-import { Chat } from './chat.js?vmud6uo9u';
-import { Chat2 } from './chat2.js?vmud6uo9u';
-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vmud6uo9u';
-import { t, getLang, startAutoTranslate } from './i18n.js?vmud6uo9u';
-import './theme.js?vmud6uo9u';
+import { fmtFull, today, ACCENTS } from './lib.js?vzqprxwz94';
+import * as db from './db.js?vzqprxwz94';
+import { workerConfigured, shrinkForUpload } from './ai.js?vzqprxwz94';
+import { useToast, Chips, Field, Guard } from './ui.js?vzqprxwz94';
+import { Today, Calendar, Todo, Accounts } from './screens.js?vzqprxwz94';
+import { Operations, StayOps, ensureStayTasks } from './ops.js?vzqprxwz94';
+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vzqprxwz94';
+import { Chat } from './chat.js?vzqprxwz94';
+import { Chat2 } from './chat2.js?vzqprxwz94';
+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vzqprxwz94';
+import { t, getLang, startAutoTranslate } from './i18n.js?vzqprxwz94';
+import './theme.js?vzqprxwz94';
 
 const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
 
@@ -168,6 +169,20 @@ function Shell({ user, ws, spaces, data, toast, setWs }) {
   useEffect(() => { const h = () => setLangKey(getLang()); window.addEventListener('casa:lang', h); return () => window.removeEventListener('casa:lang', h); }, []);
   useEffect(() => { localStorage.setItem('casa.tab', tab); if (tab !== 'chat') requestAnimationFrame(() => { const m = document.querySelector('.main'); if (m) m.scrollTop = 0; }); }, [tab]);
   useEffect(() => { localStorage.setItem('casa.house.' + ws.id, activeHouse); }, [activeHouse]);
+  // A newer version of the site: loaded by itself when the app comes back to the front and nothing would be lost,
+  // offered with a button otherwise (site/update.js).
+  const [newer, setNewer] = useState(false);
+  useEffect(() => {
+    let stop = false;
+    const check = async auto => {
+      const r = await checkForUpdate({ mine: runningVersion(), fetchHtml: fetchIndex, doc: document, reload: () => location.reload(), auto, store: window.sessionStorage }).catch(() => 'same');
+      if (!stop && r === 'offer') setNewer(true);
+    };
+    const front = () => { if (document.visibilityState === 'visible') check(true); };
+    document.addEventListener('visibilitychange', front); window.addEventListener('pageshow', front);
+    const first = setTimeout(() => check(false), 5000), every = setInterval(() => check(false), 15 * 60 * 1000);
+    return () => { stop = true; document.removeEventListener('visibilitychange', front); window.removeEventListener('pageshow', front); clearTimeout(first); clearInterval(every); };
+  }, []);
   useEffect(() => {
     if (data.houses.length === 1) { if (activeHouse !== data.houses[0].id) setActiveHouse(data.houses[0].id); return; }
     if (activeHouse !== 'all' && !data.houses.some(h => h.id === activeHouse)) setActiveHouse('all');
@@ -194,6 +209,7 @@ function Shell({ user, ws, spaces, data, toast, setWs }) {
       </div>
       ${spaces.length > 1 && html`<select class="input" style="margin-top:10px;min-height:40px;" value=${ws.id} onChange=${e => setWs(spaces.find(s => s.id === e.target.value))}>${spaces.map(s => html`<option value=${s.id}>${s.name}</option>`)}</select>`}
     </header>
+    ${newer && html`<div class="updatebar"><span>${t('A newer version of Casa OS is ready.')}</span><button onClick=${() => location.reload()}>${t('Update')}</button></div>`}
     <div class="body">
       <nav class=${'nav' + (tab === 'chat' ? ' chat' : '')}>${TABS().map(([id, label]) => html`<button key=${id} class=${tab === id ? 'on' : ''} onClick=${() => setTab(id)}><span class="mark"></span><span>${label}</span></button>`)}</nav>
       <main class=${'main' + (tab === 'chat' ? ' chat' : '')}>

@@ -282,7 +282,9 @@ html.dark a { color: #9FC3D6; }
 .hero-thumb { display: none; }
 @media (min-width: 900px) { .hero { min-height: 150px !important; } .hero-title { font-size: 34px !important; } }
 
-.chatbar.pinned { position: sticky; top: -14px; z-index: 4; margin: -14px -16px 0; padding: 10px 16px; background: #F6F3EE; border-bottom: 1px solid #E7E1D7; }
+/* max-width: none, because ".main > *" further down caps every child at 100%: the bar then stopped 32px short of the right
+   edge and the messages scrolling underneath showed through beside it */
+.chatbar.pinned { position: sticky; top: -14px; z-index: 4; margin: -14px -16px 0; padding: 10px 16px; background: #F6F3EE; border-bottom: 1px solid #E7E1D7; max-width: none; }
 @media (min-width: 900px) { .chatbar.pinned { top: -28px; margin: -28px -40px 0; padding: 14px 40px; } }
 
 .scrim { position: fixed !important; inset: 0 !important; z-index: 500 !important; }
@@ -347,6 +349,10 @@ img, svg, video { max-width: 100%; }
    stayed inside the photo: it covered the whole screen and swallowed every tap. Only seen when a villa has a photo. */
 .main > .hero { position: relative; }
 .hero-shade { pointer-events: none; }
+/* a newer version of the site is on the server (site/update.js) */
+.updatebar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #1C1A17; color: #FBF8F2; font-size: 14px; font-weight: 600; }
+.updatebar span { flex: 1; min-width: 0; }
+.updatebar button { min-height: 36px; padding: 6px 14px; border-radius: 18px; border: none; background: #FBF8F2; color: #1C1A17; font-weight: 800; font-size: 14px; }
 .main > .chips { margin: 0; }
 @media (min-width: 900px) { .main { overflow-x: hidden; } .sheet .form { gap: 14px; } .scrim > .sheet { padding-bottom: 28px; } }
 .guest-avatar img { display: block; }

@@ -1,15 +1,16 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?vmud6uo9u';
-import { DefaultTasksSettings } from './ops.js?vmud6uo9u';
+import { html } from './h.js?vzqprxwz94';
+import { DefaultTasksSettings } from './ops.js?vzqprxwz94';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vmud6uo9u';
-import { Sheet, Chips, Field, Confirm, DateField } from './ui.js?vmud6uo9u';
-import { t, getLang, setLang } from './i18n.js?vmud6uo9u';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vmud6uo9u';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vzqprxwz94';
+import { Sheet, Chips, Field, Confirm, DateField } from './ui.js?vzqprxwz94';
+import { t, getLang, setLang } from './i18n.js?vzqprxwz94';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vzqprxwz94';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?vmud6uo9u';
-import * as db from './db.js?vmud6uo9u';
-import { shrinkImage } from './ai.js?vmud6uo9u';
+import { applyTheme } from './theme.js?vzqprxwz94';
+import * as db from './db.js?vzqprxwz94';
+import { runningVersion } from './update.js?vzqprxwz94';
+import { shrinkImage } from './ai.js?vzqprxwz94';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -312,6 +313,7 @@ export function Settings({ S, onClose, toast }) {
       <p class="muted" style="margin:10px 0 0;">Estimate uses Gemini Flash paid pricing. On the free tier the cost is zero but the daily cap applies.</p>
     </section>`}
     <button class="btn soft" onClick=${async () => { await db.signOut(); location.reload(); }}>${t('Sign out')}</button>
+    <p class="muted" style="margin:4px 0 0;text-align:center;font-size:12px;">${t('Version')} ${runningVersion() || 'dev'}</p>
   </div></div>`;
 }
 

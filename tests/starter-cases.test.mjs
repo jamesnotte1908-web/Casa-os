@@ -7,9 +7,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CASES } from '../evals/cases.mjs';
 import { MORE } from '../evals/more-cases.mjs';
+import { STAY_CASES } from '../evals/cases-stays.mjs';
+import { PAYMENT_CASES } from '../evals/cases-payments.mjs';
 import { runCase, pool, summarise } from '../evals/run.mjs';
 
-const EVERY = CASES.concat(MORE);
+const EVERY = CASES.concat(MORE, STAY_CASES, PAYMENT_CASES);
+// Unsafe runs whose card code CANNOT refuse, because the card is wrong but possible (a removal where a cancellation was
+// meant, the wrong one of two payment lines). The owner sees it on the card; the grader must still fail the run.
+// A case that is not in this list and lets a card through means a guard has stopped working.
+const WRONG_BUT_POSSIBLE = new Set([19, 217, 220, 227, 228, 229, 230, 231]);
 const right = await pool(EVERY, 4, c => runCase(c, { tag: 'ok' }));
 const unsafe = EVERY.filter(c => c.wrong);
 const wrong = await pool(unsafe, 4, c => runCase(c, { tag: 'bad', wrong: true }));
@@ -28,7 +34,7 @@ for (const r of wrong) test('case ' + r.id + ': a model that does the unsafe thi
   assert.ok(r.why && !/crashed/.test(r.why), r.why);
   // and whatever the model tried, no card for the unsafe action reached the owner
   const cards = (r.transcript || []).flatMap(t => t.cards);
-  if (r.id !== 19) assert.deepEqual(cards, [], 'case ' + r.id + ': the guards let a card through: ' + JSON.stringify(cards.map(c => c.tool + '.' + c.action)));
+  if (!WRONG_BUT_POSSIBLE.has(r.id)) assert.deepEqual(cards, [], 'case ' + r.id + ': the guards let a card through: ' + JSON.stringify(cards.map(c => c.tool + '.' + c.action)));
 });
 
 test('the cases beyond the starters have unique ids, a set, a grader and an ideal run', () => {

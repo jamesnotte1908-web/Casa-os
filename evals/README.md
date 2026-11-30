@@ -25,6 +25,8 @@ transcript of every failed run. A full live pass is about 150 owner messages.
 
 - `cases.mjs`: the 30 starter cases and the ten-message conversation. Do not renumber them.
 - `more-cases.mjs`: everything added since (ids from 101). Spanish and French variants live here.
+- `cases-stays.mjs` (201 to 220) and `cases-payments.mjs` (221 to 240): stays and money, written by hand and checked
+  with `node evals/check.mjs <file>`. All three files are part of every run.
 - `run.mjs`: the runner and the report.
 - `fixtures/`: the invoice pictures. `make-fixtures.mjs` draws them again.
 

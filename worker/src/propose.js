@@ -50,6 +50,29 @@ function nameSaid(ctx, name) {
   const said = fold(ctx.recentOwnerText);
   return fold(name).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !FILLER.has(w)).some(w => said.includes(w));
 }
+// ---- the year of a stay is the owner's too ----
+// "28 December to 4 January" with no year is the NEXT 28 December. A model that books it a year later puts the income
+// in the wrong year. And when the owner did say a year, the dates must be in it.
+// Years he said: 20xx within three years of today, and not an amount ("2,026 euros", "2026 EUR", "€2026").
+function yearsSaid(ctx) {
+  // (his words in THIS exchange only: a year from an earlier, finished matter says nothing about this stay)
+  const now = Number(ctx.today.slice(0, 4)); const out = new Set(); const text = String(ctx.ownerWords || ctx.recentOwnerText || '');
+  const re = /(^|[^\d.,€])(20\d\d)(?![\d.,]*\d)(?!\s*(?:€|eur|euro|k\b))/gi; let m;
+  while ((m = re.exec(text))) { const y = Number(m[2]); if (Math.abs(y - now) <= 3) out.add(String(y)); }
+  return out;
+}
+function yearProblem(ctx, arrival, departure, amounts) {
+  if (yearSaid(ctx, arrival) || yearSaid(ctx, departure)) return null;
+  const said = yearsSaid(ctx);
+  // a bare number that is this card's own rent or deposit ("rent 2028") is that amount, not a year
+  (amounts || []).forEach(c => { if (Number.isFinite(c)) said.delete(String(c / 100)); });
+  if (said.size) return 'The owner said ' + [...said].join(' and ') + ', but these dates are in ' + arrival.slice(0, 4) + (departure.slice(0, 4) !== arrival.slice(0, 4) ? ' and ' + departure.slice(0, 4) : '') + '. Use the year he said, or ask him which year he means.';
+  if (arrival.slice(5) === '02-29') return null;
+  const earlier = (Number(arrival.slice(0, 4)) - 1) + arrival.slice(4);
+  if (earlier >= ctx.today) return 'The owner gave no year. A day and month without a year means the NEXT such date, which is ' + earlier + ', not ' + arrival + '. Use that year, or ask him which year he means.';
+  return null;
+}
+
 // ---- a NEW stay: who pays, and who brought it ----
 // A new stay moves the accounts in one of two ways: rent comes in (how much, and through whom), or nobody pays (friends
 // or family). The model may not pick one for the owner. It has to come from his own words, from a button he tapped, from
@@ -158,6 +181,7 @@ async function stay(ctx, c) {
       if (!(yearSaid(ctx, v.arrival) || (v.allow_past === true && ctx.prevWasQuestion))) return no('The arrival ' + v.arrival + ' is in the past (today is ' + ctx.today + '). A day and month without a year means the NEXT such date: if the owner gave no year, use ' + (Number(v.arrival.slice(0, 4)) + 1) + v.arrival.slice(4) + ' or later. If he really means a stay that already happened, ask him to confirm, then set allow_past=yes.');
       warnings.push('These dates are in the past.');
     }
+    const wrongYear = yearProblem(ctx, v.arrival, v.departure, [v.rent, v.deposit]); if (wrongYear) return no(wrongYear);
     const clash = await overlaps(ctx, villa.id, v.arrival, v.departure, null);
     const same = (await ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { query: v.guest, house_id: villa.id, limit: 5, today: ctx.today } })).rows.filter(s => s.departure >= ctx.today);
     const existing = clash.concat(same.filter(s => !clash.some(x => x.id === s.id)));
@@ -242,6 +266,7 @@ async function stay(ctx, c) {
   if (!rows.length) return no('Nothing to change: the stay already has these values (' + subject + '). Tell the owner so; do not propose anything.');
   const arrival = patch.arrival || before.arrival, departure = patch.departure || before.departure, house = patch.house_id || before.house_id;
   if (departure <= arrival) return no('departure ' + departure + ' must be after arrival ' + arrival + '. If the owner moved the whole stay, set both dates.');
+  if (patch.arrival && patch.arrival.slice(0, 4) !== before.arrival.slice(0, 4)) { const wrongYear = yearProblem(ctx, arrival, departure, [patch.rent_cents, patch.deposit_cents]); if (wrongYear) return no(wrongYear); }
   const bad = moneyCheck(ctx, [['rent', patch.rent_cents === 0 ? null : patch.rent_cents], ['deposit', patch.deposit_cents]], LIMITS.maxRentCents); if (bad) return no(bad);
   if (patch.arrival || patch.departure || patch.house_id) { const cl = await overlaps(ctx, house, arrival, departure, c.targetId); if (cl.length) warnings.push('These dates clash with ' + cl.map(x => x.guest + ', ' + x.arrival + ' to ' + x.departure).join('; ') + '.'); rows.push(row(tool, 'nights', 'int', diffDays(before.arrival, before.departure), diffDays(arrival, departure), 'Nights')); }
   if (before.status === 'cancelled' && !patch.status) warnings.push('This stay is cancelled.');

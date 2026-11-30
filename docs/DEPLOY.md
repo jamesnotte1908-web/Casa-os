@@ -51,6 +51,8 @@ For each file in `sql/migrations/`:
 1. Read the comment at the top. It says what changes.
 2. If `sql/preview/` has a file with the same number, run that first and look at the result. A preview changes nothing.
 3. Supabase, SQL Editor, paste the migration, Run. Every migration is safe to run twice.
+   Supabase will ask about a "destructive operation" for most of these files. That is the script removing a rule or a
+   trigger of its own, which it puts back on the next line. Nothing of yours is removed. Press Run.
 4. Do it on the test project first, then on live.
 
 | File | What it adds | What you will notice |
@@ -73,8 +75,9 @@ itself (changelog 45329). Each migration grants exactly what its row rules allow
 query there shows the figure for your own data.
 
 **Before `060`:** people who are already members keep their access. To let a NEW owner create a workspace, add
-their Google address first: Supabase, Table Editor, `invites`, Insert row, `email` in lower case. To invite someone
-into an existing workspace nothing changes: Settings, Access, as today.
+their Google address first: Supabase, Table Editor, `invites`, Insert row, `email` in lower case (a stray space is
+refused, so the address always matches). One invitation allows two workspaces (`max_workspaces`); raise it for
+someone who needs more. To invite someone into an existing workspace nothing changes: Settings, Access, as today.
 
 ## Part 4. Switch the new assistant on, one workspace at a time
 

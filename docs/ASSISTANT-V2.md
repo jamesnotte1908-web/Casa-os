@@ -307,4 +307,9 @@ What decides the rest is the number of model calls in a turn and how long each t
 - **On a photo turn code fills the invoice fields.** Vendor, number, date and the IVA split come from the reading, not from what the model retypes.
 - **A failed turn can be retried with the same request id; a model failure after a card was stored ends the turn with the card.**
 - **The usage log can only grow** (no negative rows), so nobody can log their way under the monthly cap.
+- **A usage row carries the database's own date and a plausible cost** (no grant on `created_at`; at most 50 dollars and 20 million tokens a row). A member can still add rows in his own name, because the Worker has no service key; he cannot do it invisibly or for a month far away.
+- **What the card shows is what is written.** A rent on a friends-or-family stay turns it into a paying stay on the card; the database refuses to write 0 in place of a rent.
+- **"Changed since the card was made" ignores `updated_at` and `guest_id`**, so one card of a message cannot make its sibling stale by linking a guest record.
+- **The villa's checklist reaches a stay once**, through `casa_ensure_stay_tasks`, whoever asks first: a card, or a screen showing Operations.
+- **One invitation, two workspaces** (`invites.max_workspaces`), and the app cannot read the invitation list.
 

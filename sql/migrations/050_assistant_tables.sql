@@ -90,6 +90,13 @@ create table if not exists ai_usage (
   created_at timestamptz not null default now()
 );
 create index if not exists ai_usage_ws_month on ai_usage (workspace_id, created_at);
+-- One row is one call to a model. No call costs anywhere near 50 dollars or 20 million tokens; a row that claims so is
+-- refused, so that one absurd row cannot use up a month's limit or overflow the sum.
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'ai_usage_one_call' and conrelid = 'public.ai_usage'::regclass) then
+    alter table ai_usage add constraint ai_usage_one_call check (cost_microusd <= 50000000 and input_tokens <= 20000000 and output_tokens <= 20000000 and cache_read_tokens <= 20000000 and cache_write_tokens <= 20000000);
+  end if;
+end $$;
 
 create table if not exists assistant_reports (
   id uuid primary key default gen_random_uuid(),
@@ -109,7 +116,13 @@ create table if not exists assistant_reports (
 grant select on public.workspace_admin to authenticated;
 grant select, insert, update on public.assistant_turns to authenticated;
 grant select, insert, update, delete on public.assistant_chats, public.assistant_proposals to authenticated;
-grant select, insert on public.ai_usage, public.assistant_reports to authenticated;
+grant select, insert on public.assistant_reports to authenticated;
+-- A usage row: the app may fill in what a call cost, and nothing else. The date is always the database's own clock
+-- (no grant on created_at), so nobody can file a cost under a month far away, where it would stop the assistant for
+-- good while the usage screen showed nothing for this month. (Review, 29 November 2026.)
+grant select on public.ai_usage to authenticated;
+revoke insert on public.ai_usage from authenticated;
+grant insert (workspace_id, user_id, turn_id, kind, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_microusd) on public.ai_usage to authenticated;
 grant all on public.workspace_admin, public.assistant_turns, public.assistant_chats, public.assistant_proposals, public.ai_usage, public.assistant_reports to service_role;
 
 -- ---------- row-level security ----------

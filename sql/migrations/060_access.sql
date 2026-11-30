@@ -3,10 +3,18 @@
 -- Before: any signed-in Google account that nobody had invited was offered "set up a fresh workspace".
 -- After:  only an email listed in `invites` can create a workspace. Everyone else sees "ask to be invited".
 --         Being added to an existing workspace (Settings, Access) works as before and needs no invite.
--- Adds one table, two functions, one trigger and ONE restrictive rule on workspaces. Deletes nothing.
+-- Adds one table, two functions, one trigger and ONE restrictive rule on workspaces. Deletes nothing of yours.
 -- Safe to re-run. Requires nothing but the core schema.
+-- (The SQL editor will ask about a "destructive operation": that is this script removing a rule or trigger of its own
+-- that it puts back on the next line. Press Run.)
 --
 -- To invite a client, run in the SQL editor:   insert into invites (email, note) values ('bob@example.com', 'first client');
+--   * The address must be a plain lower-case address. A stray space or line break is refused when you type it, because
+--     it would otherwise sit in the list and silently never match.
+--   * One invitation allows TWO workspaces (max_workspaces): one, and one more if a set-up broke half way. So the
+--     monthly cap per workspace is also a cap per invited client. Raise the number for someone who needs more:
+--       update invites set max_workspaces = 5 where email = 'bob@example.com';
+--   * The note is yours. The invited person cannot read the list, not even his own row.
 
 create table if not exists invites (
   email text primary key,                 -- stored lower case
@@ -14,23 +22,25 @@ create table if not exists invites (
   created_at timestamptz not null default now(),
   used_at timestamptz,
   workspace_id uuid references workspaces(id) on delete set null,
-  constraint invites_email_lower check (email = lower(email))
+  max_workspaces integer not null default 2,
+  constraint invites_email_plain check (email ~ '^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$'),
+  constraint invites_max_workspaces check (max_workspaces >= 0)
 );
--- Grants. Since 30 October 2026 Supabase no longer gives a new table in "public" to the API roles by itself
--- (changelog 45329). Without these lines a signed-in person gets "permission denied for table ..." however the row
--- rule below reads. A grant only opens the table; the row rules still decide which rows. Nothing is granted to "anon".
--- The app only ever reads its own invitation; invitations are added in the Supabase dashboard.
-grant select on public.invites to authenticated;
+-- The app is given NOTHING on this table: no grant and no rule. It asks casa_my_access() and casa_invited(), which
+-- answer yes or no. Invitations, and what you note about a client, are read and written in the Supabase dashboard only.
+revoke all on public.invites from anon, authenticated;
 grant all on public.invites to service_role;
 alter table invites enable row level security;
 drop policy if exists invites_select_own on invites;
-create policy invites_select_own on invites for select using (email = lower(coalesce(auth.jwt() ->> 'email', '')));
--- no insert, update or delete policy on purpose: invitations are added in the SQL editor only
 
--- Is the signed-in person invited to create a workspace?
+-- May the signed-in person create a workspace? He is on the list, and he owns fewer workspaces than his invitation
+-- allows. (Without the second half one invitation was good for any number of workspaces, each with its own monthly cap.)
 create or replace function public.casa_invited() returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
-  select exists (select 1 from invites i where i.email = lower(coalesce(auth.jwt() ->> 'email', '')));
+  select auth.uid() is not null and exists (
+    select 1 from invites i
+     where i.email = lower(coalesce(auth.jwt() ->> 'email', ''))
+       and (select count(*) from workspaces w where w.owner_id = auth.uid()) < i.max_workspaces);
 $$;
 
 -- A restrictive rule is ANDed with whatever rules already exist, so it works without knowing their names:

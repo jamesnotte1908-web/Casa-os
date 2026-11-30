@@ -13,7 +13,8 @@ const priv = async (role, table) => (await stack.sql("select string_agg(p, ',' o
 
 test('every table a migration creates brings its own grants: what the app needs, nothing for a visitor without a login', async () => {
   const want = { contacts: 'delete,insert,select,update', notes: 'delete,insert,select,update', assistant_chats: 'delete,insert,select,update', assistant_proposals: 'delete,insert,select,update',
-    assistant_turns: 'insert,select,update', ai_usage: 'insert,select', assistant_reports: 'insert,select', workspace_admin: 'select', invites: 'select' };
+    // ai_usage: read, and insert on named columns only (never the date). invites: nothing at all; the app asks casa_my_access().
+    assistant_turns: 'insert,select,update', ai_usage: 'select', assistant_reports: 'insert,select', workspace_admin: 'select', invites: '' };
   // the tables that exist now but not in the live layout: exactly the ones the migrations made
   const live = await startStack({ name: 'grantslive', sql: BASELINE });
   const before = new Set((await live.sql("select tablename from pg_tables where schemaname = 'public'")).rows.map(r => r.tablename));
@@ -24,6 +25,8 @@ test('every table a migration creates brings its own grants: what the app needs,
     assert.equal(await priv('authenticated', t), want[t], t + ' for a signed-in person');
     assert.equal(await priv('anon', t), '', t + ' for a visitor without a login');
   }
+  const cols = (await stack.sql("select string_agg(a.attname, ',' order by a.attname) as c from pg_attribute a where a.attrelid = 'public.ai_usage'::regclass and a.attnum > 0 and not a.attisdropped and has_column_privilege('authenticated', 'public.ai_usage', a.attname, 'insert')")).rows[0].c;
+  assert.equal(cols, 'cache_read_tokens,cache_write_tokens,cost_microusd,input_tokens,kind,model,output_tokens,turn_id,user_id,workspace_id', 'a usage row can be filed with its cost, never with a date or an id of its own');
 });
 
 test('the forms keep working after the migrations: adding an agency or a guest also writes its contact', async () => {

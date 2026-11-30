@@ -55,9 +55,11 @@ alter table contacts add column if not exists source_ref text;
 alter table notes add column if not exists source_ref text;
 create index if not exists contacts_source on contacts (workspace_id, source_ref) where source_ref is not null;
 
--- Grants. Since 30 October 2026 Supabase no longer gives a new table in "public" to the API roles by itself
--- (changelog 45329). Without these lines a signed-in person gets "permission denied for table ..." however the row
--- rules below read. A grant only opens the table; the row rules still decide which rows. Nothing is granted to "anon".
+-- Grants. A Supabase project either gives a new table in "public" to everyone with every privilege (the old default,
+-- still in force on live on 30 November 2026: sql/observed/check-2-2026-11-30.txt), or to nobody (the default since
+-- changelog 45329). This file relies on neither: it first takes away whatever the project gave by itself, then grants
+-- exactly what is meant. A grant only opens the table; the row rules still decide which rows. Nothing goes to "anon".
+revoke all on public.contacts, public.notes from anon, authenticated;
 grant select, insert, update, delete on public.contacts, public.notes to authenticated, service_role;
 
 -- security + realtime, same pattern as ops.sql: members read, writers write

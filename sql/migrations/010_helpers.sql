@@ -71,6 +71,8 @@ from public.guest_services s
 join public.bookings b on b.id = s.booking_id
 where b.deleted_at is null and s.status <> 'cancelled';
 
+-- (first take away whatever the project gives a new view by itself, then grant what is meant: see 030)
+revoke all on public.v_payments, public.v_extras from anon, authenticated;
 grant select on public.v_payments, public.v_extras to authenticated;
 
 -- The site asks this number so it never uses something a migration has not provided yet. It only ever goes up.

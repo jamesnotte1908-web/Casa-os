@@ -6,12 +6,13 @@
 -- NEVER RUN THIS ON LIVE. It describes what is already there. It exists so that every migration and every test runs
 -- against the real layout. It replaces sql/schema-inferred.sql, which was a reconstruction from the code.
 --
--- What the check could not show, and is therefore ASSUMED here: the bodies of my_email(), touch_updated_at() and
--- match_memories(), and the indexes. The "vector" extension is installed on live (in the public schema); where it is
+-- What the check could not show, and is therefore ASSUMED here: the bodies of touch_updated_at() and
+-- match_memories(), and the indexes. The body of my_email() was read on 30 November 2026 (sql/check-2.sql,
+-- sql/observed/check-2-2026-11-30.txt) and is the one below. The "vector" extension is installed on live (in the public schema); where it is
 -- not available (the local test database) memories.embedding is created as text.
 
 create or replace function public.my_email() returns text
-language sql stable as $$ select lower(coalesce(auth.jwt() ->> 'email', '')) $$;   -- ASSUMED body
+language sql stable as $$ select lower(coalesce(auth.jwt() ->> 'email', '')) $$;   -- as observed on live
 
 create or replace function public.touch_updated_at() returns trigger
 language plpgsql as $$ begin new.updated_at := now(); return new; end $$;           -- ASSUMED body

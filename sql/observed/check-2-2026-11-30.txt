@@ -1,0 +1,37 @@
+What sql/check-2.sql returned on live, 30 November 2026 (pasted by James; one cell, shown here as it reads).
+
+{
+    "agencies": 3,
+    "my_email": "CREATE OR REPLACE FUNCTION public.my_email()\n RETURNS text\n LANGUAGE sql\n STABLE\nAS $function$\r\n  select lower(coalesce(auth.jwt()->>'email', ''))\r\n$function$\n",
+    "checked_at": "2026-11-30 04:41 UTC",
+    "guest_records": 2,
+    "default_grants": [
+        { "kind": "S", "granted": "{postgres=rwU/postgres,anon=rwU/postgres,authenticated=rwU/postgres,service_role=rwU/postgres}", "made_by": "postgres" },
+        { "kind": "f", "granted": "{postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}", "made_by": "postgres" },
+        { "kind": "r", "granted": "{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}", "made_by": "postgres" },
+        { "kind": "S", "granted": "{postgres=rwU/supabase_admin,anon=rwU/supabase_admin,authenticated=rwU/supabase_admin,service_role=rwU/supabase_admin}", "made_by": "supabase_admin" },
+        { "kind": "f", "granted": "{postgres=X/supabase_admin,anon=X/supabase_admin,authenticated=X/supabase_admin,service_role=X/supabase_admin}", "made_by": "supabase_admin" },
+        { "kind": "r", "granted": "{postgres=arwdDxtm/supabase_admin,anon=arwdDxtm/supabase_admin,authenticated=arwdDxtm/supabase_admin,service_role=arwdDxtm/supabase_admin}", "made_by": "supabase_admin" }
+    ],
+    "schema_version": 0,
+    "memories_by_kind": { "fact": 8, "contact": 2, "relationship": 20 },
+    "facts_about_people": 22,
+    "members_without_at": 0,
+    "open_jobs_with_a_name": 11,
+    "members_never_signed_in": 0,
+    "income_rows_without_a_stay": 2,
+    "bookings_with_operations_label": { "option / checked_in": 1 }
+}
+
+What it settles:
+- my_email() reads the login's own, verified email (the top-level "email" claim), lower-cased. That is the body
+  sql/schema-observed.sql had assumed. The access rules, and migration 005, rest on firm ground.
+- default_grants: on this project a NEW table is still given to anon, authenticated and service_role with every
+  privilege (the old Supabase default). Supabase's change of 30 October 2026 (changelog 45329) has not reached it.
+  So the migrations must not rely on either default: each one first takes away whatever the project gave a new table
+  by itself, then grants exactly what is meant. The tests run the migrations under both defaults.
+- No member row without an address, and none that was never claimed.
+- Migration 020 touches one booking: an option that Operations shows as checked in.
+- Migration 030 will carry about 22 people from facts and 20 from relationship memories, 2 contact memories, 8 facts
+  as notes, 3 agencies, 2 guest records, and link up to 11 open jobs to a person.
+- Migration 040: 2 "money received without a stay" rows will also count in Today's "Income booked".

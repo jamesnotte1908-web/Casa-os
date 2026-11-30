@@ -108,11 +108,13 @@ create table if not exists assistant_reports (
   created_at timestamptz not null default now()
 );
 
--- Grants. Since 30 October 2026 Supabase no longer gives a new table in "public" to the API roles by itself
--- (changelog 45329). Without these lines a signed-in person gets "permission denied for table ..." however the row
--- rules below read. A grant only opens the table; the row rules still decide which rows. Nothing is granted to "anon".
+-- Grants. A Supabase project either gives a new table in "public" to everyone with every privilege (the old default,
+-- still in force on live on 30 November 2026: sql/observed/check-2-2026-11-30.txt), or to nobody (the default since
+-- changelog 45329). This file relies on neither: it first takes away whatever the project gave by itself, then grants
+-- exactly what is meant. A grant only opens the table; the row rules still decide which rows. Nothing goes to "anon".
 -- Each table gets exactly what its row rules below can allow: nobody deletes a turn, a usage row or a report through the
 -- app, and the workspace settings are only read by it (they are changed in the Supabase dashboard).
+revoke all on public.workspace_admin, public.assistant_turns, public.assistant_chats, public.assistant_proposals, public.ai_usage, public.assistant_reports from anon, authenticated;
 grant select on public.workspace_admin to authenticated;
 grant select, insert, update on public.assistant_turns to authenticated;
 grant select, insert, update, delete on public.assistant_chats, public.assistant_proposals to authenticated;
@@ -121,7 +123,6 @@ grant select, insert on public.assistant_reports to authenticated;
 -- (no grant on created_at), so nobody can file a cost under a month far away, where it would stop the assistant for
 -- good while the usage screen showed nothing for this month. (Review, 29 November 2026.)
 grant select on public.ai_usage to authenticated;
-revoke insert on public.ai_usage from authenticated;
 grant insert (workspace_id, user_id, turn_id, kind, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_microusd) on public.ai_usage to authenticated;
 grant all on public.workspace_admin, public.assistant_turns, public.assistant_chats, public.assistant_proposals, public.ai_usage, public.assistant_reports to service_role;
 

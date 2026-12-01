@@ -1,16 +1,16 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?v574n7clax';
-import { DefaultTasksSettings } from './ops.js?v574n7clax';
+import { html } from './h.js?vco78azsgz';
+import { DefaultTasksSettings } from './ops.js?vco78azsgz';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?v574n7clax';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v574n7clax';
-import { t, getLang, setLang } from './i18n.js?v574n7clax';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v574n7clax';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vco78azsgz';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vco78azsgz';
+import { t, getLang, setLang } from './i18n.js?vco78azsgz';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vco78azsgz';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?v574n7clax';
-import * as db from './db.js?v574n7clax';
-import { runningVersion } from './update.js?v574n7clax';
-import { shrinkImage } from './ai.js?v574n7clax';
+import { applyTheme } from './theme.js?vco78azsgz';
+import * as db from './db.js?vco78azsgz';
+import { runningVersion } from './update.js?vco78azsgz';
+import { shrinkImage } from './ai.js?vco78azsgz';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -171,18 +171,26 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
     amount: '', date: today(), method: 'transfer', invoice_number: ''
   });
   const set = (k, val) => setV(x => Object.assign({}, x, { [k]: val }));
+  // A second tap on Save while the first save is on its way used to save the expense twice. The box stops a tap that
+  // lands before the screen has redrawn; "saving" greys the button and says what is going on.
+  const [saving, setSaving] = useState(false);
+  const [lock] = useState({ on: false });
+  // one test for the line under the box and for Save (the line said "Saving −€50", and Save then refused it)
+  const gross = parseMoney(v.amount); const ok = gross > 0;
   async function save() {
-    const gross = parseMoney(v.amount);
-    if (!gross || gross <= 0) { toast(t('Put in an amount first')); return; }
-    const row = { workspace_id: S.ws.id, house_id: v.house_id || null, category: v.category, vendor: v.vendor || null, description: v.description || cat(v.category).l, gross_cents: gross, method: v.method || null, date: v.date, invoice_number: v.invoice_number || null, source: 'manual' };
+    if (lock.on) return;
+    if (!ok) { toast(t('Put in an amount first')); return; }
+    const row = { workspace_id: S.ws.id, house_id: v.house_id || null, category: v.category, vendor: v.vendor || null, description: v.description || cat(v.category).l, gross_cents: gross, method: v.method || null, date: v.date, invoice_number: v.invoice_number || null };
+    lock.on = true; setSaving(true);
     try {
-      if (v.id) await db.update('expenses', v.id, row); else await db.insert('expenses', Object.assign({ created_by: S.user.id }, row));
+      // where an expense came from is written once, when it is made: a photographed invoice that is corrected is still that invoice
+      if (v.id) await db.update('expenses', v.id, row); else await db.insert('expenses', Object.assign({ created_by: S.user.id, source: 'manual' }, row));
       toast(v.id ? 'Expense updated' : 'Expense added'); onClose();
-    } catch (e) { toast(plainErr(e)); }
+    } catch (e) { lock.on = false; setSaving(false); toast(plainErr(e)); }
   }
   return html`<${Sheet} title=${v.id ? 'Edit this expense' : 'New expense'} onClose=${onClose}>
     <div class="form">
-      <${Field} label="Total on the invoice" hint=${parseMoney(v.amount) ? 'Saving ' + fmt(parseMoney(v.amount)) : 'Put the total in, exactly as the invoice shows it'}><input class="input" inputmode="decimal" value=${v.amount} onInput=${e => set('amount', e.target.value)} placeholder="1.234,56" /><//>
+      <${Field} label="Total on the invoice" hint=${ok ? 'Saving ' + fmt(gross) : v.amount.trim() ? t('Type the total as a plain amount, like 1.234,56') : 'Put the total in, exactly as the invoice shows it'}><input class="input" inputmode="decimal" value=${v.amount} onInput=${e => set('amount', e.target.value)} placeholder="1.234,56" /><//>
       <${Field} label="Villa"><${Chips} options=${[{ value: '', label: 'Shared' }].concat(S.houses.map(h => ({ value: h.id, label: h.short_name })))} value=${v.house_id} onChange=${x => set('house_id', x)} /><//>
       <${Field} label="Paid to"><input class="input" value=${v.vendor} onInput=${e => set('vendor', e.target.value)} placeholder="Antonio Torres" /><//>
       <${Field} label="What it was for"><input class="input" value=${v.description} onInput=${e => set('description', e.target.value)} placeholder="Hedge trimming" /><//>
@@ -193,7 +201,7 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
       </div>
       <${Field} label="Paid by"><${Chips} options=${[['cash', 'Cash'], ['transfer', 'Transfer'], ['card', 'Card'], ['direct_debit', 'Direct debit']].map(([value, label]) => ({ value, label }))} value=${v.method} onChange=${x => set('method', x)} /><//>
       <p class="muted" style="margin:0;">IVA is left alone unless the invoice shows it. Your accountant sets the rate.</p>
-      <button class="btn primary" onClick=${save}>Save expense</button>
+      <button class="btn primary" disabled=${saving} onClick=${save}>${saving ? t('Saving…') : 'Save expense'}</button>
     </div>
   <//>`;
 }
@@ -311,7 +319,11 @@ export function Settings({ S, onClose, toast }) {
   const month = today().slice(0, 7);
   const thisMonth = usage.filter(u => (u.created_at || '').slice(0, 7) === month);
   const tokens = thisMonth.reduce((n, u) => n + (u.input_tokens || 0) + (u.output_tokens || 0), 0);
-  const est = thisMonth.reduce((n, u) => { const cl = /claude/i.test(u.model || ''); return n + (u.input_tokens || 0) * (cl ? 3 : 0.3) / 1e6 + (u.output_tokens || 0) * (cl ? 15 : 2.5) / 1e6; }, 0);
+  // The estimate is worked out with the makers' prices, which are in US dollars. It was shown with a euro sign, and the
+  // note under it named the Gemini price list also when every call went to Claude.
+  const isClaude = u => /claude/i.test(u.model || '');
+  const est = thisMonth.reduce((n, u) => { const cl = isClaude(u); return n + (u.input_tokens || 0) * (cl ? 3 : 0.3) / 1e6 + (u.output_tokens || 0) * (cl ? 15 : 2.5) / 1e6; }, 0);
+  const anyClaude = thisMonth.some(isClaude), anyGemini = thisMonth.some(u => !isClaude(u)) || !thisMonth.length;
   return html`<div class="full"><div class="inner">
     <div class="titlebar"><h2 class="title">${t('Settings')}</h2><button class="small" style="min-height:44px;padding:10px 16px;" onClick=${onClose}>Done</button></div>
     <section class="card"><h3 class="eyebrow">${t('Preferences')}</h3>
@@ -342,8 +354,8 @@ export function Settings({ S, onClose, toast }) {
     ${tab === 'facts' && html`<section class="card"><h3 class="eyebrow">${t('Memory')}</h3><p class="muted" style="margin:0 0 10px;">${t('What the assistant remembers about your business, across every chat. Tap to edit, or forget it.')}</p>${(() => { const mems = (S.memories || []).filter(m => m.active); const legacy = S.facts.filter(x => x.active && !mems.some(m => m.text === x.label)); const rows = mems.map(m => ({ id: m.id, tbl: 'memories', text: m.text, meta: (m.kind || 'fact') + (m.times_used ? ' · ' + t('used') + ' ' + m.times_used + '×' : '') + (m.confirmed === false ? ' · ' + t('not confirmed yet') : '') })).concat(legacy.map(x => ({ id: x.id, tbl: 'facts', text: x.label, meta: t('fact') }))); if (!rows.length) return html`<p class="muted" style="margin:0;">${t('Nothing yet. Say “remember …” in Chat, or it will offer to remember things as you go.')}</p>`; const groups = {}; rows.forEach(r => { const k = (mems.find(m => m.id === r.id) || {}).subject || t('General'); (groups[k] = groups[k] || []).push(r); }); return Object.keys(groups).sort().map(g => html`<div key=${g}><div class="eyebrow" style="font-size:12px;margin:12px 0 4px;">${g}</div>${groups[g].map(r => html`<div class="row" key=${r.id}><div class="grow"><textarea rows="1" class="input" ref=${fitText} onInput=${e => fitText(e.target)} style="border:none;background:none;padding:6px 0;min-height:0;font-weight:600;resize:none;overflow:hidden;line-height:1.35;display:block;" value=${r.text} readOnly=${!S.canWrite} onBlur=${async e => { const v = e.target.value.trim(); if (S.canWrite && v && v !== r.text) { try { await db.update(r.tbl, r.id, r.tbl === 'memories' ? { text: v, updated_at: new Date().toISOString() } : { label: v }); toast(t('Saved')); } catch (er) { toast(plainErr(er)); } } }} /><div class="m">${r.meta}</div></div>${S.canWrite && html`<button class="small" style="color:#6B2E2E;" onClick=${async () => { try { await db.update(r.tbl, r.id, { active: false }); toast(t('Forgotten')); } catch (er) { toast(plainErr(er)); } }}>${t('Forget')}</button>`}</div>`)}</div>`); })()}</section>`}
     ${tab === 'ai' && (S.schema || 0) >= 52 && html`<${UsageSettings} S=${S} />`}
     ${tab === 'ai' && (S.schema || 0) < 52 && html`<section class="card"><h3 class="eyebrow">Assistant usage this month</h3>
-      ${[['Calls', String(thisMonth.length)], ['Tokens', tokens.toLocaleString('es-ES')], ['Estimated spend', '€' + est.toFixed(2).replace('.', ',')], ['Model', (thisMonth[0] || {}).model || 'Gemini'], ['Pricing basis', /claude/i.test((thisMonth[0] || {}).model || '') ? 'Claude Sonnet: $3 in / $15 out per million tokens' : 'Gemini Flash paid tier']].map(([k, v]) => html`<div class="kpi" style="padding:8px 0;"><span class="muted">${k}</span><span style="font-weight:700;">${v}</span></div>`)}
-      <p class="muted" style="margin:10px 0 0;">Estimate uses Gemini Flash paid pricing. On the free tier the cost is zero but the daily cap applies.</p>
+      ${[['Calls', String(thisMonth.length)], ['Tokens', tokens.toLocaleString('es-ES')], ['Estimated spend', '$' + est.toFixed(2).replace('.', ',')], ['Model', (thisMonth[0] || {}).model || 'Gemini'], ['Pricing basis', [anyClaude ? 'Claude Sonnet: $3 in / $15 out per million tokens' : null, anyGemini ? 'Gemini Flash paid tier' : null].filter(Boolean).join(' · ')]].map(([k, v]) => html`<div class="kpi" style="padding:8px 0;"><span class="muted">${k}</span><span style="font-weight:700;">${v}</span></div>`)}
+      <p class="muted" style="margin:10px 0 0;">${anyClaude ? t('An estimate in US dollars, worked out from how much the assistant read and wrote this month.') : 'Estimate uses Gemini Flash paid pricing. On the free tier the cost is zero but the daily cap applies.'}</p>
     </section>`}
     <button class="btn soft" onClick=${async () => { await db.signOut(); location.reload(); }}>${t('Sign out')}</button>
     <p class="muted" style="margin:4px 0 0;text-align:center;font-size:12px;">${t('Version')} ${runningVersion() || 'dev'}</p>
@@ -373,6 +385,9 @@ export function HouseForm({ S, house, onClose, toast }) {
     catch (e) { toast(plainErr(e)); }
   }
   const set = (k, val) => setV(x => Object.assign({}, x, { [k]: val }));
+  // The short name is what the villa button and every list show. One that was never set apart (it is the full name, as
+  // the setup leaves it) follows the name as it is typed. It used to keep the old name after the villa was renamed.
+  const setName = val => setV(x => Object.assign({}, x, { name: val, short_name: x.short_name.trim() && x.short_name.trim() === x.name.trim() ? val : x.short_name }));
   async function save() {
     if (!v.name.trim()) { toast(t('Give it a name')); return; }
     try {
@@ -385,7 +400,7 @@ export function HouseForm({ S, house, onClose, toast }) {
   return html`<${Sheet} title=${house ? 'Edit ' + house.name : 'New villa'} onClose=${onClose}>
     <div class="form">
       <label class="photo">${preview ? html`<img src=${preview} alt="" />` : 'Tap to add a photo'}<input type="file" accept="image/*" style="display:none;" onChange=${e => { const f = e.target.files[0]; if (f) { setFile(f); setPreview(URL.createObjectURL(f)); } }} /></label>
-      <${Field} label="Name"><input class="input" value=${v.name} onInput=${e => set('name', e.target.value)} placeholder="Can Blau" /><//>
+      <${Field} label="Name"><input class="input" value=${v.name} onInput=${e => setName(e.target.value)} placeholder="Can Blau" /><//>
       <${Field} label="Short name for the switcher"><input class="input" value=${v.short_name} onInput=${e => set('short_name', e.target.value)} placeholder="Blau" /><//>
       <${Field} label="Description"><textarea class="input" value=${v.description} onInput=${e => set('description', e.target.value)} placeholder="6 bedrooms, Sant Josep, sleeps 12, ETV/1284"></textarea><//>
       <${Field} label="Colour"><div class="chips">${ACCENTS.map(a => html`<button class="chip" style=${'width:44px;height:44px;padding:0;border-radius:50%;background:' + a + ';border:3px solid ' + (v.accent === a ? '#1C1A17' : '#FFFDF9')} aria-label=${'Colour ' + a} onClick=${() => set('accent', a)}></button>`)}</div><//>
@@ -394,12 +409,13 @@ export function HouseForm({ S, house, onClose, toast }) {
       ${house && S.canWrite && del === 0 && html`<button class="btn danger" onClick=${() => setDel(1)}>${t('Delete this villa')}</button>`}
       ${del === 1 && html`<div style="background:#FBF1F1;border:1px solid #E3C3C3;border-radius:16px;padding:14px 16px;">
         <h3 style="margin:0 0 8px;font-size:18px;font-weight:800;color:#6B2E2E;">${t('Delete')} ${house.name}?</h3>
-        <p style="margin:0 0 12px;font-size:15px;line-height:1.5;color:#3A342D;">${t('Everything filed under it goes too:')} ${counts.b} ${t('bookings')}, ${counts.e} ${t('expenses')}, ${counts.t} ${t('jobs')}, ${t('and its chat messages.')}</p>
+        <p style="margin:0 0 8px;font-size:15px;line-height:1.5;color:#3A342D;">${t('Its bookings are deleted for good, with the payments on them.')} <span style="white-space:nowrap;">${t('Bookings:')} ${counts.b}</span></p>
+        <p style="margin:0 0 12px;font-size:15px;line-height:1.5;color:#3A342D;">${t('Its expenses and jobs are kept. From then on they are shared across all villas.')} <span style="white-space:nowrap;">${t('Expenses:')} ${counts.e} · ${t('Jobs:')} ${counts.t}</span></p>
         <div class="form" style="gap:8px;"><button class="btn danger" onClick=${() => setDel(2)}>${t('Yes, continue')}</button><button class="btn soft" onClick=${() => setDel(0)}>${t('Keep it')}</button></div>
       </div>`}
       ${del === 2 && html`<div style="background:#6B2E2E;color:#FBF8F2;border-radius:16px;padding:14px 16px;">
         <h3 style="margin:0 0 8px;font-size:18px;font-weight:800;">${t('This cannot be undone')}</h3>
-        <p style="margin:0 0 12px;font-size:15px;line-height:1.5;">${t('The villa and all its records are removed permanently — not to the Removed list, gone. Type the villa name to confirm.')}</p>
+        <p style="margin:0 0 12px;font-size:15px;line-height:1.5;">${t('The villa and its bookings are removed permanently — not to the Removed list, gone. Type the villa name to confirm.')}</p>
         <input class="input" style="background:#FFFDF9;color:#1C1A17;margin-bottom:10px;" placeholder=${house.name} value=${typed} onInput=${e => setTyped(e.target.value)} />
         <div class="form" style="gap:8px;"><button class="btn" style="background:#FBF8F2;color:#6B2E2E;" disabled=${typed.trim().toLowerCase() !== house.name.trim().toLowerCase()} onClick=${destroy}>${t('Permanently delete')}</button><button class="btn" style="background:transparent;color:#FBF8F2;border:1px solid rgba(255,255,255,0.4);" onClick=${() => { setDel(0); setTyped(''); }}>${t('Cancel')}</button></div>
       </div>`}
@@ -407,11 +423,28 @@ export function HouseForm({ S, house, onClose, toast }) {
   <//>`;
 }
 
+// "15", "12,5", "20 %" -> 1500, 1250, 2000 (hundredths of a percent). Nothing typed -> null. Anything that is not a
+// number from 0 to 100 -> undefined: "abc" used to be saved as no percentage and "150" as 150%, both without a word.
+const pctToBps = s => { const x = String(s).replace(/[\s%]/g, '').replace(',', '.'); if (!x) return null; if (!/^\d{1,3}(\.\d{1,2})?$/.test(x)) return undefined; const b = Math.round(Number(x) * 100); return b <= 10000 ? b : undefined; };
 function AgenciesSettings({ S, toast }) {
   const [v, setV] = useState({ name: '', pct: '' });
+  const [ask, setAsk] = useState(null); // the agency "Remove" was tapped for: asked about first, like a stay or an expense
+  // An agency that is already in the list gets the percentage typed here (it used to answer "Added" and change nothing).
+  async function add() {
+    const bps = pctToBps(v.pct);
+    if (bps === undefined) { toast(t('The percentage must be a number from 0 to 100, like 15 or 12,5')); return; }
+    try {
+      const r = await db.setAgency(S.ws.id, v.name.trim(), bps);
+      if (r.did === 'same') { toast(r.row.name + ' ' + t('is already in the list')); return; }
+      setV({ name: '', pct: '' }); toast(r.did === 'changed' ? t('Saved') : t('Added'));
+    } catch (e) { toast(plainErr(e)); }
+  }
+  // stays that count and were booked through the agency: once it is gone they are listed as direct bookings
+  const used = ask ? S.bookings.filter(b => b.agency_id === ask.id && !b.deleted_at && b.status !== 'cancelled').length : 0;
   return html`<section class="card"><h3 class="eyebrow">Agencies</h3>
-    ${S.agencies.map(a => html`<div class="row" key=${a.id}><div class="grow"><div class="t">${a.name}</div><div class="m">${a.commission_bps ? a.commission_bps / 100 + '% commission' : 'commission not set'}</div></div>${S.canWrite && html`<button class="link" onClick=${async () => { await db.remove('agencies', a.id); toast(t('Removed')); }}>Remove</button>`}</div>`)}
-    ${S.canWrite && html`<div class="pair" style="margin-top:12px;"><input class="input" placeholder="Agency name" value=${v.name} onInput=${e => setV(Object.assign({}, v, { name: e.target.value }))} /><input class="input" style="flex:0 0 84px;" inputmode="decimal" placeholder="15 %" value=${v.pct} onInput=${e => setV(Object.assign({}, v, { pct: e.target.value }))} /><button class="btn" style="flex:0 0 auto;" disabled=${!v.name.trim()} onClick=${async () => { try { await db.upsertAgency(S.ws.id, v.name.trim(), v.pct ? Math.round(parseFloat(v.pct.replace(',', '.')) * 100) : null); setV({ name: '', pct: '' }); toast(t('Added')); } catch (e) { toast(plainErr(e)); } }}>Add</button></div>`}
+    ${S.agencies.map(a => html`<div class="row" key=${a.id}><div class="grow"><div class="t">${a.name}</div><div class="m">${a.commission_bps ? a.commission_bps / 100 + '% commission' : 'commission not set'}</div></div>${S.canWrite && html`<button class="link" onClick=${() => setAsk(a)}>Remove</button>`}</div>`)}
+    ${S.canWrite && html`<div class="pair" style="margin-top:12px;"><input class="input" placeholder="Agency name" value=${v.name} onInput=${e => setV(Object.assign({}, v, { name: e.target.value }))} /><input class="input" style="flex:0 0 84px;" inputmode="decimal" placeholder="15 %" value=${v.pct} onInput=${e => setV(Object.assign({}, v, { pct: e.target.value }))} /><button class="btn" style="flex:0 0 auto;" disabled=${!v.name.trim()} onClick=${add}>Add</button></div>`}
+    ${ask && html`<${Confirm} title=${t('Remove this agency?')} danger confirmLabel=${t('Yes, remove it')} onClose=${() => setAsk(null)} lines=${[ask.name + (ask.commission_bps ? ' · ' + ask.commission_bps / 100 + '%' : ''), t('Stays booked through it:') + ' ' + used + '.' + (used ? ' ' + t('They keep their commission, but they will be listed as direct bookings.') : '')]} note=${t('It cannot be put back. You would have to add it again.')} onConfirm=${async () => { try { await db.remove('agencies', ask.id); toast(t('Removed')); } catch (e) { toast(plainErr(e)); } setAsk(null); }} />`}
   </section>`;
 }
 

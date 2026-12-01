@@ -1,19 +1,19 @@
 window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
 // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
-import { html, render } from './h.js?v574n7clax';
+import { html, render } from './h.js?vco78azsgz';
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { fmtFull, today, ACCENTS } from './lib.js?v574n7clax';
-import * as db from './db.js?v574n7clax';
-import { workerConfigured, shrinkForUpload } from './ai.js?v574n7clax';
-import { useToast, Chips, Field, Guard } from './ui.js?v574n7clax';
-import { Today, Calendar, Todo, Accounts } from './screens.js?v574n7clax';
-import { Operations, StayOps, ensureStayTasks } from './ops.js?v574n7clax';
-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?v574n7clax';
-import { Chat } from './chat.js?v574n7clax';
-import { Chat2 } from './chat2.js?v574n7clax';
-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?v574n7clax';
-import { t, getLang, startAutoTranslate } from './i18n.js?v574n7clax';
-import './theme.js?v574n7clax';
+import { fmtFull, today, ACCENTS } from './lib.js?vco78azsgz';
+import * as db from './db.js?vco78azsgz';
+import { workerConfigured, shrinkForUpload } from './ai.js?vco78azsgz';
+import { useToast, Chips, Field, Guard } from './ui.js?vco78azsgz';
+import { Today, Calendar, Todo, Accounts } from './screens.js?vco78azsgz';
+import { Operations, StayOps, ensureStayTasks } from './ops.js?vco78azsgz';
+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vco78azsgz';
+import { Chat } from './chat.js?vco78azsgz';
+import { Chat2 } from './chat2.js?vco78azsgz';
+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vco78azsgz';
+import { t, getLang, startAutoTranslate } from './i18n.js?vco78azsgz';
+import './theme.js?vco78azsgz';
 
 const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
 
@@ -114,13 +114,22 @@ function Onboarding({ user, onDone }) {
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
   const [houses, setHouses] = useState([{ name: '', short_name: '', description: '', accent: ACCENTS[0], file: null, preview: null }]);
-  const [invites, setInvites] = useState([]);
+  const [listed, setListed] = useState([]);
   const [inv, setInv] = useState({ email: '', role: 'manager' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const setH = (i, k, v) => setHouses(hs => hs.map((h, j) => j === i ? Object.assign({}, h, { [k]: v }) : h));
   const validHouses = houses.filter(h => h.name.trim());
+  // Each address is on the list once, as it will be stored. The database refuses a second line for the same address,
+  // and by then the workspace and the villas are already made: the setup stopped halfway with an error.
+  const typed = inv.email.trim().toLowerCase();
+  const addTo = list => list.filter(x => x.email !== typed).concat([{ email: typed, role: inv.role }]);
+  // Who is let in: the list, and an address still in the box. That one used to be dropped without a word when the owner
+  // went straight to "Open Casa OS", and the person he thought he had let in could not get in.
+  const invites = /@/.test(typed) ? addTo(listed) : listed;
   async function finish() {
+    // half an address is not thrown away either: the owner finishes it or clears the box
+    if (typed && !/@/.test(typed)) { setError(t('This is not a complete address:') + ' ' + inv.email.trim() + '. ' + t('Finish it, or clear the box.')); return; }
     setBusy(true); setError(null);
     try {
       // Fix 27: villa photos are shrunk before they are stored. They used to be uploaded as taken (often 5 to 12 MB),
@@ -148,10 +157,10 @@ function Onboarding({ user, onDone }) {
       <div style="display:flex;gap:8px;"><button class="btn soft" onClick=${() => setStep(0)}>Back</button><button class="btn primary" style="flex:1;" disabled=${!validHouses.length} onClick=${() => setStep(2)}>Next — who can get in</button></div>`}
     ${step === 2 && html`<div class="brand" style="font-size:30px;">Who can get in</div>
       <p class="muted" style="margin:0;">Add Gmail addresses. They sign in with Google and see this workspace straight away. Skip it and it is just you.</p>
-      ${invites.map((x, i) => html`<div class="member" key=${x.email}><span class="e">${x.email}</span><span class="tag">${x.role === 'manager' ? 'Can edit' : 'Can only look'}</span><button class="link" onClick=${() => setInvites(v => v.filter((_, j) => j !== i))}>Remove</button></div>`)}
+      ${listed.map((x, i) => html`<div class="member" key=${x.email}><span class="e">${x.email}</span><span class="tag">${x.role === 'manager' ? 'Can edit' : 'Can only look'}</span><button class="link" onClick=${() => setListed(v => v.filter((_, j) => j !== i))}>Remove</button></div>`)}
       <input class="input" type="email" value=${inv.email} onInput=${e => setInv(Object.assign({}, inv, { email: e.target.value }))} placeholder="name@gmail.com" />
       <${Chips} options=${[{ value: 'manager', label: 'Can edit' }, { value: 'viewer', label: 'Can only look' }]} value=${inv.role} onChange=${r => setInv(Object.assign({}, inv, { role: r }))} />
-      <button class="btn soft" disabled=${!/@/.test(inv.email)} onClick=${() => { setInvites(v => v.concat([{ email: inv.email.trim(), role: inv.role }])); setInv({ email: '', role: 'manager' }); }}>Add this person</button>
+      <button class="btn soft" disabled=${!/@/.test(inv.email)} onClick=${() => { setListed(addTo); setInv({ email: '', role: 'manager' }); }}>Add this person</button>
       ${error && html`<p class="bad" style="margin:0;font-weight:700;">${error}</p>`}
       <div style="display:flex;gap:8px;"><button class="btn soft" onClick=${() => setStep(1)}>Back</button><button class="btn primary" style="flex:1;" disabled=${busy} onClick=${finish}>${busy ? 'Setting up…' : 'Open Casa OS'}</button></div>`}
   </div></div>`;

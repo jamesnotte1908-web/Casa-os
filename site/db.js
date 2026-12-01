@@ -1,7 +1,7 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
-import { uid } from './lib.js?v574n7clax';
-import { t } from './i18n.js?v574n7clax';
+import { uid } from './lib.js?vco78azsgz';
+import { t } from './i18n.js?vco78azsgz';
 
 const cfg = window.CASA_CONFIG || {};
 export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
@@ -137,6 +137,17 @@ export async function upsertAgency(wsId, name, bps) {
   const { data } = await sb.from('agencies').select('*').eq('workspace_id', wsId).ilike('name', name).maybeSingle();
   if (data) { if (bps && !data.commission_bps) return update('agencies', data.id, { commission_bps: bps }); return data; }
   return insert('agencies', { workspace_id: wsId, name, commission_bps: bps || null });
+}
+// Settings > Agencies. There the owner sets an agency's usual percentage himself, so a percentage typed for an agency
+// that is already in the list replaces the old one. (upsertAgency above is for a stay saved from the chat: it only fills
+// in a percentage that is missing, because one stay at another rate must not change the agency's usual rate.)
+// Only the agency is written: stays already in the records keep the percentage and the commission they were saved with.
+// Says what happened, so the screen can say it: 'added', 'changed' or 'same'.
+export async function setAgency(wsId, name, bps) {
+  const { data } = await sb.from('agencies').select('*').eq('workspace_id', wsId).ilike('name', name).maybeSingle();
+  if (!data) return { did: 'added', row: await insert('agencies', { workspace_id: wsId, name, commission_bps: bps || null }) };
+  if (bps == null || (data.commission_bps || null) === (bps || null)) return { did: 'same', row: data };
+  return { did: 'changed', row: await update('agencies', data.id, { commission_bps: bps || null }) };
 }
 
 // ---- storage ----

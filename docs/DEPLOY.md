@@ -82,6 +82,7 @@ For each file in `sql/migrations/`:
 | File | What it adds | What you will notice |
 |---|---|---|
 | `005_members_guard.sql` | closes a hole in the live rules: a person invited as "can only look" could make himself owner | nothing. Run this one first, also on its own |
+| `007_security_deposit.sql` | a stay can say when its security deposit arrived, when it went back, and how much was kept and why | nothing until the screens for it are live; then the stay sheet in Operations shows the deposit, and Accounts shows what you are holding. Needs no other migration: run it after 005, or at any later moment |
 | `010_helpers.sql` | small helper functions and two read-only views | nothing |
 | `020_status.sql` | one booking status: check-in and check-out are stored as facts | Operations offers six statuses to choose from; "Deposit paid", "Preparing" and "Completed" follow from payments and dates. Run `sql/preview/020_status_preview.sql` first: one result, a few lines saying which bookings change and how the income total moves |
 | `030_contacts.sql` | contacts and notes, filled from what is already there (agencies, guests, and what the old assistant was told to remember) | Settings shows Contacts and Notes and rules. Safe to run again later: it only adds what is new |

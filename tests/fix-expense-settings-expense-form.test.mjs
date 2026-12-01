@@ -31,7 +31,7 @@ test('fault 21: the line under the amount does not say "Saving" for an amount th
   await app.until(() => sheet() && field('Total on the invoice'), 'the expense form');
   type(field('Total on the invoice'), '-50'); await sleep(30);
   assert.doesNotMatch(hint('Total on the invoice'), /Saving/, 'no "Saving −€50" for an amount that cannot be saved');
-  assert.match(hint('Total on the invoice'), /Type the total as a plain amount/, 'it says how to type it instead');
+  assert.match(hint('Total on the invoice'), /Type the total as an amount above zero/, 'it says how to type it instead');
   app.click(saveButton());
   await app.until(() => /Put in an amount first/.test(toast()), 'the refusal');
   assert.equal(inserts().length, 0, 'nothing was saved');

@@ -1,7 +1,7 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
-import { uid } from './lib.js?vtfc670q99';
-import { t } from './i18n.js?vtfc670q99';
+import { uid } from './lib.js?v3d0c9grl2';
+import { t } from './i18n.js?v3d0c9grl2';
 
 const cfg = window.CASA_CONFIG || {};
 export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
@@ -133,8 +133,16 @@ export const restore = (t, id) => update(t, id, { deleted_at: null });
 export async function listRemoved(table, wsId) { const { data, error } = await sb.from(table).select('*').eq('workspace_id', wsId).not('deleted_at', 'is', null).order('deleted_at', { ascending: false }).limit(50); if (error) throw error; return (data || []).filter(r => r.deleted_at); }
 export const remove = async (t, id) => { const r = await one(sb.from(t).delete().eq('id', id).select().maybeSingle()); emit(t, r || { id }, 'DELETE'); return r; };
 
+// The agency of this workspace with exactly this name, whatever the capitals. Compared here, not with a pattern in the
+// database: there "_" and "%" in a name stand for any letter, so "Ibiza_Homes" also found "IbizaXHomes" and the wrong
+// agency got the new percentage.
+async function agencyNamed(wsId, name) {
+  const key = String(name || '').trim().toLowerCase();
+  const { data } = await sb.from('agencies').select('*').eq('workspace_id', wsId);
+  return (data || []).find(a => String(a.name || '').trim().toLowerCase() === key) || null;
+}
 export async function upsertAgency(wsId, name, bps) {
-  const { data } = await sb.from('agencies').select('*').eq('workspace_id', wsId).ilike('name', name).maybeSingle();
+  const data = await agencyNamed(wsId, name);
   if (data) { if (bps && !data.commission_bps) return update('agencies', data.id, { commission_bps: bps }); return data; }
   return insert('agencies', { workspace_id: wsId, name, commission_bps: bps || null });
 }
@@ -144,7 +152,7 @@ export async function upsertAgency(wsId, name, bps) {
 // Only the agency is written: stays already in the records keep the percentage and the commission they were saved with.
 // Says what happened, so the screen can say it: 'added', 'changed' or 'same'.
 export async function setAgency(wsId, name, bps) {
-  const { data } = await sb.from('agencies').select('*').eq('workspace_id', wsId).ilike('name', name).maybeSingle();
+  const data = await agencyNamed(wsId, name);
   if (!data) return { did: 'added', row: await insert('agencies', { workspace_id: wsId, name, commission_bps: bps || null }) };
   if (bps == null || (data.commission_bps || null) === (bps || null)) return { did: 'same', row: data };
   return { did: 'changed', row: await update('agencies', data.id, { commission_bps: bps || null }) };

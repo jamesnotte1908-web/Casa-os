@@ -1,16 +1,16 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?vtfc670q99';
-import { DefaultTasksSettings } from './ops.js?vtfc670q99';
+import { html } from './h.js?v3d0c9grl2';
+import { DefaultTasksSettings } from './ops.js?v3d0c9grl2';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vtfc670q99';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vtfc670q99';
-import { t, getLang, setLang } from './i18n.js?vtfc670q99';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vtfc670q99';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?v3d0c9grl2';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v3d0c9grl2';
+import { t, getLang, setLang } from './i18n.js?v3d0c9grl2';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v3d0c9grl2';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?vtfc670q99';
-import * as db from './db.js?vtfc670q99';
-import { runningVersion } from './update.js?vtfc670q99';
-import { shrinkImage } from './ai.js?vtfc670q99';
+import { applyTheme } from './theme.js?v3d0c9grl2';
+import * as db from './db.js?v3d0c9grl2';
+import { runningVersion } from './update.js?v3d0c9grl2';
+import { shrinkImage } from './ai.js?v3d0c9grl2';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -190,7 +190,7 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
   }
   return html`<${Sheet} title=${v.id ? 'Edit this expense' : 'New expense'} onClose=${onClose}>
     <div class="form">
-      <${Field} label="Total on the invoice" hint=${ok ? 'Saving ' + fmt(gross) : v.amount.trim() ? t('Type the total as a plain amount, like 1.234,56') : 'Put the total in, exactly as the invoice shows it'}><input class="input" inputmode="decimal" value=${v.amount} onInput=${e => set('amount', e.target.value)} placeholder="1.234,56" /><//>
+      <${Field} label="Total on the invoice" hint=${ok ? 'Saving ' + fmt(gross) : v.amount.trim() ? t('Type the total as an amount above zero, like 1.234,56') : 'Put the total in, exactly as the invoice shows it'}><input class="input" inputmode="decimal" value=${v.amount} onInput=${e => set('amount', e.target.value)} placeholder="1.234,56" /><//>
       <${Field} label="Villa"><${Chips} options=${[{ value: '', label: 'Shared' }].concat(S.houses.map(h => ({ value: h.id, label: h.short_name })))} value=${v.house_id} onChange=${x => set('house_id', x)} /><//>
       <${Field} label="Paid to"><input class="input" value=${v.vendor} onInput=${e => set('vendor', e.target.value)} placeholder="Antonio Torres" /><//>
       <${Field} label="What it was for"><input class="input" value=${v.description} onInput=${e => set('description', e.target.value)} placeholder="Hedge trimming" /><//>
@@ -425,14 +425,14 @@ export function HouseForm({ S, house, onClose, toast }) {
 
 // "15", "12,5", "20 %" -> 1500, 1250, 2000 (hundredths of a percent). Nothing typed -> null. Anything that is not a
 // number from 0 to 100 -> undefined: "abc" used to be saved as no percentage and "150" as 150%, both without a word.
-const pctToBps = s => { const x = String(s).replace(/[\s%]/g, '').replace(',', '.'); if (!x) return null; if (!/^\d{1,3}(\.\d{1,2})?$/.test(x)) return undefined; const b = Math.round(Number(x) * 100); return b <= 10000 ? b : undefined; };
+const pctToBps = s => { const x = String(s).replace(/[\s%]/g, '').replace(',', '.'); if (!x) return null; if (!/^\d{1,3}(\.\d{1,2})?$/.test(x)) return undefined; const b = Math.round(Number(x) * 100); return b > 0 && b <= 10000 ? b : undefined; };   // 0 is refused: it used to wipe the agency's usual rate with "Saved"
 function AgenciesSettings({ S, toast }) {
   const [v, setV] = useState({ name: '', pct: '' });
   const [ask, setAsk] = useState(null); // the agency "Remove" was tapped for: asked about first, like a stay or an expense
   // An agency that is already in the list gets the percentage typed here (it used to answer "Added" and change nothing).
   async function add() {
     const bps = pctToBps(v.pct);
-    if (bps === undefined) { toast(t('The percentage must be a number from 0 to 100, like 15 or 12,5')); return; }
+    if (bps === undefined) { toast(t('The percentage must be a number above 0 and up to 100, like 15 or 12,5. Leave it empty if there is none.')); return; }
     try {
       const r = await db.setAgency(S.ws.id, v.name.trim(), bps);
       if (r.did === 'same') { toast(r.row.name + ' ' + t('is already in the list')); return; }

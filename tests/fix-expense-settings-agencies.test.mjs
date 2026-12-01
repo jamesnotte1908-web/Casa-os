@@ -48,11 +48,17 @@ test('fault 14: the same agency with no percentage, or with the percentage it ha
   assert.deepEqual(agencies(), [['White Angel', 1500]]);
 });
 
-test('fault 14: a percentage that is not a number from 0 to 100 is refused, and what was typed stays in the boxes', async () => {
+test('fault 14: a percentage that is not a number above 0 and up to 100 is refused, and what was typed stays in the boxes', async () => {
+  // the reviewer: "0" for an agency in the list wiped its usual rate and said "Saved"
+  const rate = app.db.agencies.find(x => x.name === 'White Angel').commission_bps;
+  await add('White Angel', '0');
+  await app.until(() => /must be a number above 0 and up to 100/.test(toast()), 'the refusal of 0');
+  await sleep(60);
+  assert.equal(app.db.agencies.find(x => x.name === 'White Angel').commission_bps, rate, 'the usual rate is as it was');
   const before = writes('agencies').length;
-  for (const bad of ['abc', '150', '-5', '12,5,5']) {
+  for (const bad of ['abc', '150', '-5', '12,5,5', '0']) {
     await add('Nueva', bad);
-    await app.until(() => /must be a number from 0 to 100/.test(toast()), 'the refusal of "' + bad + '"');
+    await app.until(() => /must be a number above 0 and up to 100/.test(toast()), 'the refusal of "' + bad + '"');
     await sleep(60);
     assert.equal(writes('agencies').length, before, '"' + bad + '" wrote nothing');
     assert.deepEqual(boxes(), ['Nueva', bad]);
@@ -95,4 +101,21 @@ test('fault 15: "Yes, remove it" removes the agency; the stays keep their commis
   await app.until(() => question() && /Stays booked through it: 0\./.test(question().textContent), 'the question for an unused agency');
   assert.doesNotMatch(question().textContent, /direct bookings/);
   app.click(app.byText('.scrim .sheet button', /^Keep it$/));
+});
+
+test('an agency is found by its exact name: "White_Angel" is a new agency, not another spelling of White Angel', async () => {
+  // In the live database "_" in a pattern stands for any letter, so the percentage typed for "White_Angel" would have
+  // been written on White Angel. The name is now compared here, letter for letter, whatever the capitals.
+  const src = (await import('node:fs')).readFileSync(new URL('../site/db.js', import.meta.url), 'utf8');
+  assert.ok(!/ilike\('name'/.test(src), 'no agency is looked up with a pattern any more');
+  await add('Sol Rentals', '10');
+  await app.until(() => app.db.agencies.some(x => x.name === 'Sol Rentals'), 'the agency to compare with');
+  const n = app.db.agencies.length;
+  await add('Sol_Rentals', '30');
+  await app.until(() => app.db.agencies.length === n + 1, 'a new agency');
+  assert.equal(app.db.agencies.find(x => x.name === 'Sol Rentals').commission_bps, 1000, 'the other agency keeps its rate');
+  assert.equal(app.db.agencies.find(x => x.name === 'Sol_Rentals').commission_bps, 3000);
+  await add('SOL RENTALS', '10');
+  await app.until(() => /is already in the list/.test(toast()), 'capitals do not make a new agency');
+  assert.equal(app.db.agencies.length, n + 1);
 });

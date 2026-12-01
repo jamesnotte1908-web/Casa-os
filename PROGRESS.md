@@ -243,3 +243,8 @@ and refuses what `claude-sonnet-5-5` refuses. It proves the code. It does not pr
   - Six lines added to the instructions: direct; a villa name that only sounds right or a nickname is asked; the villa of a named guest's stay; nothing repeats by itself ("every month"); building work is maintenance_repairs; a service for a stay that is not saved yet waits.
   - Tests: four new in `tests/chat-villas.test.mjs`, all failing on the code before.
   - Open, for James: an agency paying the rent less its commission leaves the commission showing as owed on the stay (case 358).
+- 2026-12-01 (a reviewer attacked the merged form fixes; three corrections):
+  - A "0" typed as an agency's percentage wiped its usual rate and said "Saved". A percentage must now be above 0; leave the box empty when there is none.
+  - An agency was looked up with a pattern, so on the live database "Ibiza_Homes" would also have found "IbizaXHomes" and changed that agency. The name is now compared letter for letter, whatever the capitals (`agencyNamed` in `site/db.js`, also for stays saved from the chat).
+  - The hint under an invoice total of 0 or below now says "an amount above zero".
+  - Confirmed as fixed by the reviewer: faults 1, 6, 14, 15, 16, 19, 37. Still open and waiting for James: base and IVA after a total is corrected by hand (4, 24). To tell James: Assistant usage now shows its estimate in dollars (it always was dollars, with a euro sign); an address left in the setup box is invited with the right that is selected there ("Can edit" unless he changes it).

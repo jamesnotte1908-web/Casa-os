@@ -54,7 +54,9 @@ test('every model call is logged with its tokens and its cost', async () => {
   assert.ok(rows.every(x => x.user_id === f.owner.id && x.turn_id === r.turnId));
   assert.deepEqual([r.usage.calls, r.usage.cost_microusd], [2, 20500 + 2200]);
   const sum = await t.stack.rpc(f.owner.token, 'assistant_usage_summary', { p_workspace: f.ws });
-  assert.deepEqual([sum.cap_cents, sum.this_month, sum.months.length], [2000, '2026-11', 1]);
+  // the month is the real one (the usage rows carry the database's own clock); a fixed '2026-11' failed on 1 December
+  const thisMonth = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit' }).format(new Date());
+  assert.deepEqual([sum.cap_cents, sum.this_month, sum.months.length], [2000, thisMonth, 1]);
   assert.deepEqual([sum.months[0].calls, sum.months[0].cost_cents, sum.months[0].output_tokens], [2, 3, 140], '22,700 millionths of a dollar is shown as 3 cents (rounded up)');
   await assert.rejects(t.stack.rpc(f.stranger.token, 'assistant_usage_summary', { p_workspace: f.ws }));
 });

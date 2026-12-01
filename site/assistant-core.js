@@ -71,7 +71,9 @@ export function buildContext(raw, thread, opts) {
   const inc = live.filter(b => !b.friend && ['confirmed', 'in_stay', 'completed'].includes(b.status));
   const byCat = {}; (raw.expenses || []).filter(e => !e.deleted_at && (e.date || '').startsWith(y)).forEach(e => { byCat[e.category] = Math.round(((byCat[e.category] || 0) + e.gross_cents / 100) * 100) / 100; });
   const byHouse = {}; inc.filter(b => (b.arrival || '').startsWith(y)).forEach(b => { const h = houseById(b.house_id).short_name || '?'; byHouse[h] = Math.round(((byHouse[h] || 0) + b.rent_cents / 100) * 100) / 100; });
-  const money = { year: y, expenses_by_category_this_year: byCat, expenses_this_month: Math.round((raw.expenses || []).filter(e => !e.deleted_at && (e.date || '').startsWith(m)).reduce((n, e) => n + e.gross_cents / 100, 0) * 100) / 100, income_by_villa_this_year: byHouse, payments_still_owed: stays.filter(s => s.owed > 0).map(s => ({ stay_id: s.id, guest: s.label, owed: s.owed })) };
+  // The site sends the figures of Accounts, worked out from all the records. What can be rebuilt here from the short
+  // lists in the request (ten expenses, stays without their rent) is only the fallback.
+  const money = raw.money && typeof raw.money === 'object' && Object.keys(raw.money).length ? raw.money : { year: y, expenses_by_category_this_year: byCat, expenses_this_month: Math.round((raw.expenses || []).filter(e => !e.deleted_at && (e.date || '').startsWith(m)).reduce((n, e) => n + e.gross_cents / 100, 0) * 100) / 100, income_by_villa_this_year: byHouse, payments_still_owed: stays.filter(s => s.owed > 0).map(s => ({ stay_id: s.id, guest: s.label, owed: s.owed })) };
 
   // budget: keep pinned (mentioned) entities, then newest-first until the budget is met
   const ctx = { today, language: raw.language || 'English', active_house_id: raw.activeHouse || null, houses, agencies, people, guests, stays, ops, jobs, expenses, vendors, facts, money, categories: CATEGORIES };
@@ -222,7 +224,7 @@ export function requiredFor(kind, f, ctx) {
     set_source: [['booking_id', L('which_stay'), stays], ['source_channel', L('source'), () => [L('direct'), L('airbnb'), L('agency_src')]]]
   };
   let reqs = R[kind] || [];
-  if (kind === 'create_booking' && f.friend === false) { reqs = reqs.concat([['rent', L('rent'), () => []], ['agency_name', L('agency'), () => [L('direct')].concat(ctx.agencies.slice(0, 2).map(a => a.label))]]); if (f.agency_name) { const ag = ctx.agencies.find(a => fold(a.label) === fold(f.agency_name)); if (!ag || ag.commission_pct == null) reqs = reqs.concat([['commission_pct', S(lang, 'commission', { a: f.agency_name }), () => ['15', '18', '20']]]); } }
+  if (kind === 'create_booking' && f.friend === false) { reqs = reqs.concat([['rent', L('rent'), () => []], ['agency_name', L('agency'), () => [L('direct')].concat(ctx.agencies.filter(a => !/^(direct|directo|directe|en direct|direkt|none|aucune|ninguna)$/.test(fold(a.label))).slice(0, 2).map(a => a.label))]]); if (f.agency_name) { const ag = ctx.agencies.find(a => fold(a.label) === fold(f.agency_name)); if (!ag || ag.commission_pct == null) reqs = reqs.concat([['commission_pct', S(lang, 'commission', { a: f.agency_name }), () => ['15', '18', '20']]]); } }
   return reqs;
 }
 export const has = v => !(v === null || v === undefined || v === '');

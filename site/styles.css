@@ -413,7 +413,7 @@ html.dark .sheet-head, html.dark .full .titlebar { background: #17161A; }
 .aicard .fld .v { min-width: 0; }
 /* The line that says a card or a question is waiting stays at the top of the window. It used to sit at the very start
    of the conversation, thousands of pixels above what is on screen, so it was never seen. */
-.main.chat > .strip { position: sticky; top: -14px; z-index: 3; margin-bottom: 0; box-shadow: 0 6px 16px rgba(28,26,23,0.10); }
+.main.chat > .strip.amber { position: sticky; top: -14px; z-index: 3; margin-bottom: 0; box-shadow: 0 6px 16px rgba(28,26,23,0.10); }
 /* In Chat the "saved" message sits above the message bar, not on top of the microphone and Send. */
 .shell:has(.main.chat) ~ .toast { bottom: calc(env(safe-area-inset-bottom) + 160px); }
 /* Old chat, long press on a tall card: Delete and Cancel stay in view. */

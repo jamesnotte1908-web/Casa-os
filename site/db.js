@@ -1,7 +1,7 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
-import { uid } from './lib.js?v1fvd6k9rz';
-import { t } from './i18n.js?v1fvd6k9rz';
+import { uid } from './lib.js?vyvh3o743v';
+import { t } from './i18n.js?vyvh3o743v';
 
 const cfg = window.CASA_CONFIG || {};
 export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
@@ -21,6 +21,7 @@ export function plainError(e) {
   const m = String(e && e.message || e);
   if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.');
   if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.');
+  if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.');
   if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.');
   if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.');
   return m;
@@ -122,6 +123,10 @@ export async function list(table, wsId, order) { const { data, error } = await s
 async function one(p) { const { data, error } = await p; if (error) throw error; return data; }
 export const insert = async (t, row) => { const r = await one(sb.from(t).insert(row).select().single()); emit(t, r, 'INSERT'); return r; };
 export const update = async (t, id, patch) => { const r = await one(sb.from(t).update(patch).eq('id', id).select().single()); emit(t, r, 'UPDATE'); return r; };
+// The same, for a row that may have been removed elsewhere: returns null instead of failing.
+export const updateIfThere = async (t, id, patch) => { const r = await one(sb.from(t).update(patch).eq('id', id).select().maybeSingle()); if (r) emit(t, r, 'UPDATE'); return r; };
+// Take a row off this device's lists without touching the database (it is already gone there).
+export const forget = (t, id) => emit(t, { id }, 'DELETE');
 export const softDelete = (t, id) => update(t, id, { deleted_at: new Date().toISOString() });
 export const restore = (t, id) => update(t, id, { deleted_at: null });
 // removed rows, newest first, for Settings > Removed and cancelled (the ordinary lists never load them)

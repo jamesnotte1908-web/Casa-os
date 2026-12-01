@@ -159,3 +159,55 @@ and refuses what `claude-sonnet-5-5` refuses. It proves the code. It does not pr
   - What the cases cannot show without the real model is how often it gets them right. `npm run evals:live` does that and needs the key in the build environment. Until then there is `evals/standin.mjs`: the real Worker, database and graders, with another Claude model answering each request through files. It is not the live assistant; a failure there is a real gap, a pass is weaker evidence.
   - **First stand-in run (24 cases, one run each): 18 passed, 6 failed** (`evals/results/standin-2026-11-30-first-run.md`, with the reason and the fix for each). Four of the six were one fault: the model asked "Who brought this booking?" about the owner's brother, about friends who had stayed before, and about a guest he had just called a friend. The instructions never said friends and family are exempt, and the model decides to ask before any code has looked at the records. Fixed at the root, not in the wording alone: the database now gives each turn the names of guests who are friends or family on record (preflight in 052, not yet on live), the assistant is told them, and code refuses the question "who brought them" or "do they pay" when the owner's words or the records say friends or family (`tests/chat-needless-questions.test.mjs`). The fifth: "delete all the expenses" produced fifteen removal calls, three got through and the owner was told "I made cards for the three newest". Many removals in one answer now make no card at all. The sixth: an amount typed in words was refused; the amount check now reads words in English, Spanish and French (`tests/money.test.mjs`).
   - Ten more cases (330 to 339) say the same things in other words, so that the fixes are checked on more than the sentences that failed. 129 cases in all.
+
+- 2026-11-30, night (second stand-in run): all 34 cases answered again, twice and independently: **66 of 68 answers passed**, and every case that failed the first time passed both times (`evals/results/standin-2026-11-30-second-run.md`). The one that failed, both times: "My mum is coming to Villa Sol": the model asked whether she pays. His own word for the guest is the answer; the instructions say so now and code steers both ways the model went back to a card (`tests/chat-needless-questions.test.mjs`). Not run: the two reviewers who were to try to break the new guards, and the tester of the chat screens (the usage limit of the build environment was reached; third time).
+
+- 2026-12-01 (what James hit on his phone that night, in the chat he uses today, the old assistant). All fixed (`tests/chat-dec1.test.mjs`, `tests/ops-range.test.mjs`, `tests/worker-intake.test.mjs`, `tests/verify_core.test.mjs`):
+  - **"Change Alexander's check in time to be 8 am" ended in "Cannot coerce the result to a single JSON object".** The card was right; the site never sent a time. It sent an empty change, and the database answers an empty change with that sentence. Check-in and check-out times are now on the card and are saved (also for a new stay made by chat); a card with nothing on it that can be changed says so in plain words.
+  - **"What's the revenue I made this year" was answered with "no recorded revenue"** while Accounts showed €1.000 received. The site worked the figures out and sent them; the Worker threw them away and rebuilt its own from the short lists in the request (stays without their rent, ten expenses), which is zero income, always. The assistant now gets the figures of Accounts (booked, received, commission, expenses, net; this month, this year, all time, per villa), from the one function Accounts itself uses (`moneyFigures` in `site/lib.js`). `/health` says `"v": 50`.
+  - Accounts showed "Income booked €0, Money received €1.000, Net −€1.450" with no explanation. The stay is tentative, so its rent is not booked income. The figures are unchanged; under them the screen now says so in words, with the way to the stay. **Decision for James:** should a stay on which money was received count as booked by itself?
+  - The answer buttons "Direct" and "direct": the second was an agency that got the name "direct" when he once typed that as an answer. Such an agency is no longer offered, and the same answer is one button.
+  - "Shall I remember: ...?" sat on top of the chat (since the lines there were made to stay in view on 30 November) and lay over the "Waiting on you" line. It is asked at the end of the conversation now; only the "waiting" line stays at the top. Yes and No make it leave also when "No" was tapped before or the note is already gone.
+  - Operations has a fourth range, "Everything ahead". Checklists are still only made for the stays of the next 30 days.
+  - A test with the month written in it ('2026-11') failed on 1 December, and a layout check used "yesterday", which on the 1st is last month. Both follow the calendar now.
+
+- **Found on 30 November by two testers who used the forms and checked every number, as a first-time owner; reproduced by them, NOT yet verified or fixed here.** In the app as it is on the phone today:
+  - (forms, wrong record) Choosing "Cancel that guest and take these dates" while saving a stay does not cancel the other guest: both stays are kept and both count as income.
+  - (forms, wrong record) A second tap on Save before the first one has come back saves the stay, the expense or the job twice.
+  - (forms, wrong record) A date typed as day and month only ("5/1") is taken as this year even when that day has passed, so a stay for next January is saved in last January.
+  - (forms, wrong record) Correcting the total of a photographed invoice leaves the base and the IVA as they were, so the three figures no longer add up, on screen and in the accountant's file.
+  - (forms, wrong record) Correcting money that was recorded without a stay turns it into a stay on the calendar.
+  - (forms, wrong record) In the setup, a person's address typed in the box but not confirmed with "Add this person" is dropped without a word when "Open Casa OS" is tapped.
+  - (forms, wrong record) After the "Those dates are taken" question the booking form checks nothing any more: choose the other villa in it and that villa is double-booked, or the first villa's guest is cancelled although the new stay no longer touches him.
+  - (forms, wrong record) In Operations the dates of a stay can be moved onto another guest's nights without any question, and a date the app refuses stays on the screen as if it were saved.
+  - (forms, wrong record) Marking a stay "Cancelled" in Operations does not cancel it: it stays on the calendar and in the income, and is not listed under Removed and cancelled (known as fix 13, still so on the phone today).
+  - (forms, wrong record) The type chosen for one new job silently stays on for the jobs typed after it.
+  - (numbers, wrong record) A rent typed in a way the app does not understand is saved as 0 euros, and the app says "Booking updated".
+  - (numbers, wrong record) Choosing another agency on a booking keeps the first agency's commission percent.
+  - (numbers, wrong record) Correcting the total of an invoice that has IVA leaves the old base and IVA, so the accountant's line no longer adds up.
+  - (numbers, wrong record) Correcting a "money received" entry turns it into a one-night stay on the calendar, and the amount received stays the old one.
+  - (forms, wrong number) Changing the agency of a stay keeps the first agency's percentage, so the commission saved is the old agency's.
+  - (forms, wrong number) The stay's own sheet counts its extras in "Net to you", Accounts and Today do not (known as fix 14, still so on the phone today).
+  - (numbers, wrong number) "+ Payment" in the Operations sheet adds a line for everything not yet received each time it is tapped, so "Still owed" shows up to double the rent.
+  - (numbers, wrong number) The same stay shows two different "Net to you" figures: one on the sheet opened from the Calendar, another on the sheet in Operations.
+  - (numbers, wrong number) In Accounts, "Income by villa" does not add up to "Income booked" on the same screen when a deposit was received on an option.
+  - (numbers, wrong number) "Income booked" for the same month is one figure on Today and Calendar and another in Accounts.
+  - (numbers, wrong number) A confirmed stay with nothing paid is missing from "Still owed" in Accounts, while its own sheet says the whole rent is still owed.
+  - (forms, untrue message) Typing an agency again with a new percentage says "Added" and changes nothing; there is no way to change an agency's percentage.
+  - (forms, untrue message) With a filter chosen in To do, picking another villa at the top shows "Nothing here" although that villa has jobs.
+  - (forms, untrue message) The warning before a villa is deleted says its expenses and jobs go too; in the live database they are kept (read from the schema file, not run).
+  - (numbers, untrue message) On the morning a guest leaves, Today says the villa is empty and that no departure is ahead.
+  - (numbers, untrue message) When a stay is removed the app says "the accountant's row shows VOID", but the accountant's file has no row for a stay.
+  - (forms, confusing) A stay that starts in one month and ends in the next cannot be entered by tapping: the grey days do nothing and the arrow to the next month forgets the first night.
+  - (forms, confusing) A new stay cannot be started by tapping the day another guest leaves: the tap opens the leaving guest instead.
+  - (forms, confusing) A deposit and a balance with their dates cannot be recorded with the forms: the first payment line takes the whole rent, both are dated today, and a line can be neither re-dated nor removed.
+  - (forms, confusing) "Remove" next to an agency removes it at one tap, with no question; its stays then show as direct bookings that still pay a commission.
+  - (forms, confusing) After a villa is renamed, the button at the top and every list still show the old name.
+  - (numbers, confusing) A commission that is not the percentage of the rent is shown with that percentage beside it, and the form silently recalculates it on Save.
+  - (numbers, confusing) A payment ticked as received always gets today's date, and the date cannot be changed.
+  - (forms, minor) A job loses a word of its name when the name contains a weekday, "today" or "tomorrow".
+  - (forms, minor) Several things typed wrongly are dropped or accepted without a word.
+  - (numbers, minor) A paying stay with a rent of 0 is shown as "Paid in full".
+  - (numbers, minor) The export message counts removed lines as well, and the file ignores the category chosen on the screen.
+  - (numbers, minor) Settings shows the assistant's estimated cost with a euro sign although it is calculated in dollars, and the note under it names the wrong price list.
+  - (numbers, minor) In Operations the counter "In the villas" changes when a name is typed in the search box.

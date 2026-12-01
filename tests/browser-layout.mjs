@@ -270,8 +270,8 @@ for (const [w, h] of [[375, 667], [390, 844]]) {
   const tables = { houses: HOUSES, agencies: [{ id: 'ag1', workspace_id: WS, name: 'Ibiza Luxury Villas & Concierge Collection', commission_bps: 2000 }],
     members: [{ id: 'm1', workspace_id: WS, email: 'owner@example.com', role: 'owner', user_id: USERID }, { id: 'm2', workspace_id: WS, email: 'maria.fernandez.contabilidad@gestoria-fernandez.example.es', role: 'viewer', user_id: null }],
     memories: [{ id: 'me1', workspace_id: WS, kind: 'fact', text: LONG, subject: 'White Angel', active: true, confirmed: true, times_used: 2 }],
-    bookings: [stay('ac1', 1, 'Familie von Hohenlohe', -3, 4, { agency_id: 'ag1', rent_cents: 24875050, commission_bps: 2000, commission_cents: 4975010 })],
-    expenses: [{ id: 'ex1', workspace_id: WS, house_id: H(1), date: PLUS(-1), vendor: 'Climatización y Fontanería Pitiusas S.L.', description: 'Replacement of the heat pump compressor', category: 'maintenance_repairs', gross_cents: 18425075, method: 'transfer', receipt_path: WS + '/receipts/a.png', needs_review: true, deleted_at: null, invoice_number: null }] };
+    bookings: [stay('ac1', 1, 'Familie von Hohenlohe', 0, 7, { agency_id: 'ag1', rent_cents: 24875050, commission_bps: 2000, commission_cents: 4975010 })],
+    expenses: [{ id: 'ex1', workspace_id: WS, house_id: H(1), date: PLUS(0), vendor: 'Climatización y Fontanería Pitiusas S.L.', description: 'Replacement of the heat pump compressor', category: 'maintenance_repairs', gross_cents: 18425075, method: 'transfer', receipt_path: WS + '/receipts/a.png', needs_review: true, deleted_at: null, invoice_number: null }] };
   for (const [w, h, lang] of [[375, 667, 'es'], [390, 844, 'en']]) {
     await check('Accounts at ' + w + ' (' + lang + '): the labels under an expense do not run into the amount; a commission keeps its minus sign', { tab: 'money', width: w, height: h, lang, tables }, async page => {
       await page.waitForSelector('.main .row'); await page.waitForTimeout(400);

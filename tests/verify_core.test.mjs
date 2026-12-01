@@ -79,3 +79,20 @@ test('fix 5: the date of an expense or a payment is the nearest such day, usuall
   assert.equal(parseDate('05/12', TODAY, 'near'), '2026-12-05');
   assert.equal(parseAnswer('date', '12/11', ctxOf([])), '2026-11-12');
 });
+
+// James, 1 December 2026: the question "Through an agency, or direct?" came with the buttons "Direct" and "direct".
+// The second one was an agency: one that got the name "direct" when he once typed that as his answer.
+test('the agency question offers "Direct" once, also when an agency is literally called "direct"', () => {
+  const ctx = buildContext({ today: TODAY, language: 'English', activeHouse: null, houses, agencies: [{ id: 'a0', name: 'direct', commission_bps: null }, { id: 'a1', name: 'White Angel', commission_bps: 1500 }], bookings: [], expenses: [], tasks: [], facts: [], guests: [] }, []);
+  const r = finalize({ kind: 'create_booking', fields: { house_id: 'h1', guest_name: 'Noah Martin', arrival: '2026-12-10', departure: '2026-12-17', friend: false, rent: 7000 }, reply: '', summary: '' }, idleState(), ctx, user('Noah Martin at Can Blau 10 to 17 December, paying guests, 7000'), {});
+  assert.equal(r.proposal.done, false);
+  assert.equal(r.proposal.question.field, 'agency_name');
+  assert.deepEqual(r.proposal.question.options, ['Direct', 'White Angel']);
+});
+
+test('the money figures the app worked out are what the assistant is given; without them, the old fallback', () => {
+  const figures = { this_year: { period: '2026', income_booked: 0, money_received: 1000, commission: 0, expenses: 1450, net: -1450 } };
+  assert.deepEqual(ctxOf([], { money: figures }).money, figures);
+  assert.ok('income_by_villa_this_year' in ctxOf([], {}).money);
+  assert.ok('income_by_villa_this_year' in ctxOf([], { money: {} }).money, 'an empty object is no figures');
+});

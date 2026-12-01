@@ -137,3 +137,37 @@ test('without a clear signal from the model the waiting card is left alone (safe
     assert.equal(r.json.proposal.fields.vendor, 'Ferreteria');
   } finally { net.restore(); }
 });
+
+// James, 1 December 2026: "What's the revenue I made this year from all the villas" was answered with "There is no
+// recorded revenue for any villa in 2026", while Accounts showed €1.000 received. The site worked the figures out and
+// sent them, and the Worker threw them away: it rebuilt its own from the short lists in the request (stays without
+// their rent, ten expenses), which is zero income, always.
+test('a money question is answered from the figures the app worked out, money received included', async () => {
+  const net = fakeNet({ model: () => toolReply({ kind: 'answer', reply: 'Nothing is confirmed as booked yet for 2026. You received €1,000 on Alexander\'s stay, which is still tentative.', summary: '', done: true, confidence: 1, fields: {}, field_sources: [], unresolved: [] }) });
+  try {
+    const money = { how_to_read: 'income_booked is the rent of CONFIRMED stays', this_year: { period: '2026', income_booked: 0, money_received: 1000, commission: 0, expenses: 1450, net: -1450 }, received_this_year_on_stays_not_confirmed: [{ guest: 'Alexander', status: 'option', received: 1000 }] };
+    const body = intakeBody('What\'s the revenue I made this year from all the villas');
+    body.context.money_summary = money;
+    body.context.bookings = [{ id: 'b1', guest: 'Alexander', house: 'Blau', villa: 'Blau', arrival: '2026-12-01', departure: '2026-12-07', friend: false }];
+    const r = await call('/ai/intake', body);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const sent = net.model().find(c => toolName(c.body) === 'file_record').body;
+    const prompt = JSON.stringify(sent.system) + JSON.stringify(sent.messages);
+    assert.match(prompt, /MONEY SUMMARY \(worked out by the app; the only source for any question about income, revenue/);
+    assert.match(prompt, /\\"money_received\\":1000/, 'the €1.000 received reaches the model');
+    assert.match(prompt, /received_this_year_on_stays_not_confirmed/);
+    assert.match(prompt, /If income_booked is 0 but money_received is not, say that the money was received on a stay that is not confirmed yet/);
+    assert.doesNotMatch(prompt, /income_by_villa_this_year/, 'the figures rebuilt from stays without rent are not what it is given');
+  } finally { net.restore(); }
+});
+
+test('without figures from the app (an older page still open) the Worker falls back to its own, as before', async () => {
+  const net = fakeNet({ model: () => chat });
+  try {
+    const body = intakeBody('hello'); delete body.context.money_summary;
+    const r = await call('/ai/intake', body);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const sent = net.model().find(c => toolName(c.body) === 'file_record').body;
+    assert.match(JSON.stringify(sent.system) + JSON.stringify(sent.messages), /income_by_villa_this_year/);
+  } finally { net.restore(); }
+});

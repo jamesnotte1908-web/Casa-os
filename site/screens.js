@@ -1,18 +1,17 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?v1fvd6k9rz';
+import { html } from './h.js?vyvh3o743v';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct } from './lib.js?v1fvd6k9rz';
-import { Chips, KpiRows, DateField, fitText } from './ui.js?v1fvd6k9rz';
-import { clashesFor } from './forms.js?v1fvd6k9rz';
-import * as db from './db.js?v1fvd6k9rz';
-import { turnoverFor, stayBundle } from './ops.js?v1fvd6k9rz';
-import { t, tr } from './i18n.js?v1fvd6k9rz';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vyvh3o743v';
+import { Chips, KpiRows, DateField, fitText } from './ui.js?vyvh3o743v';
+import { clashesFor } from './forms.js?vyvh3o743v';
+import * as db from './db.js?vyvh3o743v';
+import { turnoverFor, stayBundle } from './ops.js?vyvh3o743v';
+import { t, tr } from './i18n.js?vyvh3o743v';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 
 const live = list => list.filter(x => !x.deleted_at);
 const scopeH = (S, x) => S.activeHouse === 'all' || x.house_id === S.activeHouse;
 const houseOf = (S, id) => S.houses.find(h => h.id === id);
-const INCOME_STATUS = ['confirmed', 'in_stay', 'completed'];
 
 // Phase 2: the money figures come from get_totals() in the database, the same function the assistant reads, so the
 // screen and the assistant cannot disagree. Until migration 040 has run (schema below 40) the sums made in the browser
@@ -257,9 +256,13 @@ export function Accounts({ S, open, toast, initialFilter }) {
   const hs = S.activeHouse === 'all' ? null : S.activeHouse;
   const bk = live(S.bookings).filter(b => INCOME_STATUS.includes(b.status) && !b.friend && inR(b.arrival) && (!hs || b.house_id === hs));
   const ex = live(S.expenses).filter(e => inR(e.date) && (!hs || e.house_id === hs));
-  const revenue = bk.reduce((n, b) => n + b.rent_cents, 0), comm = bk.reduce((n, b) => n + b.commission_cents, 0), expT = ex.reduce((n, e) => n + e.gross_cents, 0);
-  const received = live(S.bookings).filter(b => b.status !== 'cancelled' && (!hs || b.house_id === hs)).reduce((n, b) => n + (b.payments || []).filter(p => p.received && p.received >= r.from && p.received <= r.to).reduce((m, p) => m + (p.amount || 0), 0), 0);
+  // one function works these out, for this screen and for what the assistant is told (lib.js, moneyFigures)
+  const { revenue, comm, exp: expT, received } = moneyFigures(S.bookings, S.expenses, r.from, r.to, hs);
   const k = useTotals(S, r.from, r.to, hs, { revenue, comm, exp: expT, received });
+  // Money that came in on a stay that is still tentative: it is in "Money received" but not in "Income booked" or "Net".
+  // Said here in words, so "Income booked 0, Money received 1.000" does not look like a mistake (James, 1 December 2026).
+  const notYet = live(S.bookings).filter(b => b.status !== 'cancelled' && !b.friend && b.source !== 'income' && !INCOME_STATUS.includes(b.status) && (!hs || b.house_id === hs))
+    .map(b => ({ b, got: (b.payments || []).filter(p => p.received && p.received >= r.from && p.received <= r.to).reduce((n, p) => n + (p.amount || 0), 0) })).filter(x => x.got > 0);
   const byCat = {}; ex.forEach(e => { byCat[e.category] = (byCat[e.category] || 0) + e.gross_cents; });
   const maxCat = Math.max(1, ...Object.values(byCat));
   const shown = ex.filter(e => filter === 'all' ? true : filter === 'review' ? e.needs_review : e.category === filter).sort((a, b) => a.date < b.date ? 1 : -1);
@@ -275,6 +278,7 @@ export function Accounts({ S, open, toast, initialFilter }) {
     <${Chips} options=${[{ value: 'this_month', label: 'This month' }, { value: 'year', label: 'This year' }, { value: 'all', label: 'All time' }]} value=${period} onChange=${setPeriod} />
     <section class="card"><p class="eyebrow">${r.label}${hs ? ' · ' + houseOf(S, hs).name : ' · all villas'}</p>
       <${KpiRows} rows=${moneyRows(k, { income: t('Income booked'), comm: t('Commission'), exp: t('Expenses') })} />
+      ${notYet.map(x => html`<div key=${x.b.id} class="strip amber notyet" style="margin:12px 0 0;cursor:pointer;align-items:flex-start;" onClick=${() => open({ kind: 'booking', id: x.b.id })}><span style="flex:1;min-width:0;font-weight:600;">${fmt(x.got)} ${t('received from')} ${x.b.guest_name}. ${t('That stay is still tentative, so its rent is not in Income booked or Net yet. Open it and confirm it to count it.')}</span></div>`)}
     </section>
     ${S.canWrite && html`<button class="btn primary" onClick=${() => open({ kind: 'expense_form', initial: {} })}>Add an expense</button><p class="muted" style="margin:-8px 0 0;">Income comes from bookings — add or edit a stay on the calendar.</p>`}
     ${!hs && html`<section class="card"><h2 class="eyebrow">Income by villa</h2><div class="form" style="gap:14px;">${S.houses.map(h => { const inc = incomeOf(h); return html`<div key=${h.id}><div style="display:flex;align-items:center;gap:8px;"><span class="dot" style=${'background:' + h.accent}></span><span style="font-size:16px;font-weight:700;">${h.name}</span><span class="amt" style="margin-left:auto;font-size:17px;">${fmt(inc)}</span></div><div class="bar"><div style=${'background:' + h.accent + ';width:' + barPct(inc, maxH, 3) + '%'}></div></div></div>`; })}</div></section>`}

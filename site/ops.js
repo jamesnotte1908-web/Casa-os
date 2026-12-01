@@ -1,11 +1,11 @@
 // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
-import { html } from './h.js?v1fvd6k9rz';
+import { html } from './h.js?vyvh3o743v';
 import { useState, useEffect } from 'preact/hooks';
-import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today } from './lib.js?v1fvd6k9rz';
-import { shrinkImage } from './ai.js?v1fvd6k9rz';
-import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?v1fvd6k9rz';
-import { t } from './i18n.js?v1fvd6k9rz';
-import * as db from './db.js?v1fvd6k9rz';
+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today } from './lib.js?vyvh3o743v';
+import { shrinkImage } from './ai.js?vyvh3o743v';
+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vyvh3o743v';
+import { t } from './i18n.js?vyvh3o743v';
+import * as db from './db.js?vyvh3o743v';
 import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
 const plainErr = e => db.plainError(e);
 const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
@@ -93,9 +93,12 @@ export function Operations({ S, open, toast }) {
   const [range, setRange] = useState('week');
   const [kind, setKind] = useState('all');
   const [q, setQ] = useState('');
-  const horizon = range === 'today' ? T : range === 'week' ? addDays(T, 7) : addDays(T, 30);
+  // 'all': every stay that has not ended yet, however far ahead (James, 1 December 2026: guests two months or a year away)
+  const horizon = range === 'today' ? T : range === 'week' ? addDays(T, 7) : range === 'all' ? '9999-12-31' : addDays(T, 30);
   const stays = live(S.bookings).filter(b => b.source !== 'income' && b.status !== 'cancelled' && (S.activeHouse === 'all' || b.house_id === S.activeHouse) && b.departure >= T && b.arrival <= horizon && (!q || (b.guest_name || '').toLowerCase().includes(q.toLowerCase()) || H(S, b.house_id).name.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => a.arrival < b.arrival ? -1 : 1);
-  useEffect(() => { stays.forEach(b => ensureStayTasks(S, b)); }, [stays.map(b => b.id).join(','), (S.house_default_tasks || []).length]);
+  // checklists are made for the stays of the next 30 days; one further ahead gets its checklist when it is opened or comes near
+  const near = stays.filter(b => b.arrival <= addDays(T, 30));
+  useEffect(() => { near.forEach(b => ensureStayTasks(S, b)); }, [near.map(b => b.id).join(','), (S.house_default_tasks || []).length]);
   const arriving = stays.filter(b => b.arrival === T), leaving = stays.filter(b => b.departure === T), inHouse = stays.filter(b => b.arrival < T && b.departure > T);
   const urgent = [];
   stays.forEach(b => {
@@ -113,7 +116,7 @@ export function Operations({ S, open, toast }) {
       <div class="card" style="flex:1;min-width:120px;padding:12px 14px;"><div class="eyebrow" style="margin-bottom:4px;font-size:12px;">${t('In the villas')}</div><div style="font-family:'Instrument Serif',serif;font-size:30px;line-height:1;">${inHouse.length}</div></div>
     </div>
     ${urgent.length ? html`<section class="card" style="background:#FBF4E7;border-color:#E8D9B8;"><h2 class="eyebrow" style="color:#8A6A2A;margin-bottom:8px;">${t('Needs attention')}</h2>${urgent.slice(0, 8).map((u, i) => html`<div key=${i} class="row" style="padding:8px 0;cursor:pointer;" onClick=${() => open({ kind: 'stay_ops', id: u.b.id })}><span style="color:#8A6A2A;font-weight:800;">⚠</span><div class="grow" style="font-size:15px;color:#4A3F28;">${u.text}</div></div>`)}</section>` : null}
-    <${Chips} scroll options=${[{ value: 'today', label: t('Today') }, { value: 'week', label: t('Next 7 days') }, { value: 'month', label: t('Next 30 days') }]} value=${range} onChange=${setRange} />
+    <${Chips} scroll options=${[{ value: 'today', label: t('Today') }, { value: 'week', label: t('Next 7 days') }, { value: 'month', label: t('Next 30 days') }, { value: 'all', label: t('Everything ahead') }]} value=${range} onChange=${setRange} />
     <${Chips} scroll options=${[['all', t('Everything')], ['checkin', t('Check-ins')], ['checkout', t('Check-outs')], ['services', t('Services')], ['events', t('Events')], ['requests', t('Requests')]].map(([value, label]) => ({ value, label }))} value=${kind} onChange=${setKind} />
     <input class="input" placeholder=${t('Search guest or villa')} value=${q} onInput=${e => setQ(e.target.value)} />
     ${!stays.length && html`<p class="muted" style="margin:10px 0;">${t('Nothing operational in this period. Bookings appear here as soon as they are on the calendar.')}</p>`}

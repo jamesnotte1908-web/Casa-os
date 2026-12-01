@@ -1,15 +1,15 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?v1fvd6k9rz';
+import { html } from './h.js?vyvh3o743v';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today } from './lib.js?v1fvd6k9rz';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v1fvd6k9rz';
-import { clashesFor, ClashSheet } from './forms.js?v1fvd6k9rz';
-import * as db from './db.js?v1fvd6k9rz';
-import * as ai from './ai.js?v1fvd6k9rz';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v1fvd6k9rz';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v1fvd6k9rz';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vyvh3o743v';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vyvh3o743v';
+import { clashesFor, ClashSheet } from './forms.js?vyvh3o743v';
+import * as db from './db.js?vyvh3o743v';
+import * as ai from './ai.js?vyvh3o743v';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vyvh3o743v';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vyvh3o743v';
 
-function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
+function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;
 const fmtClock = s => String(Math.floor(s / 60)).padStart(1, '0') + ':' + String(s % 60).padStart(2, '0');
 
@@ -29,9 +29,20 @@ function context(S) {
     guests: (S.guests || []).map(g => ({ name: g.name, vip: g.vip, preferences: (g.preferences || []).map(p => p.key + ': ' + p.value) })),
     ops: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && b.departure >= today()).slice(0, 12).map(b => { const bd = stayBundle(S, b); const tv = turnoverFor(S, b); return { booking_id: b.id, guest: b.guest_name, checkin_pending: bd.checkin.filter(x => x.status !== 'completed').map(x => x.title), checkout_pending: bd.checkout.filter(x => x.status !== 'completed').map(x => x.title), problems: bd.tasks.filter(x => x.status === 'problem').map(x => x.title), services: bd.services.map(s => ({ id: s.id, name: s.name, date: s.date, time: s.time, status: s.status })), events: bd.events.map(e => ({ id: e.id, name: e.name, date: e.date, time: e.start_time })), open_requests: bd.requests.filter(r => r.status !== 'completed').map(r => ({ id: r.id, text: r.text, status: r.status })), turnover_hours: tv && tv.hours !== null ? tv.hours : null }; }),
     expenses: S.expenses.filter(e => !e.deleted_at).slice(-10).map(e => ({ id: e.id, vendor: e.vendor, amount: e.gross_cents / 100, date: e.date })),
-    money_summary: (() => { const T = today(); const y = T.slice(0, 4), m = T.slice(0, 7); const ex = S.expenses.filter(e => !e.deleted_at); const inc = S.bookings.filter(b => !b.deleted_at && !b.friend && ['confirmed', 'in_stay', 'completed'].includes(b.status)); const byCat = {}; ex.filter(e => (e.date || '').startsWith(y)).forEach(e => { byCat[e.category] = (byCat[e.category] || 0) + e.gross_cents / 100; }); const byHouse = {}; inc.filter(b => (b.arrival || '').startsWith(y)).forEach(b => { const h = (S.houses.find(x => x.id === b.house_id) || {}).short_name || '?'; byHouse[h] = (byHouse[h] || 0) + b.rent_cents / 100; }); const due = []; inc.forEach(b => (b.payments || []).forEach(p => { if (!p.received) due.push({ guest: b.guest_name, label: p.label, amount: (p.amount || 0) / 100, due: p.due }); })); return { year: y, expenses_by_category_this_year: byCat, expenses_this_month: ex.filter(e => (e.date || '').startsWith(m)).reduce((n, e) => n + e.gross_cents / 100, 0), income_by_villa_this_year: byHouse, payments_still_owed: due.slice(0, 10) }; })()
+    money_summary: moneySummary(S.bookings, S.expenses, S.houses, today())
   };
 }
+
+// "8", "8 am", "08:00", "17h30" -> "08:00" / "17:30"; anything else -> null
+export function clockTime(v) {
+  const m = String(v === null || v === undefined ? '' : v).trim().toLowerCase().match(/^(\d{1,2})(?:[:.h](\d{2}))?(?::\d{2})?\s*(am|pm)?$/);
+  if (!m) return null;
+  let h = Number(m[1]); const min = Number(m[2] || 0);
+  if (m[3] === 'pm' && h < 12) h += 12; if (m[3] === 'am' && h === 12) h = 0;
+  return h > 23 || min > 59 ? null : String(h).padStart(2, '0') + ':' + String(min).padStart(2, '0');
+}
+// answer buttons: each answer once, whatever its capitals ("Direct" and "direct" were shown as two buttons)
+const onceEach = options => { const seen = new Set(); return options.filter(o => { const k = String(o && typeof o === 'object' ? (o.label != null ? o.label : o.id) : o).trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; }); };
 
 // what the card shows for a proposal
 function fieldRows(S, p) {
@@ -114,7 +125,7 @@ function fieldRows(S, p) {
   } else if (p.kind === 'update_booking' || p.kind === 'delete_booking') {
     const b = S.bookings.find(x => x.id === f.booking_id);
     add('target', 'Booking', b ? b.guest_name + ' · ' + fmtDay(b.arrival) + ' to ' + fmtDay(b.departure) : 'Not found', 'readonly');
-    if (p.kind === 'update_booking') { if (f.arrival) add('arrival', 'New first night', fmtFull(f.arrival), 'date'); if (f.departure) add('departure', 'New last day', fmtFull(f.departure), 'date'); if (f.rent != null) add('rent', 'New rent', fmt(Math.round(f.rent * 100)), 'money'); if (f.guest_name) add('guest_name', 'New name', f.guest_name, 'text'); if (f.status) add('status', 'New status', f.status, 'text'); if (f.guest_count != null) add('guest_count', 'Guests', String(f.guest_count), 'number'); if (f.house_id) add('house_id', 'Move to', H(f.house_id), 'choice', houseChoices); }
+    if (p.kind === 'update_booking') { if (f.arrival) add('arrival', 'New first night', fmtFull(f.arrival), 'date'); if (f.departure) add('departure', 'New last day', fmtFull(f.departure), 'date'); if (f.rent != null) add('rent', 'New rent', fmt(Math.round(f.rent * 100)), 'money'); if (f.guest_name) add('guest_name', 'New name', f.guest_name, 'text'); if (f.status) add('status', 'New status', f.status, 'text'); if (f.guest_count != null) add('guest_count', 'Guests', String(f.guest_count), 'number'); if (f.house_id) add('house_id', 'Move to', H(f.house_id), 'choice', houseChoices); if (f.check_in_time) add('check_in_time', 'New check-in time', String(f.check_in_time).slice(0, 5), 'text'); if (f.check_out_time) add('check_out_time', 'New check-out time', String(f.check_out_time).slice(0, 5), 'text'); }
   } else if (p.kind === 'update_task' || p.kind === 'delete_task') {
     const job = S.tasks.find(x => x.id === f.task_id);
     add('target', 'Job', job ? job.title : 'Not found', 'readonly');
@@ -177,6 +188,7 @@ export function Chat({ S, open, toast }) {
   const currentChat = chats.find(x => x.id === chatId) || null;
   useEffect(() => { if (chatId) localStorage.setItem('casa.chat.' + S.ws.id, chatId); else localStorage.removeItem('casa.chat.' + S.ws.id); }, [chatId]);
   const [chatMenu, setChatMenu] = useState(false);
+  const [memBusy, setMemBusy] = useState(null);   // the remembered note whose Yes or No is on its way
   const [renaming, setRenaming] = useState(null);
   const [newChat, setNewChat] = useState(null);
   const [confirmChat, setConfirmChat] = useState(null);
@@ -378,7 +390,7 @@ export function Chat({ S, open, toast }) {
         if (cl.length && !msg.body.allowOverlap) { setClash({ msg, clashes: cl }); return; }
         let agencyId = null, bps = f.commission_pct != null ? Math.round(f.commission_pct * 100) : null;
         if (!f.friend && f.agency_name) { const ag = await db.upsertAgency(wsId, f.agency_name, bps); agencyId = ag.id; if (bps == null && ag.commission_bps) bps = ag.commission_bps; }
-        const row = await db.insert('bookings', { workspace_id: wsId, house_id: f.house_id, status: f.status === 'confirmed' ? 'confirmed' : f.status === 'enquiry' ? 'enquiry' : 'option', guest_name: f.guest_name || (f.agency_name ? f.agency_name + ' guest' : 'No name yet'), guest_count: f.guest_count || null, friend: !!f.friend, agency_id: agencyId, arrival: f.arrival, departure: f.departure, rent_cents: rent, commission_bps: f.friend ? null : bps, commission_cents: !f.friend && bps ? applyBps(rent, bps) : 0, deposit_cents: f.deposit != null ? Math.round(f.deposit * 100) : 0, notes: f.note || null, source: 'chat', needs_review: flagged, created_by: S.user.id });
+        const row = await db.insert('bookings', Object.assign({ workspace_id: wsId, house_id: f.house_id, status: f.status === 'confirmed' ? 'confirmed' : f.status === 'enquiry' ? 'enquiry' : 'option', guest_name: f.guest_name || (f.agency_name ? f.agency_name + ' guest' : 'No name yet'), guest_count: f.guest_count || null, friend: !!f.friend, agency_id: agencyId, arrival: f.arrival, departure: f.departure, rent_cents: rent, commission_bps: f.friend ? null : bps, commission_cents: !f.friend && bps ? applyBps(rent, bps) : 0, deposit_cents: f.deposit != null ? Math.round(f.deposit * 100) : 0, notes: f.note || null, source: 'chat', needs_review: flagged, created_by: S.user.id }, clockTime(f.check_in_time) ? { check_in_time: clockTime(f.check_in_time) } : {}, clockTime(f.check_out_time) ? { check_out_time: clockTime(f.check_out_time) } : {}));
         await ensureStayTasks(S, row);
         for (const id of (msg.body.cancelIds || [])) await db.update('bookings', id, { status: 'cancelled' });
         ref = { type: 'booking', id: row.id }; chip = (f.friend ? 'Friends' : 'Option ' + fmt(rent)) + ' · ' + (H(row.house_id) || {}).short_name + ' · ' + fmtDay(row.arrival) + ' to ' + fmtDay(row.departure);
@@ -442,9 +454,13 @@ export function Chat({ S, open, toast }) {
         const patchB = {}; ['guest_name', 'arrival', 'departure', 'status', 'house_id', 'guest_count'].forEach(k => { if (f[k] != null) patchB[k] = f[k]; });
         if (f.rent != null) { patchB.rent_cents = Math.round(f.rent * 100); patchB.commission_cents = b.commission_bps ? applyBps(patchB.rent_cents, b.commission_bps) : 0; }
         if (f.friend != null) patchB.friend = f.friend;
+        // Times were on the assistant's card but never sent: "Change Alexander's check-in to 8 am" sent an empty change,
+        // and the database answered "Cannot coerce the result to a single JSON object" (James, 1 December 2026).
+        for (const k of ['check_in_time', 'check_out_time']) { const hm = clockTime(f[k]); if (hm) patchB[k] = hm; }
+        if (!Object.keys(patchB).length) { toast(t('There is nothing on this card that I can change. Tell me again what should change.')); return; }
         if ((patchB.arrival || patchB.departure) && clashesFor(S.bookings, patchB.house_id || b.house_id, patchB.arrival || b.arrival, patchB.departure || b.departure, b.id).length) { toast(t('Those new dates clash with another stay')); return; }
         await db.update('bookings', b.id, patchB);
-        ref = { type: 'booking', id: b.id, undo: Object.fromEntries(Object.keys(patchB).map(k => [k, b[k]])) }; chip = 'Changed · ' + b.guest_name;
+        ref = { type: 'booking', id: b.id, undo: Object.fromEntries(Object.keys(patchB).map(k => [k, b[k] === undefined ? null : b[k]])) }; chip = 'Changed · ' + b.guest_name;
       } else if (p.kind === 'update_task') {
         const task = S.tasks.find(x => x.id === f.task_id); if (!task) { toast(t('I could not find that job')); return; }
         const patchT = {}; if (f.title) patchT.title = f.title; if (f.due) patchT.due = f.due; if (f.assignee) patchT.assignee = f.assignee; if (f.task_category) patchT.category = f.task_category; if (f.house_id) patchT.house_id = f.house_id;
@@ -566,10 +582,13 @@ export function Chat({ S, open, toast }) {
 
 const pendingMem = (S.memories || []).filter(mm => mm.active === false && mm.confirmed === false && !mm.superseded_by).slice(0, 3);
   // Yes: this memory becomes active, and an older active one about the same thing steps aside (fix 19: nothing is active before this tap)
-  const memYes = async (mm) => { try { const now = new Date().toISOString(); await db.update('memories', mm.id, { active: true, confirmed: true, updated_at: now }); for (const old of (S.memories || []).filter(x => x.id !== mm.id && x.active && x.predicate === mm.predicate && String(x.subject || '').toLowerCase() === String(mm.subject || '').toLowerCase())) await db.update('memories', old.id, { active: false, superseded_by: mm.id, updated_at: now }); toast(t('Remembered')); } catch (e) { toast(plainErr(e)); } };
-  const memNo = async (mm) => { try { const s = JSON.stringify(mm.value == null ? null : mm.value); let h = 0; for (let k = 0; k < s.length; k++) h = (h * 31 + s.charCodeAt(k)) | 0; await db.insert('memory_suppressions', { workspace_id: S.ws.id, subject: mm.subject, predicate: mm.predicate, value_hash: (h >>> 0).toString(16) }); await db.remove('memories', mm.id); toast(t('Forgotten')); } catch (e) { toast(plainErr(e)); } };
+  const memGone = mm => db.forget('memories', mm.id);          // not in the database any more: take it off this screen too
+  const memYes = async (mm) => { if (memBusy) return; setMemBusy(mm.id); try { const now = new Date().toISOString(); const saved = await db.updateIfThere('memories', mm.id, { active: true, confirmed: true, updated_at: now }); if (!saved) { memGone(mm); return; } for (const old of (S.memories || []).filter(x => x.id !== mm.id && x.active && x.predicate === mm.predicate && String(x.subject || '').toLowerCase() === String(mm.subject || '').toLowerCase())) await db.update('memories', old.id, { active: false, superseded_by: mm.id, updated_at: now }); toast(t('Remembered')); } catch (e) { toast(plainErr(e)); } finally { setMemBusy(null); } };
+  const memNo = async (mm) => { if (memBusy) return; setMemBusy(mm.id); try { const s = JSON.stringify(mm.value == null ? null : mm.value); let h = 0; for (let k = 0; k < s.length; k++) h = (h * 31 + s.charCodeAt(k)) | 0;
+    // "do not offer this again" may already be on file from an earlier tap: that is fine, the note is removed all the same
+    try { await db.insert('memory_suppressions', { workspace_id: S.ws.id, subject: mm.subject, predicate: mm.predicate, value_hash: (h >>> 0).toString(16) }); } catch (e) { if (!/duplicate key|unique|23505|409/i.test(String(e && (e.code || '')) + ' ' + String(e && e.message || e))) throw e; }
+    await db.remove('memories', mm.id); toast(t('Forgotten')); } catch (e) { toast(plainErr(e)); } finally { setMemBusy(null); } };
     return html`
-    ${pendingMem.map(mm => html`<div key=${mm.id} class="strip sand" style="align-items:center;flex-wrap:wrap;gap:8px;"><span style="flex:1;min-width:0;">${t('Shall I remember:')} “${mm.text}”?</span><button class="small" onClick=${() => memYes(mm)}>${t('Yes')}</button><button class="small" onClick=${() => memNo(mm)}>${t('No')}</button></div>`)}
     
     ${chatMenu && html`<div class="scrim" onClick=${closeOnOutside(() => setChatMenu(false))}><div class="sheet">
       <div class="sheet-head"><h2>${t('Chats')}</h2><button class="small" onClick=${() => setChatMenu(false)}>${t('Close')}</button></div>
@@ -601,7 +620,7 @@ const pendingMem = (S.memories || []).filter(mm => mm.active === false && mm.con
             ${m.kind === 'photo' && html`<${Photo} path=${m.body.path} local=${m.body.local} />`}
             ${m.kind === 'error' && html`<div class="bubble err">${m.body.text}</div>${m.body.ref ? html`<button class="small" onClick=${() => open({ kind: m.body.ref.type, id: m.body.ref.id })}>Open the one you have</button>` : null}${m.body.retry && session && session.pendingRetry && !busy ? html`<button class="small" onClick=${() => run(Object.assign({}, session, { pendingRetry: false }))}>Retry</button>` : null}`}
             ${m.kind === 'question' && html`<div class="bubble">${m.body.text}</div>
-              ${liveQ === m.id && S.canWrite && html`<div class="chips">${(m.body.options || []).map(o => { const val = String(o && typeof o === 'object' ? (o.id != null ? o.id : o.label) : o); const lab = String(o && typeof o === 'object' ? (o.label != null ? o.label : o.id) : o); return html`<button key=${String(val)} class="chip" style="border:1.5px solid #1C1A17;" onClick=${() => answer(m.body.field, val, lab)}>${lab}</button>`; })}${/date|due|arrival|departure|when/i.test(m.body.field || '') ? html`<${DateField} placeholder="dd/mm/yyyy" style="width:150px;min-height:40px;border-radius:999px;" value="" onChange=${x => x && answer(m.body.field, x)} />` : null}<button class="chip" style="border-style:dashed;color:#5F5850;" onClick=${() => taRef.current && taRef.current.focus()}>${t('Type it')}</button><button class="link" onClick=${skip}>${t('Skip')}</button></div>`}`}
+              ${liveQ === m.id && S.canWrite && html`<div class="chips">${onceEach(m.body.options || []).map(o => { const val = String(o && typeof o === 'object' ? (o.id != null ? o.id : o.label) : o); const lab = String(o && typeof o === 'object' ? (o.label != null ? o.label : o.id) : o); return html`<button key=${String(val)} class="chip" style="border:1.5px solid #1C1A17;" onClick=${() => answer(m.body.field, val, lab)}>${lab}</button>`; })}${/date|due|arrival|departure|when/i.test(m.body.field || '') ? html`<${DateField} placeholder="dd/mm/yyyy" style="width:150px;min-height:40px;border-radius:999px;" value="" onChange=${x => x && answer(m.body.field, x)} />` : null}<button class="chip" style="border-style:dashed;color:#5F5850;" onClick=${() => taRef.current && taRef.current.focus()}>${t('Type it')}</button><button class="link" onClick=${skip}>${t('Skip')}</button></div>`}`}
             ${m.kind === 'card' && html`<${Card} S=${S} m=${m} busy=${busy || confirming === m.id} canAct=${S.canWrite} onConfirm=${() => confirmCard(m)} onChange=${() => { setSession(Object.assign({}, session || { messages: [{ role: 'user', text: m.body.summary }], asked: MAX_Q, image: null }, { proposal: m.body.proposal, cardMsgId: m.id, changeMode: true })); setTimeout(() => taRef.current && taRef.current.focus(), 50); }} onDiscard=${async () => { await patch(m.id, { kind: 'text', body: { text: t('Discarded. Your words are still above if you want to try again.') } }); if (!session || !session.cardMsgId || session.cardMsgId === m.id) { setSession(null); try { Object.keys(localStorage).filter(k => k.startsWith('casa.session.')).forEach(k => localStorage.removeItem(k)); } catch (e) {} } }} onField=${(k, v) => setField(m, k, v)} />`}
             ${m.kind === 'saved' && html`<div class="bubble">${m.body.text}</div>
               <button class=${'savedchip' + (m.body.voided ? ' void' : '')} onClick=${() => m.body.ref && ((m.body.ref.type === 'booking' || m.body.ref.type === 'expense') ? open({ kind: m.body.ref.type, id: m.body.ref.id }) : (m.body.ref.type === 'ops' || m.body.ref.type === 'ops_field') ? open({ kind: 'stay_ops', id: m.body.ref.id }) : null)}>${m.body.chip}</button>
@@ -613,6 +632,7 @@ const pendingMem = (S.memories || []).filter(mm => mm.active === false && mm.con
       ${busy && html`<div class="typing"><span></span><span></span><span></span></div>`}
     </div>
     <div style="height:8px;"></div>
+    ${pendingMem.map(mm => html`<div key=${mm.id} class="strip sand memq" style="align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;"><span style="flex:1;min-width:0;">${t('Shall I remember:')} “${mm.text}”?</span><button class="small" disabled=${memBusy === mm.id} onClick=${() => memYes(mm)}>${t('Yes')}</button><button class="small" disabled=${memBusy === mm.id} onClick=${() => memNo(mm)}>${t('No')}</button></div>`)}
     ${S.canWrite && html`<div class="composer">
       ${!atBottom && html`<button class="tobottom" aria-label="Newest messages" onClick=${() => { const m = document.querySelector('.main'); if (m) m.scrollTo({ top: m.scrollHeight, behavior: 'smooth' }); }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15"></path><path d="M6 13l6 6 6-6"></path></svg></button>`}
       ${session && session.changeMode && !busy && html`<div class="strip sand"><span style="font-weight:600;">Type what to change — “make it the 10th to the 17th”, “it was cash”</span><button class="small" style="margin-left:auto;background:none;color:#FBF8F2;border-color:#4A443C;" onClick=${() => setSession(Object.assign({}, session, { changeMode: false }))}>Done</button></div>`}

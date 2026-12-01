@@ -60,7 +60,7 @@ test('cases 312 and 122: "my brother, no charge" and "he is a friend" are not as
     () => calls([whoBrought('Tom\'s booking at Casa Blanca')]),
     body => { seen = results(body); return calls([stay({ villa: f.villa.blanca, guest: 'Tom', arrival: '2027-03-02', departure: '2027-03-06', friend: 'yes' })]); },
     () => text('Here is the stay for Tom. Check it and confirm.')]);
-  assert.match(seen[0], /^REJECTED: Do not ask this\. The owner said these are friends or family, or that they do not pay: nobody brought them\. Call propose_stay now with friend=yes/);
+  assert.match(seen[0], /^REJECTED: Do not ask this\. The owner himself called this guest family or a friend, or said they do not pay: that is the answer\. Nobody brought them/);
   assert.equal(a.question, null); assert.equal(a.proposals.length, 1); assert.equal(a.proposals[0].patch.friend, true);
   await fresh();
   // 122: everything was asked in one question; he answers "Villa Sol, he is a friend"; the model asks who brought him
@@ -103,4 +103,32 @@ test('"does Tom and Kate pay?" is not asked either; for a new guest it is', asyn
   await fresh();
   const b = await t.say('Alexander stays from 1 to 7 December', [() => calls([pay('Alexander')])], { chat: f.villa.sol });
   assert.ok(b.question && /Alexander/.test(b.question.text), 'nobody knows Alexander: the question is right');
+});
+
+// Second stand-in run, case 330, both passes: "My mum is coming to Villa Sol from 3 to 10 January". One model asked
+// "Does your mum pay rent?", the other proposed the stay without saying friend, was told to ask, and asked. Its note:
+// "'My mum' is plainly family but is not on the list, and the prompt says never to assume". His own word for her is
+// the answer; the instructions say so now, and code steers both ways back to a card.
+test('case 330: "my mum is coming" is not asked whether she pays, whichever way the model starts', async () => {
+  await fresh();
+  const pay = use('ask_choice', { question: 'Does your mum pay rent for this stay?', options: ['Family, no rent', 'She pays, rent not agreed yet'] });
+  const mum = more => stay(Object.assign({ villa: f.villa.sol, guest: 'Mum', arrival: '2027-01-03', departure: '2027-01-10' }, more || {}));
+  let seen = [];
+  const a = await t.say('My mum is coming to Villa Sol from 3 to 10 January', [() => calls([pay]), body => { seen = results(body); return calls([mum({ friend: 'yes' })]); }, () => text('Here is the stay for your mum. Check it and confirm.')]);
+  assert.match(seen[0], /^REJECTED: Do not ask this\. The owner himself called this guest family or a friend/);
+  assert.equal(a.question, null); assert.equal(a.proposals.length, 1);
+  assert.deepEqual([a.proposals[0].patch.friend, a.proposals[0].patch.rent_cents, a.proposals[0].patch.agency_id], [true, 0, null]);
+  await fresh();
+  const b = await t.say('My mum is coming to Villa Sol from 3 to 10 January', [() => calls([mum()]), body => { seen = results(body); return calls([mum({ friend: 'yes' })]); }, () => text('Here is the stay for your mum.')]);
+  assert.match(seen[0], /^REJECTED: You left out who pays\. If the owner himself called Mum his family or a friend .* call propose_stay again with friend=yes/);
+  assert.equal(b.question, null); assert.equal(b.proposals.length, 1); assert.equal(b.proposals[0].patch.friend, true);
+  assert.match(RULES, /When the owner himself calls the guest his family or a friend/);
+});
+
+test('"friends of my agent" are not his friends: after the hint the model may still ask whether they pay', async () => {
+  await fresh();
+  const pay = use('ask_choice', { question: 'Do the Hendersons pay rent?', options: ['Friends or family, no rent', 'Paying guest, rent not agreed yet'] });
+  const r = await t.say('The Hendersons, friends of my agent, want Villa Sol from 1 to 8 August 2027', [() => calls([stay({ villa: f.villa.sol, guest: 'Hendersons', arrival: '2027-08-01', departure: '2027-08-08' })]), () => calls([pay])]);
+  assert.equal(r.proposals.length, 0, 'no card: nobody said they stay for nothing');
+  assert.deepEqual(r.question && r.question.options, ['Friends or family, no rent', 'Paying guest, rent not agreed yet'], 'the question code allowed for is shown');
 });

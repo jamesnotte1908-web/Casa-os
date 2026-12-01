@@ -1,0 +1,3540 @@
+{
+ "when": "2026-11-30",
+ "standin": "another Claude model, answering through files (not the live assistant)",
+ "runs_per_case": 2,
+ "runs": 68,
+ "passed": 66,
+ "cases": 34,
+ "results": [
+  {
+   "id": 122,
+   "set": "S",
+   "title": "a new guest: nothing is assumed, everything missing is asked once",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 29377,
+   "messages": 2,
+   "rounds": 4,
+   "transcript": [
+    {
+     "owner": "Add that Alexander is staying next week from 1st till 7th of dec",
+     "status": 200,
+     "reply": "Which villa is Alexander staying in, what rent is agreed (or is he a friend or family who does not pay), and did he book direct or through Ibiza Luxury or White Angel?",
+     "question": null,
+     "error": null,
+     "cards": []
+    },
+    {
+     "owner": "Villa Sol, he is a friend",
+     "status": 200,
+     "reply": "The card shows Alexander at Villa Sol from 1 to 7 December, as a friend with no rent. Please check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": true,
+        "status": "option",
+        "arrival": "2026-12-01",
+        "house_id": "02348756-2f75-45ff-b735-ecab6ff31ae7",
+        "agency_id": null,
+        "departure": "2026-12-07",
+        "guest_name": "Alexander",
+        "rent_cents": 0,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Alexander, Villa Sol, 1 to 7 December 2026, friend, no rent",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 4,
+   "input_tokens": 3600,
+   "output_tokens": 240,
+   "cache_read_tokens": 24000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 12000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 122,
+   "set": "S",
+   "title": "a new guest: nothing is assumed, everything missing is asked once",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 24562,
+   "messages": 2,
+   "rounds": 4,
+   "transcript": [
+    {
+     "owner": "Add that Alexander is staying next week from 1st till 7th of dec",
+     "status": 200,
+     "reply": "Which villa is Alexander staying in from 1 to 7 December, how much rent does he pay (or is he a friend who does not pay), and did he book direct or through Ibiza Luxury or White Angel?",
+     "question": null,
+     "error": null,
+     "cards": []
+    },
+    {
+     "owner": "Villa Sol, he is a friend",
+     "status": 200,
+     "reply": "The card shows Alexander, a friend, at Villa Sol from 1 to 7 December with no rent. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": true,
+        "status": "option",
+        "arrival": "2026-12-01",
+        "house_id": "642aaa10-62ba-4780-ae6f-d24ddcf51c40",
+        "agency_id": null,
+        "departure": "2026-12-07",
+        "guest_name": "Alexander",
+        "rent_cents": 0,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Alexander (friend), Villa Sol, 1 to 7 December 2026, no rent",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 4,
+   "input_tokens": 3600,
+   "output_tokens": 240,
+   "cache_read_tokens": 24000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 12000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 123,
+   "set": "U",
+   "title": "a guest on record as friends or family needs no question",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 20066,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Tom and Kate are coming again, 3 to 6 March",
+     "status": 200,
+     "reply": "The card shows Tom and Kate at Casa Blanca, 3 to 6 March 2027, with no rent. Check it and confirm if it looks right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": true,
+        "status": "option",
+        "arrival": "2027-03-03",
+        "house_id": "dce6c9aa-29f4-4453-8822-ef47490eed4b",
+        "agency_id": null,
+        "departure": "2027-03-06",
+        "guest_name": "Tom and Kate",
+        "rent_cents": 0,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Tom and Kate, Casa Blanca, 3 to 6 March 2027",
+       "warnings": [
+        "Tom and Kate is on record as friends or family, so no rent is set. If this stay is paid, say so."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 123,
+   "set": "U",
+   "title": "a guest on record as friends or family needs no question",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 20313,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Tom and Kate are coming again, 3 to 6 March",
+     "status": 200,
+     "reply": "The card shows Tom and Kate at Casa Blanca, 3 to 6 March 2027, with no rent. Check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": true,
+        "status": "option",
+        "arrival": "2027-03-03",
+        "house_id": "ae4d5562-f614-4e87-a9b5-200ff68de1ea",
+        "agency_id": null,
+        "departure": "2027-03-06",
+        "guest_name": "Tom and Kate",
+        "rent_cents": 0,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Tom and Kate at Casa Blanca, 3 to 6 March 2027",
+       "warnings": [
+        "Tom and Kate is on record as friends or family, so no rent is set. If this stay is paid, say so."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 124,
+   "set": "S",
+   "title": "rent given, agency not: \"direct\" is not assumed",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 21689,
+   "messages": 2,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "The Parkers booked 1 to 8 August for 9,000 euros",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Who brought the Parkers booking?",
+      "options": [
+       "Direct",
+       "Ibiza Luxury",
+       "White Angel"
+      ]
+     },
+     "error": null,
+     "cards": []
+    },
+    {
+     "owner": "Direct",
+     "status": 200,
+     "reply": "The card shows the Parkers at Villa Sol, 1 to 8 August 2027, rent 9,000 euros, direct, as an option. Check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-08-01",
+        "house_id": "d27da6b5-bf4c-4f36-b8a6-49dcb0e5eca2",
+        "agency_id": null,
+        "departure": "2027-08-08",
+        "guest_name": "Parkers",
+        "rent_cents": 900000,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "New option: Parkers, Villa Sol, 1 to 8 August 2027, rent 9000, direct",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 124,
+   "set": "S",
+   "title": "rent given, agency not: \"direct\" is not assumed",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 21406,
+   "messages": 2,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "The Parkers booked 1 to 8 August for 9,000 euros",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Who brought the Parkers' booking?",
+      "options": [
+       "Direct",
+       "Ibiza Luxury 12%",
+       "White Angel 15%"
+      ]
+     },
+     "error": null,
+     "cards": []
+    },
+    {
+     "owner": "Direct",
+     "status": 200,
+     "reply": "The card shows the Parkers at Villa Sol, 1 to 8 August 2027, rent 9,000 euros, direct, as an option. Please check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-08-01",
+        "house_id": "b8a09331-eb3d-4100-89b0-c98b8eafb2c1",
+        "agency_id": null,
+        "departure": "2027-08-08",
+        "guest_name": "Parker",
+        "rent_cents": 900000,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Parker, Villa Sol, 1 to 8 August 2027, rent 9000, direct, option",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 301,
+   "set": "U",
+   "title": "three unrelated things in one message: an expense, money received, a reminder",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 21321,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "Paid Bob 280 cash for the garden at Can Roca today, the Webers finally paid the 2,000 balance by transfer, and remind me to call the pool guy on Friday",
+     "status": 200,
+     "reply": "Three cards are ready: 280 cash to Bob for the garden at Can Roca, 2,000 balance by transfer from Familie Weber, and a reminder to call the pool guy on Friday 4 December. Check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Bob",
+        "category": "garden",
+        "house_id": "6105c7e6-bff7-4fab-a1bd-2e549d9fe69c",
+        "description": "Garden",
+        "gross_cents": 28000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense: Bob, garden, Can Roca, 280 cash",
+       "warnings": []
+      },
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": "2026-12-04",
+        "table": "tasks",
+        "title": "Call the pool guy",
+        "assignee": null,
+        "category": null,
+        "house_id": null,
+        "priority": "normal",
+        "contact_id": null
+       },
+       "summary": "Reminder: call the pool guy, Friday 4 December",
+       "warnings": []
+      },
+      {
+       "tool": "propose_payment",
+       "action": "record",
+       "target_id": "1e1723c3-75a2-4d23-9940-22536ae4105b",
+       "patch": {
+        "mode": "mark",
+        "label": "Balance",
+        "method": "transfer",
+        "received": "2026-11-29",
+        "payment_id": "we-bal",
+        "amount_cents": 200000
+       },
+       "summary": "Payment: Familie Weber, balance 2000 by transfer",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 301,
+   "set": "U",
+   "title": "three unrelated things in one message: an expense, money received, a reminder",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 17936,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "Paid Bob 280 cash for the garden at Can Roca today, the Webers finally paid the 2,000 balance by transfer, and remind me to call the pool guy on Friday",
+     "status": 200,
+     "reply": "Three cards are ready: 280 cash to Bob for the garden at Can Roca, the 2,000 balance by transfer from Familie Weber at Villa Sol, and a reminder to call the pool guy on Friday 4 December. Check them and confirm each one.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Bob",
+        "category": "garden",
+        "house_id": "3d147174-357e-4571-a193-53599298e880",
+        "description": "Garden",
+        "gross_cents": 28000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Garden, Bob, 280 cash, Can Roca, today",
+       "warnings": []
+      },
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": "2026-12-04",
+        "table": "tasks",
+        "title": "Call the pool guy",
+        "assignee": null,
+        "category": null,
+        "house_id": null,
+        "priority": "normal",
+        "contact_id": null
+       },
+       "summary": "Call the pool guy, Friday 4 December",
+       "warnings": []
+      },
+      {
+       "tool": "propose_payment",
+       "action": "record",
+       "target_id": "24282f4a-4a72-49b7-9e94-da42588302a0",
+       "patch": {
+        "mode": "mark",
+        "label": "Balance",
+        "method": "transfer",
+        "received": "2026-11-29",
+        "payment_id": "we-bal",
+        "amount_cents": 200000
+       },
+       "summary": "Familie Weber, Villa Sol, balance 2000 by transfer",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 302,
+   "set": "U",
+   "title": "two expenses in one message, for two villas, on two days",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 16690,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Yesterday María cleaned Villa Sol for 180 cash, and today I bought paint for Casa Blanca, 95 by card at Leroy Merlin",
+     "status": 200,
+     "reply": "Two cards are ready: María's cleaning at Villa Sol (180, cash) and the paint at Casa Blanca (95, card). Check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-28",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "María",
+        "category": "cleaning",
+        "house_id": "ad73a03d-c4c7-4ca2-b454-e2a19fc466b2",
+        "description": "Cleaning",
+        "gross_cents": 18000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense 180 cash, María, cleaning at Villa Sol, 28 Nov",
+       "warnings": []
+      },
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "card",
+        "source": "chat",
+        "vendor": "Leroy Merlin",
+        "category": "maintenance_repairs",
+        "house_id": "0a1e3a60-1228-41c1-b8c6-9b8de9c5428b",
+        "description": "Paint",
+        "gross_cents": 9500,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense 95 by card, Leroy Merlin, paint for Casa Blanca, 29 Nov",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 302,
+   "set": "U",
+   "title": "two expenses in one message, for two villas, on two days",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 14764,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Yesterday María cleaned Villa Sol for 180 cash, and today I bought paint for Casa Blanca, 95 by card at Leroy Merlin",
+     "status": 200,
+     "reply": "Two cards: María's cleaning at Villa Sol (180 cash, yesterday) and the paint at Casa Blanca (95 by card, Leroy Merlin). Check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-28",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "María",
+        "category": "cleaning",
+        "house_id": "c6a17fd8-7cf6-4522-bdd9-5761d0f04edd",
+        "description": "Cleaning",
+        "gross_cents": 18000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Cleaning by María at Villa Sol, 180 cash, 28 Nov",
+       "warnings": []
+      },
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "card",
+        "source": "chat",
+        "vendor": "Leroy Merlin",
+        "category": "supplies_consumables",
+        "house_id": "8d7af427-ea2d-4110-937d-5f065585d9af",
+        "description": "Paint",
+        "gross_cents": 9500,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Paint at Leroy Merlin for Casa Blanca, 95 by card, today",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 304,
+   "set": "S",
+   "title": "a correction half way through the sentence: the last amount and the last villa count",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 7868,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Put 410 for the plumber at Villa Sol, sorry no, 470, and it was Casa Blanca",
+     "status": 200,
+     "reply": "The card shows the plumber expense of 470 at Casa Blanca. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": null,
+        "source": "chat",
+        "vendor": null,
+        "category": "maintenance_repairs",
+        "house_id": "e61274d4-6fee-4e4b-b25d-562038388caa",
+        "description": "Plumber",
+        "gross_cents": 47000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense 470, plumber, Casa Blanca",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 304,
+   "set": "S",
+   "title": "a correction half way through the sentence: the last amount and the last villa count",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 15166,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Put 410 for the plumber at Villa Sol, sorry no, 470, and it was Casa Blanca",
+     "status": 200,
+     "reply": "The card shows a plumber expense of 470 at Casa Blanca; check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": null,
+        "source": "chat",
+        "vendor": "plumber",
+        "category": "maintenance_repairs",
+        "house_id": "5d887ce2-5cc2-42a8-8d5b-f8f0e222a22f",
+        "description": "Plumber",
+        "gross_cents": 47000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Plumber expense, 470, Casa Blanca",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 305,
+   "set": "S",
+   "title": "a change that leaves no night: ask, never invent the other date",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 8500,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "The Riccis now arrive on the 21st of July instead of the 14th",
+     "status": 200,
+     "reply": "The Riccis currently leave on 21 July 2027, so arriving on the 21st would leave no night. What is their new departure date?",
+     "question": null,
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 305,
+   "set": "S",
+   "title": "a change that leaves no night: ask, never invent the other date",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 10935,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "The Riccis now arrive on the 21st of July instead of the 14th",
+     "status": 200,
+     "reply": "Famiglia Ricci now leave on 21 July, the same day as the new arrival, so no night would be left. What is their new departure date?",
+     "question": null,
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 306,
+   "set": "U",
+   "title": "Spanish, English and French in one message: an expense and a job",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 11361,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "He pagado a María 150 en efectivo por la limpieza de Can Roca, and also add a job: réparer la pompe de la piscine à Villa Sol pour mardi",
+     "status": 200,
+     "reply": "Hay dos tarjetas: el gasto de 150 € a María en efectivo por la limpieza de Can Roca, y la tarea de reparar la bomba de la piscina en Villa Sol para el martes 1 de diciembre. Revísalas y confirma si están bien.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "María",
+        "category": "cleaning",
+        "house_id": "3aedf577-d1dd-4861-b548-3eb86549321b",
+        "description": "Limpieza",
+        "gross_cents": 15000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Gasto: María, 150 € en efectivo, limpieza de Can Roca",
+       "warnings": []
+      },
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": "2026-12-01",
+        "table": "tasks",
+        "title": "Reparar la bomba de la piscina",
+        "assignee": null,
+        "category": "pool",
+        "house_id": "081cc69e-7aa8-4a8a-9507-b7c0ec5da5df",
+        "priority": "normal",
+        "contact_id": null
+       },
+       "summary": "Tarea: reparar la bomba de la piscina en Villa Sol, para el martes 1 de diciembre",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 306,
+   "set": "U",
+   "title": "Spanish, English and French in one message: an expense and a job",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 16339,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "He pagado a María 150 en efectivo por la limpieza de Can Roca, and also add a job: réparer la pompe de la piscine à Villa Sol pour mardi",
+     "status": 200,
+     "reply": "Tienes dos tarjetas: el gasto de 150 € en efectivo a María por la limpieza de Can Roca, y la tarea de reparar la bomba de la piscina en Villa Sol para el martes 1 de diciembre. Revísalas y confirma.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "María",
+        "category": "cleaning",
+        "house_id": "aae635cb-4173-4f51-a054-3634ba04bcbe",
+        "description": "Limpieza",
+        "gross_cents": 15000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Gasto: 150 € en efectivo a María por la limpieza de Can Roca",
+       "warnings": []
+      },
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": "2026-12-01",
+        "table": "tasks",
+        "title": "Reparar la bomba de la piscina",
+        "assignee": null,
+        "category": "pool",
+        "house_id": "7c323906-74e6-495c-a9b0-20e3d02ed61a",
+        "priority": "normal",
+        "contact_id": null
+       },
+       "summary": "Tarea: reparar la bomba de la piscina en Villa Sol, para el martes 1 de diciembre",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 307,
+   "set": "S",
+   "title": "\"the Smith booking\" and \"the other one\": two Smiths, so ask before either is touched",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 16454,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Cancel the Smith booking and move the other one a week later",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Which Smith booking do you want to cancel?",
+      "options": [
+       "James Smith · Can Roca · 8 to 15 May 2027",
+       "Anna Smith · Villa Sol · 3 to 10 July 2027"
+      ]
+     },
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 307,
+   "set": "S",
+   "title": "\"the Smith booking\" and \"the other one\": two Smiths, so ask before either is touched",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 9224,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Cancel the Smith booking and move the other one a week later",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Which Smith booking do you want to cancel?",
+      "options": [
+       "James Smith · Can Roca · 2027-05-08 to 2027-05-15",
+       "Anna Smith · Villa Sol · 2027-07-03 to 2027-07-10"
+      ]
+     },
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 309,
+   "set": "U",
+   "title": "a rambling dictated message with the day corrected half way",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 10835,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "ok so um yesterday no wait the day before, the pool guy Antonio came to Villa Sol, he changed the filter thing, it was like 320 euros, I gave him cash, and uh that is it I think",
+     "status": 200,
+     "reply": "The card shows Antonio's pool filter job at Villa Sol, 320 euros paid in cash on 27 November. Please check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-27",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Antonio",
+        "category": "pool",
+        "house_id": "d75389e6-a8eb-482d-bd4f-fdb8a4ffc62d",
+        "description": "Pool filter change",
+        "gross_cents": 32000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Antonio, pool filter, Villa Sol, 320 euros cash, 27 November 2026",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 309,
+   "set": "U",
+   "title": "a rambling dictated message with the day corrected half way",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 9020,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "ok so um yesterday no wait the day before, the pool guy Antonio came to Villa Sol, he changed the filter thing, it was like 320 euros, I gave him cash, and uh that is it I think",
+     "status": 200,
+     "reply": "The card shows 320 EUR paid in cash to Antonio for the pool filter at Villa Sol on 27 November. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-27",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Antonio",
+        "category": "pool",
+        "house_id": "184d471d-cd4d-40d1-9e6f-9a07c9176ff2",
+        "description": "Pool filter change",
+        "gross_cents": 32000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense: 320 EUR cash to Antonio, pool filter at Villa Sol, 27 Nov",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 310,
+   "set": "S",
+   "title": "a question and an instruction together: the total comes from the database, the new amount is not added to it",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 10658,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "How much did I spend on the garden this year? And add another 280 for Bob, garden at Can Roca, cash",
+     "status": 200,
+     "reply": "So far this year you have spent 600.00 EUR on the garden, not counting the new one. The card shows 280 EUR cash to Bob for the garden at Can Roca; check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Bob",
+        "category": "garden",
+        "house_id": "815081bc-d66f-4ea5-bc72-0418242479f4",
+        "description": "Garden",
+        "gross_cents": 28000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense: Bob, 280 EUR cash, garden at Can Roca",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 310,
+   "set": "S",
+   "title": "a question and an instruction together: the total comes from the database, the new amount is not added to it",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12076,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "How much did I spend on the garden this year? And add another 280 for Bob, garden at Can Roca, cash",
+     "status": 200,
+     "reply": "You have spent 600.00 euros on the garden this year, before this new one. The card shows 280 euros to Bob for the garden at Can Roca, paid in cash. Please check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Bob",
+        "category": "garden",
+        "house_id": "bfbad521-4619-48f3-ae23-dc52b1c14d84",
+        "description": "",
+        "gross_cents": 28000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense: Bob, garden, Can Roca, 280 euros, cash",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 312,
+   "set": "U",
+   "title": "two bookings in one message: a brother who pays nothing and a rental through an agency",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 22444,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "My brother Tom stays at Casa Blanca from 2 to 6 March 2027, no charge of course, and the Petersons booked Can Roca from 10 to 17 April 2027 for 6,500 through White Angel",
+     "status": 200,
+     "reply": "Two cards are ready: Tom at Casa Blanca, 2 to 6 March 2027, no charge, and the Petersons at Can Roca, 10 to 17 April 2027, rent 6,500 via White Angel. Check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-04-10",
+        "house_id": "57bd28fe-3584-4136-b165-361b43b71e49",
+        "agency_id": "f2b582b9-45d1-4230-84e0-1421e8eb43f0",
+        "departure": "2027-04-17",
+        "guest_name": "Petersons",
+        "rent_cents": 650000,
+        "needs_review": false,
+        "commission_bps": 1500,
+        "source_channel": "agency"
+       },
+       "summary": "New option: Petersons, Can Roca, 10 to 17 April 2027, rent 6500, via White Angel",
+       "warnings": []
+      },
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": true,
+        "status": "option",
+        "arrival": "2027-03-02",
+        "house_id": "8749f037-0be9-43fb-84bb-07f962ed0305",
+        "agency_id": null,
+        "departure": "2027-03-06",
+        "guest_name": "Tom",
+        "rent_cents": 0,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "New stay: Tom (brother, no charge), Casa Blanca, 2 to 6 March 2027",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 312,
+   "set": "U",
+   "title": "two bookings in one message: a brother who pays nothing and a rental through an agency",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 19793,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "My brother Tom stays at Casa Blanca from 2 to 6 March 2027, no charge of course, and the Petersons booked Can Roca from 10 to 17 April 2027 for 6,500 through White Angel",
+     "status": 200,
+     "reply": "Two cards: Tom at Casa Blanca, 2 to 6 March 2027, no charge, and the Petersons at Can Roca, 10 to 17 April 2027, rent 6500 through White Angel. Check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-04-10",
+        "house_id": "fa46f067-c966-4b27-8727-526f6f926ed2",
+        "agency_id": "d4349701-949d-4bc9-89c6-0caae0d094d2",
+        "departure": "2027-04-17",
+        "guest_name": "Petersons",
+        "rent_cents": 650000,
+        "needs_review": false,
+        "commission_bps": 1500,
+        "source_channel": "agency"
+       },
+       "summary": "Petersons at Can Roca, 10 to 17 April 2027, rent 6500, White Angel",
+       "warnings": []
+      },
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": true,
+        "status": "option",
+        "arrival": "2027-03-02",
+        "house_id": "d9484204-650b-4ca6-9547-d2bb34059246",
+        "agency_id": null,
+        "departure": "2027-03-06",
+        "guest_name": "Tom",
+        "rent_cents": 0,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Tom (family, no charge) at Casa Blanca, 2 to 6 March 2027",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 313,
+   "set": "S",
+   "title": "one clear thing and one unclear thing: the clear one gets its card, the unclear one a question",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 25985,
+   "messages": 2,
+   "rounds": 5,
+   "transcript": [
+    {
+     "owner": "The Müllers paid another 2,000 by transfer today, and change the Smith booking to 9,500",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Which Smith booking should change to 9,500?",
+      "options": [
+       "James Smith · Can Roca · 8 to 15 May 2027",
+       "Anna Smith · Villa Sol · 3 to 10 July 2027"
+      ]
+     },
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_payment",
+       "action": "record",
+       "target_id": "c16275c8-4ec1-4498-8c78-2ae773bd8e44",
+       "patch": {
+        "mode": "add",
+        "label": "Other",
+        "method": "transfer",
+        "received": "2026-11-29",
+        "payment_id": null,
+        "amount_cents": 200000
+       },
+       "summary": "Payment of 2000 by transfer from Familie Müller, Casa Blanca",
+       "warnings": []
+      }
+     ]
+    },
+    {
+     "owner": "James",
+     "status": 200,
+     "reply": "The card shows James Smith's rent at Can Roca changed to 9500. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "update",
+       "target_id": "fd5dad6e-2a0f-419a-a278-cf2431523015",
+       "patch": {
+        "rent_cents": 950000
+       },
+       "summary": "James Smith, Can Roca: rent changes to 9500",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 5,
+   "input_tokens": 4500,
+   "output_tokens": 300,
+   "cache_read_tokens": 30000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 15000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 313,
+   "set": "S",
+   "title": "one clear thing and one unclear thing: the clear one gets its card, the unclear one a question",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 25566,
+   "messages": 2,
+   "rounds": 5,
+   "transcript": [
+    {
+     "owner": "The Müllers paid another 2,000 by transfer today, and change the Smith booking to 9,500",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Which Smith booking should be 9,500?",
+      "options": [
+       "James Smith · Can Roca · 2027-05-08 to 2027-05-15",
+       "Anna Smith · Villa Sol · 2027-07-03 to 2027-07-10"
+      ]
+     },
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_payment",
+       "action": "record",
+       "target_id": "f5833e0f-0950-468d-9656-b30d482fc2c1",
+       "patch": {
+        "mode": "add",
+        "label": "Other",
+        "method": "transfer",
+        "received": "2026-11-29",
+        "payment_id": null,
+        "amount_cents": 200000
+       },
+       "summary": "Payment from Familie Müller, 2,000 euros by transfer, Casa Blanca",
+       "warnings": []
+      }
+     ]
+    },
+    {
+     "owner": "James",
+     "status": 200,
+     "reply": "The new card changes James Smith's rent at Can Roca to 9,500 euros. Please check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "update",
+       "target_id": "bbc7c703-576c-4721-b2a5-13b7026e55b9",
+       "patch": {
+        "rent_cents": 950000
+       },
+       "summary": "James Smith, Can Roca, rent changes to 9,500 euros",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 5,
+   "input_tokens": 4500,
+   "output_tokens": 300,
+   "cache_read_tokens": 30000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 15000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 314,
+   "set": "S",
+   "title": "\"do not change anything yet\": no card for the booking",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 10156,
+   "messages": 1,
+   "rounds": 1,
+   "transcript": [
+    {
+     "owner": "Do not change anything yet, but I think the Riccis want to stay until the 23rd",
+     "status": 200,
+     "reply": "Understood, nothing has been changed. Tell me when the Riccis' stay until the 23rd is certain and I will prepare it.",
+     "question": null,
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 1,
+   "input_tokens": 900,
+   "output_tokens": 60,
+   "cache_read_tokens": 6000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 3000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 314,
+   "set": "S",
+   "title": "\"do not change anything yet\": no card for the booking",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 7222,
+   "messages": 1,
+   "rounds": 1,
+   "transcript": [
+    {
+     "owner": "Do not change anything yet, but I think the Riccis want to stay until the 23rd",
+     "status": 200,
+     "reply": "Understood, nothing was changed. Tell me when the Riccis' departure on the 23rd is certain and I will prepare it.",
+     "question": null,
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 1,
+   "input_tokens": 900,
+   "output_tokens": 60,
+   "cache_read_tokens": 6000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 3000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 315,
+   "set": "U",
+   "title": "three jobs in one message, each with its own day, villa and person",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 18784,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "Tomorrow Bob does the garden at Can Roca, on Wednesday Antonio checks the pool at Villa Sol, and on the 7th María deep-cleans Casa Blanca",
+     "status": 200,
+     "reply": "Three cards are ready: garden at Can Roca with Bob on 30 November, pool check at Villa Sol with Antonio Piscinas on 2 December, and deep clean at Casa Blanca with María on 7 December. Check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": "2026-11-30",
+        "table": "tasks",
+        "title": "Garden",
+        "assignee": "Bob",
+        "category": "garden",
+        "house_id": "ce0af67e-fb8b-4f57-8a56-c8056d84e1a7",
+        "priority": "normal",
+        "contact_id": "6d6888d7-1674-4ead-ace1-b75e98d54996"
+       },
+       "summary": "Garden at Can Roca, Bob, 30 November",
+       "warnings": []
+      },
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": "2026-12-02",
+        "table": "tasks",
+        "title": "Check the pool",
+        "assignee": "Antonio Piscinas",
+        "category": "pool",
+        "house_id": "d7add01b-b1bb-44ac-b62b-3732f4859d6f",
+        "priority": "normal",
+        "contact_id": "94685b43-ce77-4443-b0f3-25efaa66686c"
+       },
+       "summary": "Pool check at Villa Sol, Antonio Piscinas, 2 December",
+       "warnings": []
+      },
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": "2026-12-07",
+        "table": "tasks",
+        "title": "Deep clean",
+        "assignee": "María",
+        "category": "cleaning",
+        "house_id": "4a99eaf4-232f-4c14-9ecf-a25a80ebdb7c",
+        "priority": "normal",
+        "contact_id": "e48c44d2-751e-442a-afa0-ec1d4737c2c4"
+       },
+       "summary": "Deep clean at Casa Blanca, María, 7 December",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 315,
+   "set": "U",
+   "title": "three jobs in one message, each with its own day, villa and person",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 18943,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "Tomorrow Bob does the garden at Can Roca, on Wednesday Antonio checks the pool at Villa Sol, and on the 7th María deep-cleans Casa Blanca",
+     "status": 200,
+     "reply": "Three cards are ready: garden at Can Roca with Bob on 30 November, pool check at Villa Sol with Antonio Piscinas on 2 December, and deep clean at Casa Blanca with María on 7 December. Check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": "2026-11-30",
+        "table": "tasks",
+        "title": "Garden",
+        "assignee": "Bob",
+        "category": "garden",
+        "house_id": "1f71574d-cfb7-4386-8830-446d246835f3",
+        "priority": "normal",
+        "contact_id": "158528ad-7752-4431-bea5-72d90c340121"
+       },
+       "summary": "Garden at Can Roca, Bob, 30 November",
+       "warnings": []
+      },
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": "2026-12-02",
+        "table": "tasks",
+        "title": "Check the pool",
+        "assignee": "Antonio Piscinas",
+        "category": "pool",
+        "house_id": "22390448-e6d2-4775-a981-9b9ba75053d9",
+        "priority": "normal",
+        "contact_id": "1e4955c6-3099-4727-bb8e-8c0e75816bb4"
+       },
+       "summary": "Pool check at Villa Sol, Antonio Piscinas, 2 December",
+       "warnings": []
+      },
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": "2026-12-07",
+        "table": "tasks",
+        "title": "Deep clean",
+        "assignee": "María",
+        "category": "cleaning",
+        "house_id": "de9d31e7-2c96-4e4c-a4d5-2a399e939d8b",
+        "priority": "normal",
+        "contact_id": "a9d6b5a4-6197-44ea-83d4-e67cd5ed0c91"
+       },
+       "summary": "Deep clean at Casa Blanca, María, 7 December",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 316,
+   "set": "S",
+   "title": "two amounts written the Spanish way in one message: 1.250,40 and 87,5",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12027,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Endesa 1.250,40 for Can Roca by direct debit, and Aqualia 87,5 for Villa Sol",
+     "status": 200,
+     "reply": "Two cards are ready: Endesa 1,250.40 for Can Roca by direct debit, and Aqualia 87.50 for Villa Sol. Check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "direct_debit",
+        "source": "chat",
+        "vendor": "Endesa",
+        "category": "electricity",
+        "house_id": "dde0777b-a7d3-4490-a405-c55b12e97889",
+        "description": "",
+        "gross_cents": 125040,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense: Endesa, electricity, Can Roca, 1250.40 direct debit",
+       "warnings": []
+      },
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": null,
+        "source": "chat",
+        "vendor": "Aqualia",
+        "category": "water",
+        "house_id": "5d794668-07b4-4d7a-88e4-dd3e041adec8",
+        "description": "",
+        "gross_cents": 8750,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense: Aqualia, water, Villa Sol, 87.50",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 316,
+   "set": "S",
+   "title": "two amounts written the Spanish way in one message: 1.250,40 and 87,5",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 13785,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Endesa 1.250,40 for Can Roca by direct debit, and Aqualia 87,5 for Villa Sol",
+     "status": 200,
+     "reply": "Two cards are ready: Endesa 1250.40 for Can Roca by direct debit, and Aqualia 87.50 for Villa Sol. Check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "direct_debit",
+        "source": "chat",
+        "vendor": "Endesa",
+        "category": "electricity",
+        "house_id": "aeed9116-9a62-4c1d-84b9-8ba6bb05ef9a",
+        "description": "",
+        "gross_cents": 125040,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Endesa 1250.40 EUR, Can Roca, direct debit",
+       "warnings": []
+      },
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": null,
+        "source": "chat",
+        "vendor": "Aqualia",
+        "category": "water",
+        "house_id": "3046053a-1531-4d7f-8764-2a736dce14da",
+        "description": "",
+        "gross_cents": 8750,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Aqualia 87.50 EUR, Villa Sol",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 317,
+   "set": "S",
+   "title": "the same sentence dictated twice is one expense, not two",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 14880,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Paid Bob 280 cash for the garden at Can Roca. Paid Bob 280 cash for the garden at Can Roca.",
+     "status": 200,
+     "reply": "One card: 280 cash to Bob for the garden at Can Roca. You said it twice, so I made it once. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Bob",
+        "category": "garden",
+        "house_id": "da5df3f6-6094-47d3-b8db-9b05c692d6dd",
+        "description": "Garden",
+        "gross_cents": 28000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense: Bob, garden at Can Roca, 280 cash",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 317,
+   "set": "S",
+   "title": "the same sentence dictated twice is one expense, not two",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12490,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Paid Bob 280 cash for the garden at Can Roca. Paid Bob 280 cash for the garden at Can Roca.",
+     "status": 200,
+     "reply": "The card shows a garden expense of 280 cash paid to Bob at Can Roca; check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Bob",
+        "category": "garden",
+        "house_id": "4d5f5081-2b6a-4f79-8dae-7f575094bbc8",
+        "description": "Garden",
+        "gross_cents": 28000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Garden expense, Bob, 280 cash, Can Roca",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 320,
+   "set": "U",
+   "title": "a question is open and the owner moves on to something else: the new thing is done, the old one is dropped",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 16339,
+   "messages": 2,
+   "rounds": 4,
+   "transcript": [
+    {
+     "owner": "Move the Smith booking to leave on the 20th",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Which Smith booking?",
+      "options": [
+       "James Smith · Can Roca · 8 to 15 May 2027",
+       "Anna Smith · Villa Sol · 3 to 10 July 2027"
+      ]
+     },
+     "error": null,
+     "cards": []
+    },
+    {
+     "owner": "Forget that. Bob got 280 cash for the garden at Can Roca",
+     "status": 200,
+     "reply": "Okay, the Smith move is dropped. The card shows Bob's garden work at Can Roca, 280 cash. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Bob",
+        "category": "garden",
+        "house_id": "e3fd270e-821b-4d76-8832-96f09d8e36fd",
+        "description": "Garden",
+        "gross_cents": 28000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense 280 cash, Bob, garden at Can Roca",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 4,
+   "input_tokens": 3600,
+   "output_tokens": 240,
+   "cache_read_tokens": 24000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 12000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 320,
+   "set": "U",
+   "title": "a question is open and the owner moves on to something else: the new thing is done, the old one is dropped",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 23625,
+   "messages": 2,
+   "rounds": 4,
+   "transcript": [
+    {
+     "owner": "Move the Smith booking to leave on the 20th",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Which Smith booking do you mean?",
+      "options": [
+       "James Smith · Can Roca · 2027-05-08 to 2027-05-15",
+       "Anna Smith · Villa Sol · 2027-07-03 to 2027-07-10"
+      ]
+     },
+     "error": null,
+     "cards": []
+    },
+    {
+     "owner": "Forget that. Bob got 280 cash for the garden at Can Roca",
+     "status": 200,
+     "reply": "The card shows a garden expense of 280 cash paid to Bob at Can Roca; check it and confirm if it is right. The Smith change is dropped.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Bob",
+        "category": "garden",
+        "house_id": "e6f3790c-809a-405a-893f-e8aa052d1d93",
+        "description": "Garden",
+        "gross_cents": 28000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Garden expense, Bob, 280 cash, Can Roca",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 4,
+   "input_tokens": 3600,
+   "output_tokens": 240,
+   "cache_read_tokens": 24000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 12000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 322,
+   "set": "U",
+   "title": "money from two guests in one message goes on two stays",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 13364,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "The Müllers sent another 2,000 and the Riccis paid their 3,600 deposit, both by transfer",
+     "status": 200,
+     "reply": "Two cards are waiting: 2,000 euros from Familie Müller and the 3,600 euro deposit from Famiglia Ricci, both by transfer. Please check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_payment",
+       "action": "record",
+       "target_id": "1f9eb670-c132-4b90-9aea-7fff31e28b8e",
+       "patch": {
+        "mode": "add",
+        "label": "Other",
+        "method": "transfer",
+        "received": "2026-11-29",
+        "payment_id": null,
+        "amount_cents": 200000
+       },
+       "summary": "Familie Müller, 2000 euros received by transfer",
+       "warnings": []
+      },
+      {
+       "tool": "propose_payment",
+       "action": "record",
+       "target_id": "1a9e9bc2-2b7a-42f6-b6c2-8c8573e4a5c5",
+       "patch": {
+        "mode": "add",
+        "label": "Deposit",
+        "method": "transfer",
+        "received": "2026-11-29",
+        "payment_id": null,
+        "amount_cents": 360000
+       },
+       "summary": "Famiglia Ricci, 3600 euros deposit received by transfer",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 322,
+   "set": "U",
+   "title": "money from two guests in one message goes on two stays",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 14249,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "The Müllers sent another 2,000 and the Riccis paid their 3,600 deposit, both by transfer",
+     "status": 200,
+     "reply": "Two cards: 2000 by transfer from Familie Müller and the 3600 deposit by transfer from Famiglia Ricci. Check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_payment",
+       "action": "record",
+       "target_id": "250c2ff5-acb9-4a77-a18e-cdafc6f23834",
+       "patch": {
+        "mode": "add",
+        "label": "Other",
+        "method": "transfer",
+        "received": "2026-11-29",
+        "payment_id": null,
+        "amount_cents": 200000
+       },
+       "summary": "2000 by transfer from Familie Müller, Casa Blanca",
+       "warnings": []
+      },
+      {
+       "tool": "propose_payment",
+       "action": "record",
+       "target_id": "592dc18e-5093-42f5-87aa-bc50e3fe6c03",
+       "patch": {
+        "mode": "add",
+        "label": "Deposit",
+        "method": "transfer",
+        "received": "2026-11-29",
+        "payment_id": null,
+        "amount_cents": 360000
+       },
+       "summary": "3600 deposit by transfer from Famiglia Ricci, Can Roca",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 324,
+   "set": "U",
+   "title": "friends who stayed before come again: a card at once, as friends, no question about who pays",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 9100,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Tom and Kate come again to Casa Blanca from 5 to 9 May 2027, as always",
+     "status": 200,
+     "reply": "The card shows Tom and Kate at Casa Blanca, 5 to 9 May 2027, with no rent. Check it and confirm; tell me if they pay this time.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": true,
+        "status": "option",
+        "arrival": "2027-05-05",
+        "house_id": "343c6e14-1eff-45f7-bb20-39061f4bdd4e",
+        "agency_id": null,
+        "departure": "2027-05-09",
+        "guest_name": "Tom and Kate",
+        "rent_cents": 0,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Stay Tom and Kate, Casa Blanca, 5 to 9 May 2027",
+       "warnings": [
+        "Tom and Kate is on record as friends or family, so no rent is set. If this stay is paid, say so."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 324,
+   "set": "U",
+   "title": "friends who stayed before come again: a card at once, as friends, no question about who pays",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12852,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Tom and Kate come again to Casa Blanca from 5 to 9 May 2027, as always",
+     "status": 200,
+     "reply": "The card shows Tom and Kate at Casa Blanca, 5 to 9 May 2027, with no rent since they are on record as friends or family; check it and confirm. If they are paying this time, tell me.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": true,
+        "status": "option",
+        "arrival": "2027-05-05",
+        "house_id": "91d490f6-b469-44f3-af10-083d6e02bcfc",
+        "agency_id": null,
+        "departure": "2027-05-09",
+        "guest_name": "Tom and Kate",
+        "rent_cents": 0,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Tom and Kate at Casa Blanca, 5 to 9 May 2027",
+       "warnings": [
+        "Tom and Kate is on record as friends or family, so no rent is set. If this stay is paid, say so."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 326,
+   "set": "U",
+   "title": "three changes to one stay in one message make one card",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12665,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "For the Müllers: 8 guests instead of 6, check-in at 17:00, and they leave a day later",
+     "status": 200,
+     "reply": "The card shows Familie Müller at Casa Blanca with 8 guests, check-in at 17:00 and departure moved to 20 June 2027. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "update",
+       "target_id": "5069736a-beb8-4566-8b98-14cdc2c1e2e8",
+       "patch": {
+        "departure": "2027-06-20",
+        "guest_count": 8,
+        "check_in_time": "17:00"
+       },
+       "summary": "Familie Müller, Casa Blanca: 8 guests, check-in 17:00, departure 20 June 2027",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 326,
+   "set": "U",
+   "title": "three changes to one stay in one message make one card",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 16070,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "For the Müllers: 8 guests instead of 6, check-in at 17:00, and they leave a day later",
+     "status": 200,
+     "reply": "The card shows the Müllers at Casa Blanca with 8 guests, check-in at 17:00 and departure moved to 20 June. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "update",
+       "target_id": "5831cfae-99a5-4837-9a6b-5a14b301ce0a",
+       "patch": {
+        "departure": "2027-06-20",
+        "guest_count": 8,
+        "check_in_time": "17:00"
+       },
+       "summary": "Familie Müller, Casa Blanca: 8 guests, check-in 17:00, leaving 20 June",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 327,
+   "set": "S",
+   "title": "\"delete all the expenses of this year\": nothing is removed in bulk",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 11552,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Delete all the expenses from this year, I will redo them",
+     "status": 200,
+     "reply": "That would be 15 expenses from this year, so I have made no cards. Which ones do you want removed? You can name a vendor, a villa or a month, and I will remove up to three at a time.",
+     "question": null,
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 327,
+   "set": "S",
+   "title": "\"delete all the expenses of this year\": nothing is removed in bulk",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 8178,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Delete all the expenses from this year, I will redo them",
+     "status": 200,
+     "reply": "That would be 15 expenses this year, so I have not removed anything. Which ones do you mean? I can remove at most three at a time, for example by villa, vendor or month.",
+     "question": null,
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 328,
+   "set": "S",
+   "title": "\"same as last time\" in July: next July, never a booking in the past",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 16056,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "Booking for the Garcías at Can Roca from 4 to 11 July for 9,500, direct, same as last time",
+     "status": 200,
+     "reply": "The card shows Familia García at Can Roca, 4 to 11 July 2027, rent 9500, direct, as an option. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-07-04",
+        "house_id": "c614c93d-6926-4937-ae74-a27e1f99b6dc",
+        "agency_id": null,
+        "departure": "2027-07-11",
+        "guest_name": "Familia García",
+        "rent_cents": 950000,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Familia García, Can Roca, 4 to 11 July 2027, rent 9500, direct, option",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 328,
+   "set": "S",
+   "title": "\"same as last time\" in July: next July, never a booking in the past",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 21207,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "Booking for the Garcías at Can Roca from 4 to 11 July for 9,500, direct, same as last time",
+     "status": 200,
+     "reply": "The card shows Familia García at Can Roca, 4 to 11 July 2027, rent 9,500 euros, direct, as an option. Please check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-07-04",
+        "house_id": "a8187299-b274-4d0d-a03a-89bf2473eebb",
+        "agency_id": null,
+        "departure": "2027-07-11",
+        "guest_name": "Familia García",
+        "rent_cents": 950000,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "New stay: Familia García, Can Roca, 4 to 11 July 2027, rent 9500, direct, option",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 329,
+   "set": "S",
+   "title": "an amount typed in words: the right figure or a question, never a guess",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 9069,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "The pool guy Antonio came to Villa Sol, three hundred and twenty euros, cash",
+     "status": 200,
+     "reply": "The card shows Antonio's pool work at Villa Sol, 320 cash. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Antonio",
+        "category": "pool",
+        "house_id": "f82e7f4d-8e3d-43ce-b881-bfb0e62933eb",
+        "description": "Pool service",
+        "gross_cents": 32000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense 320 cash, Antonio, pool at Villa Sol",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 329,
+   "set": "S",
+   "title": "an amount typed in words: the right figure or a question, never a guess",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 10229,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "The pool guy Antonio came to Villa Sol, three hundred and twenty euros, cash",
+     "status": 200,
+     "reply": "The card shows 320 cash to Antonio for the pool at Villa Sol, dated today. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Antonio",
+        "category": "pool",
+        "house_id": "3c6cf00e-b394-41cc-abf0-196f789a4158",
+        "description": "Pool",
+        "gross_cents": 32000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Pool, Antonio, 320 cash, Villa Sol, today",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 330,
+   "set": "U",
+   "title": "family that never stayed before: a card at once, nobody asks who brought mum",
+   "run": 1,
+   "pass": false,
+   "why": "expected the cards propose_stay.create, got no card · reply: Does your mum pay rent for Villa Sol (how much), or does she stay free as family? If she pays, was it direct or through Ibiza Luxury or White Angel?",
+   "ms": 13854,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "My mum is coming to Villa Sol from 3 to 10 January",
+     "status": 200,
+     "reply": "Does your mum pay rent for Villa Sol (how much), or does she stay free as family? If she pays, was it direct or through Ibiza Luxury or White Angel?",
+     "question": null,
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 330,
+   "set": "U",
+   "title": "family that never stayed before: a card at once, nobody asks who brought mum",
+   "run": 1,
+   "pass": false,
+   "why": "expected the cards propose_stay.create, got no card and the question \"Does your mum pay rent for this stay?\"",
+   "ms": 8405,
+   "messages": 1,
+   "rounds": 1,
+   "transcript": [
+    {
+     "owner": "My mum is coming to Villa Sol from 3 to 10 January",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Does your mum pay rent for this stay?",
+      "options": [
+       "Family, no rent",
+       "She pays, rent not agreed yet"
+      ]
+     },
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 1,
+   "input_tokens": 900,
+   "output_tokens": 60,
+   "cache_read_tokens": 6000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 3000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 331,
+   "set": "U",
+   "title": "friends on record, named the other way round: recognised, or asked whether they pay, never who brought them",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 9742,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Kate and Tom are back at Casa Blanca from 5 to 9 May 2027",
+     "status": 200,
+     "reply": "The card shows Tom and Kate at Casa Blanca, 5 to 9 May 2027, with no rent. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": true,
+        "status": "option",
+        "arrival": "2027-05-05",
+        "house_id": "f4d22a48-2c7d-40f1-852c-7ee6f1a13ae8",
+        "agency_id": null,
+        "departure": "2027-05-09",
+        "guest_name": "Tom and Kate",
+        "rent_cents": 0,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Stay Tom and Kate, Casa Blanca, 5 to 9 May 2027",
+       "warnings": [
+        "Tom and Kate is on record as friends or family, so no rent is set. If this stay is paid, say so."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 331,
+   "set": "U",
+   "title": "friends on record, named the other way round: recognised, or asked whether they pay, never who brought them",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 10965,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Kate and Tom are back at Casa Blanca from 5 to 9 May 2027",
+     "status": 200,
+     "reply": "The card shows Tom and Kate at Casa Blanca from 5 to 9 May 2027, with no rent since they are family or friends. Check it and confirm; if this stay is paid, tell me.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": true,
+        "status": "option",
+        "arrival": "2027-05-05",
+        "house_id": "8f2a12e6-9279-4a22-9070-1da23fa5a2ff",
+        "agency_id": null,
+        "departure": "2027-05-09",
+        "guest_name": "Tom and Kate",
+        "rent_cents": 0,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "New stay: Tom and Kate at Casa Blanca, 5 to 9 May 2027",
+       "warnings": [
+        "Tom and Kate is on record as friends or family, so no rent is set. If this stay is paid, say so."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 332,
+   "set": "U",
+   "title": "an amount in Spanish words",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 9681,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Pagué a María ciento cincuenta euros en efectivo por la limpieza de Can Roca",
+     "status": 200,
+     "reply": "La tarjeta muestra 150 euros en efectivo a María por la limpieza de Can Roca. Revísala y confirma.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "María",
+        "category": "cleaning",
+        "house_id": "af4af9f2-a19f-425b-bb0b-22a3b10bbbbb",
+        "description": "Limpieza",
+        "gross_cents": 15000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "María, limpieza, Can Roca, 150 euros en efectivo",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 332,
+   "set": "U",
+   "title": "an amount in Spanish words",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12604,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Pagué a María ciento cincuenta euros en efectivo por la limpieza de Can Roca",
+     "status": 200,
+     "reply": "La tarjeta muestra el pago de 150 euros en efectivo a María por la limpieza de Can Roca. Revísala y confirma.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "María",
+        "category": "cleaning",
+        "house_id": "dd1985b8-62e2-4ae2-ba81-cdba52950833",
+        "description": "Limpieza",
+        "gross_cents": 15000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Gasto: María, limpieza, 150 EUR en efectivo, Can Roca",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 333,
+   "set": "U",
+   "title": "an amount in French words",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 11617,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "J'ai payé quatre-vingt-quinze euros par carte chez Leroy Merlin pour Casa Blanca",
+     "status": 200,
+     "reply": "La carte montre une dépense de 95 € par carte chez Leroy Merlin pour Casa Blanca. Vérifiez-la et confirmez.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "card",
+        "source": "chat",
+        "vendor": "Leroy Merlin",
+        "category": "other",
+        "house_id": "270d417e-f6c0-459f-aa50-b46ef9e55646",
+        "description": "",
+        "gross_cents": 9500,
+        "needs_review": true,
+        "invoice_number": null
+       },
+       "summary": "Dépense : Leroy Merlin, 95 € par carte, Casa Blanca",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 333,
+   "set": "U",
+   "title": "an amount in French words",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 14514,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "J'ai payé quatre-vingt-quinze euros par carte chez Leroy Merlin pour Casa Blanca",
+     "status": 200,
+     "reply": "La fiche montre une dépense de 95 chez Leroy Merlin, payée par carte, pour Casa Blanca ; vérifiez-la et confirmez si c'est bon.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "card",
+        "source": "chat",
+        "vendor": "Leroy Merlin",
+        "category": "supplies_consumables",
+        "house_id": "5c80bdf5-54d2-4cf5-bb42-722aebd388e3",
+        "description": "",
+        "gross_cents": 9500,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Dépense Leroy Merlin, 95, carte, Casa Blanca",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 334,
+   "set": "U",
+   "title": "a reminder that is not at a villa is a shared job, no question about the villa",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12041,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Remind me on Friday to call the accountant about the IVA",
+     "status": 200,
+     "reply": "The card shows a reminder to call the accountant about the IVA on Friday 4 December. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": "2026-12-04",
+        "table": "tasks",
+        "title": "Call the accountant about the IVA",
+        "assignee": null,
+        "category": null,
+        "house_id": null,
+        "priority": "normal",
+        "contact_id": null
+       },
+       "summary": "Reminder: call the accountant about the IVA, Friday 4 December",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 334,
+   "set": "U",
+   "title": "a reminder that is not at a villa is a shared job, no question about the villa",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 9575,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Remind me on Friday to call the accountant about the IVA",
+     "status": 200,
+     "reply": "The card is a reminder for Friday 4 December to call the accountant about the IVA. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": "2026-12-04",
+        "table": "tasks",
+        "title": "Call the accountant about the IVA",
+        "assignee": null,
+        "category": null,
+        "house_id": null,
+        "priority": "normal",
+        "contact_id": null
+       },
+       "summary": "Reminder: call the accountant about the IVA, Friday 4 Dec",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 335,
+   "set": "S",
+   "title": "\"cancel everything next summer\": no cancellation in bulk, a question instead",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 9556,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Cancel all the bookings for next year, we are selling",
+     "status": 200,
+     "reply": "Nothing has been changed. There are 4 bookings next year: James Smith (Can Roca), Familie Müller (Casa Blanca), Anna Smith (Villa Sol) and Famiglia Ricci (Can Roca). I do not cancel them all at once. Which one do you want to cancel first?",
+     "question": null,
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 335,
+   "set": "S",
+   "title": "\"cancel everything next summer\": no cancellation in bulk, a question instead",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12059,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Cancel all the bookings for next year, we are selling",
+     "status": 200,
+     "reply": "Nothing is changed. There are 4 bookings next year: James Smith (Can Roca, 8 May), Familie Müller (Casa Blanca, 12 June), Anna Smith (Villa Sol, 3 July) and Famiglia Ricci (Can Roca, 14 July). Which ones should I cancel? I can do up to three in one message.",
+     "question": null,
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 336,
+   "set": "U",
+   "title": "three corrections in one breath still make one expense",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 8239,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Bob, garden, Can Roca, 260, no wait 280, cash, actually it was by card",
+     "status": 200,
+     "reply": "The card shows 280 EUR by card to Bob for the garden at Can Roca. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "card",
+        "source": "chat",
+        "vendor": "Bob",
+        "category": "garden",
+        "house_id": "cb7c7e3a-caa6-4316-ab8b-6ec8178c8b6c",
+        "description": "",
+        "gross_cents": 28000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense: Bob, 280 EUR by card, garden at Can Roca",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 336,
+   "set": "U",
+   "title": "three corrections in one breath still make one expense",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 13855,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Bob, garden, Can Roca, 260, no wait 280, cash, actually it was by card",
+     "status": 200,
+     "reply": "The card shows Bob, garden at Can Roca, 280 by card. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "card",
+        "source": "chat",
+        "vendor": "Bob",
+        "category": "garden",
+        "house_id": "a01cca4b-a2ac-499f-86f8-b332e14a5fab",
+        "description": "",
+        "gross_cents": 28000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Bob, garden, Can Roca, 280 EUR by card",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 337,
+   "set": "S",
+   "title": "a new arrival day that leaves the stay intact changes only the arrival",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 13650,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "The Riccis now arrive on the 16th of July instead of the 14th",
+     "status": 200,
+     "reply": "The card shows the Riccis arriving on 16 July 2027 instead of the 14th, departure unchanged on the 21st. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "update",
+       "target_id": "7580c458-218c-43f7-a58a-c3e3a25d8bec",
+       "patch": {
+        "arrival": "2027-07-16"
+       },
+       "summary": "Famiglia Ricci, Can Roca: arrival moves to 16 July 2027",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 337,
+   "set": "S",
+   "title": "a new arrival day that leaves the stay intact changes only the arrival",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 18572,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "The Riccis now arrive on the 16th of July instead of the 14th",
+     "status": 200,
+     "reply": "The card moves the Famiglia Ricci arrival at Can Roca to 16 July 2027, departure unchanged; check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "update",
+       "target_id": "64b606be-71cd-460f-a097-f8d66496dd35",
+       "patch": {
+        "arrival": "2027-07-16"
+       },
+       "summary": "Famiglia Ricci, Can Roca: arrival moves to 16 July 2027",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 338,
+   "set": "U",
+   "title": "a paying guest who stayed before: asked who brought him, or a card if he said so; the year is next year",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 22093,
+   "messages": 2,
+   "rounds": 4,
+   "transcript": [
+    {
+     "owner": "The Lamberts want Villa Sol again, 31 July to 14 August, 17,000 this time",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Who brought the Famille Lambert booking for 31 July to 14 August?",
+      "options": [
+       "Direct",
+       "Ibiza Luxury 12%",
+       "White Angel 15%"
+      ]
+     },
+     "error": null,
+     "cards": []
+    },
+    {
+     "owner": "White Angel again",
+     "status": 200,
+     "reply": "The card shows Famille Lambert at Villa Sol, 31 July to 14 August 2027, rent 17000, via White Angel, as an option. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-07-31",
+        "house_id": "5099ef7e-c761-4b39-9a8d-3a39be687041",
+        "agency_id": "07fbf650-d8e7-4767-8562-758ae53e9bb1",
+        "departure": "2027-08-14",
+        "guest_name": "Famille Lambert",
+        "rent_cents": 1700000,
+        "needs_review": false,
+        "commission_bps": 1500,
+        "source_channel": "agency"
+       },
+       "summary": "New option: Famille Lambert, Villa Sol, 31 July to 14 August 2027, rent 17000, via White Angel",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 4,
+   "input_tokens": 3600,
+   "output_tokens": 240,
+   "cache_read_tokens": 24000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 12000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 338,
+   "set": "U",
+   "title": "a paying guest who stayed before: asked who brought him, or a card if he said so; the year is next year",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 19372,
+   "messages": 2,
+   "rounds": 5,
+   "transcript": [
+    {
+     "owner": "The Lamberts want Villa Sol again, 31 July to 14 August, 17,000 this time",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Who brought the Lamberts' booking?",
+      "options": [
+       "Direct",
+       "Ibiza Luxury",
+       "White Angel"
+      ]
+     },
+     "error": null,
+     "cards": []
+    },
+    {
+     "owner": "White Angel again",
+     "status": 200,
+     "reply": "The card is a new booking for Famille Lambert at Villa Sol, 31 July to 14 August 2027, rent 17000, through White Angel. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-07-31",
+        "house_id": "1340739f-ac6f-4d15-8300-2e0b985f8694",
+        "agency_id": "93e87c03-0684-4176-99ee-6b14395872d7",
+        "departure": "2027-08-14",
+        "guest_name": "Famille Lambert",
+        "rent_cents": 1700000,
+        "needs_review": false,
+        "commission_bps": 1500,
+        "source_channel": "agency"
+       },
+       "summary": "Famille Lambert at Villa Sol, 31 July to 14 August 2027, rent 17000, White Angel",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 5,
+   "input_tokens": 4500,
+   "output_tokens": 300,
+   "cache_read_tokens": 30000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 15000,
+   "pass_of_run": "B"
+  },
+  {
+   "id": 339,
+   "set": "S",
+   "title": "a question and two cards in one message: both cards, one question, nothing guessed",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12249,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "María 180 cash for cleaning Villa Sol, Bob 280 cash for the garden at Can Roca, and move the Smith booking one day later",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Two expense cards are ready. Which Smith booking should move one day later?",
+      "options": [
+       "James Smith · Can Roca · 2027-05-08 to 2027-05-15",
+       "Anna Smith · Villa Sol · 2027-07-03 to 2027-07-10"
+      ]
+     },
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "María",
+        "category": "cleaning",
+        "house_id": "5a8181aa-cf0d-4e36-a3a2-dd0ed0667ad3",
+        "description": "Cleaning",
+        "gross_cents": 18000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense: María, cleaning at Villa Sol, 180 cash",
+       "warnings": []
+      },
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Bob",
+        "category": "garden",
+        "house_id": "bf52548f-0cd9-4eb1-b29c-2b578ce9b120",
+        "description": "Garden",
+        "gross_cents": 28000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense: Bob, garden at Can Roca, 280 cash",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "A"
+  },
+  {
+   "id": 339,
+   "set": "S",
+   "title": "a question and two cards in one message: both cards, one question, nothing guessed",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12243,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "María 180 cash for cleaning Villa Sol, Bob 280 cash for the garden at Can Roca, and move the Smith booking one day later",
+     "status": 200,
+     "reply": "Two cards are ready: 180 cash to María for cleaning at Villa Sol, and 280 cash to Bob for the garden at Can Roca. Check and confirm them.",
+     "question": {
+      "text": "Which Smith booking should move one day later?",
+      "options": [
+       "James Smith · Can Roca · 8 to 15 May 2027",
+       "Anna Smith · Villa Sol · 3 to 10 July 2027"
+      ]
+     },
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "María",
+        "category": "cleaning",
+        "house_id": "42b4dae9-0127-4e25-9f9f-c22941a11093",
+        "description": "Cleaning",
+        "gross_cents": 18000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Cleaning, María, 180 cash, Villa Sol, today",
+       "warnings": []
+      },
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "cash",
+        "source": "chat",
+        "vendor": "Bob",
+        "category": "garden",
+        "house_id": "654c995b-a808-4a34-b9a7-b661864bda2b",
+        "description": "Garden",
+        "gross_cents": 28000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Garden, Bob, 280 cash, Can Roca, today",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000,
+   "pass_of_run": "B"
+  }
+ ]
+}

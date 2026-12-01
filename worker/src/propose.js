@@ -135,6 +135,8 @@ function askForStay(ctx, v, need, villaMissing) {
   if (need.includes('pay')) parts.push('whether ' + v.guest + ' pays rent, and how much, or stays as friends or family without paying');
   if (need.includes('origin')) parts.push('whether the booking came direct or through an agency (' + agencies.slice(0, 5).join(', ') + ')');
   const never = ' Do not fill any of this in yourself: a guest nobody told you about is not a friend, a rent nobody stated is not zero, and a booking is not direct because no agency was mentioned.';
+  // "My mum is coming to Villa Sol": the model left friend out and was told to ask whether she pays. His own word for her is the answer.
+  if (need.includes('pay') && !villaMissing && FRIEND_RE.test(fold(ctx.ownerWords || ctx.recentOwnerText))) return no('You left out who pays. If the owner himself called ' + v.guest + ' his family or a friend ("my mum", "my brother", "a friend of mine") or said they do not pay, that is the answer: call propose_stay again with friend=yes and without rent and agency, and ask nothing. Only if his words were about someone else, ask him whether ' + v.guest + ' pays rent, with ask_choice: "Friends or family, no rent" | "Paying guest, rent not agreed yet".' + never);
   if (parts.length > 1) return no('The owner has not said ' + parts.join('; and ') + '. Ask him for all of it in ONE short plain question in his language, without ask_choice, so that he can answer in one sentence. Do not propose the stay yet.' + never);
   if (need.includes('pay')) return no('The owner has not said ' + parts[0] + '. Call ask_choice, in his language, asking whether ' + v.guest + ' pays rent, with exactly these two options: "Friends or family, no rent" | "Paying guest, rent not agreed yet". Tell him in the question that he can also just type the rent.' + never);
   return no('The owner has not said ' + parts[0] + '. Call ask_choice, in his language, with these options: "Direct" | ' + agencies.slice(0, 5).map(a => '"' + a + '"').join(' | ') + '.' + never);
@@ -591,7 +593,7 @@ export function needlessStayQuestion(ctx, question, options) {
   const said = fold(ctx.ownerWords || ctx.recentOwnerText), q = fold(question);
   const named = [...friendsOnRecord(ctx).entries()].find(([k]) => new RegExp('(^| )' + k.replace(/[^a-z0-9 ]/g, '') + '( |$)').test(said) || new RegExp('(^| )' + k.replace(/[^a-z0-9 ]/g, '') + '( |$)').test(q));
   if (named) return 'Do not ask this. ' + named[1] + ' is on record as friends or family: they do not pay and nobody brought them. Call propose_stay now with guest "' + named[1] + '", the villa and the dates the owner gave, and without rent, friend and agency. The app fills in the rest.';
-  if (aboutOrigin && FRIEND_RE.test(said)) return 'Do not ask this. The owner said these are friends or family, or that they do not pay: nobody brought them. Call propose_stay now with friend=yes, the villa and the dates he gave, and without rent and agency.';
+  if (FRIEND_RE.test(said)) return 'Do not ask this. The owner himself called this guest family or a friend, or said they do not pay: that is the answer. Nobody brought them and they pay no rent. Call propose_stay now with friend=yes, the villa and the dates he gave, and without rent and agency.';
   return null;
 }
 

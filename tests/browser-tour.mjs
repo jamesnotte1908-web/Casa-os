@@ -64,8 +64,9 @@ try {
   await closeSheet();
   // ---- Calendar ----
   await tab(/^Calendar$/);
-  await shots('calendar', '.main', 3); await check('Calendar');
-  await page.evaluate(() => { const l = [...document.querySelectorAll('.legend')].pop(); if (l && l.firstElementChild) l.firstElementChild.click(); }); await settle(500);
+  await shots('calendar-all-villas', '.main', 5); await check('Calendar, one per villa');
+  await pill(/^Sa Talaia$/); await shots('calendar-one-villa', '.main', 2); await check('Calendar, one villa'); await pill(/^All villas$/);
+  await page.evaluate(() => { const l = [...document.querySelectorAll('.legend.stays')].pop(); if (l && l.firstElementChild) l.firstElementChild.click(); }); await settle(500);
   if (await page.locator('.scrim > .sheet').count()) { await shots('calendar-stay', '.scrim > .sheet', 2); await check('Calendar stay sheet', '.scrim > .sheet'); await closeSheet(); }
   // ---- To do ----
   await tab(/^To do$/);

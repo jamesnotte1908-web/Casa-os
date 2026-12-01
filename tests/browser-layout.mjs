@@ -72,10 +72,11 @@ for (const [w, h] of [[390, 844], [375, 667], [320, 568]]) {
 }
 
 // ---------------- Calendar ----------------
-const calStays = [stay('c1', 1, 'Marc and Sophie Dubois-Laurent', 0, 6, { friend: true, rent_cents: 0 }), stay('c2', 2, 'Fernández', 0, 5), stay('c3', 1, 'Anderson', 8, 12), stay('c4', 2, 'Hohenstein-Schwarzenberg', 8, 13)];
+// one calendar per villa: a "+1" is now only two stays of the SAME villa on one night (c5 is an option on nights c4 has)
+const calStays = [stay('c1', 1, 'Marc and Sophie Dubois-Laurent', 0, 6, { friend: true, rent_cents: 0 }), stay('c2', 2, 'Fernández', 0, 5), stay('c3', 1, 'Anderson', 8, 12), stay('c4', 2, 'Hohenstein-Schwarzenberg', 8, 13), stay('c5', 2, 'Okafor', 9, 11, { status: 'option' })];
 for (const [w, h, lang] of [[375, 667, 'fr'], [390, 844, 'en']]) {
   await check('Calendar at ' + w + ' (' + lang + '): the list of stays stays inside its card, the stay sheet\'s buttons fit', { tab: 'calendar', width: w, height: h, lang, tables: { houses: HOUSES, bookings: calStays } }, async page => {
-    const list = await page.evaluate(() => { const box = [...document.querySelectorAll('.legend')].pop(); const card = box.closest('.card'); const cs = getComputedStyle(card); const edge = card.getBoundingClientRect().right - parseFloat(cs.paddingRight);
+    const list = await page.evaluate(() => { const box = [...document.querySelectorAll('.legend.stays')].pop(); const card = box.closest('.card'); const cs = getComputedStyle(card); const edge = card.getBoundingClientRect().right - parseFloat(cs.paddingRight);
       return { edge, rows: [...box.children].map(row => ({ right: +row.getBoundingClientRect().right.toFixed(1), dateH: Math.round(row.lastElementChild.getBoundingClientRect().height) })) }; });
     assert.ok(list.rows.length >= 2, 'the month must list stays, or this proves nothing');
     for (const r of list.rows) { assert.ok(r.right <= list.edge + 0.5, 'a row ends at ' + r.right + ', the card\'s content at ' + list.edge); assert.ok(r.dateH < 30, 'the dates of a stay stay on one line (height ' + r.dateH + ')'); }
@@ -83,7 +84,7 @@ for (const [w, h, lang] of [[375, 667, 'fr'], [390, 844, 'en']]) {
       const cells = await page.evaluate(() => [...document.querySelectorAll('.day .g .gc')].map(c => { const a = c.getBoundingClientRect(), d = c.closest('.day').getBoundingClientRect(); return { text: c.textContent, inside: a.right <= d.right + 0.5 && a.left >= d.left - 0.5 && a.width > 4 }; }));
       assert.ok(cells.length > 0 && cells.every(c => c.inside), 'the "+1" of a day shared by two stays is inside its cell: ' + JSON.stringify(cells.slice(0, 4)));
     }
-    await page.evaluate(() => [...document.querySelectorAll('.legend')].pop().firstElementChild.click());
+    await page.evaluate(() => [...document.querySelectorAll('.legend.stays')].pop().firstElementChild.click());
     await page.waitForSelector('.scrim .sheet .btn.danger'); await page.waitForTimeout(450);
     const btns = await page.evaluate(() => [...document.querySelector('.scrim .sheet .btn.danger').parentElement.children].map(b => { const r = b.getBoundingClientRect(); return { text: b.textContent.trim(), right: +r.right.toFixed(1), h: Math.round(r.height) }; }));
     for (const b of btns) { assert.ok(b.right <= w - 17.5, '"' + b.text + '" ends at ' + b.right + ' on a ' + w + ' wide screen'); assert.ok(b.h <= 52, '"' + b.text + '" is one line high (' + b.h + ')'); }

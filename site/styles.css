@@ -418,3 +418,14 @@ html.dark .sheet-head, html.dark .full .titlebar { background: #17161A; }
 .shell:has(.main.chat) ~ .toast { bottom: calc(env(safe-area-inset-bottom) + 160px); }
 /* Old chat, long press on a tall card: Delete and Cancel stay in view. */
 .msgactions { position: sticky; top: 4px; z-index: 2; }
+
+/* Calendar, one per villa (1 December 2026). With "All villas" the month and its two arrows stay in view while the
+   villas scroll under them, so the month can be changed from the third villa without scrolling back up. */
+.main > .calbar { position: sticky; top: -14px; z-index: 3; max-width: none; margin: -14px -16px -6px; padding: 10px 16px 8px; background: #F6F3EE; border-bottom: 1px solid #E7E1D7; }
+html.dark .main > .calbar { background: #17161A; border-color: #2C2A31; }
+.villa-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.villa-head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "Instrument Serif", serif; font-size: 24px; font-weight: 400; line-height: 1.2; }
+.villa-head .dot { width: 12px; height: 12px; }
+@media (min-width: 900px) { .main > .calbar { top: -28px; margin: -28px -32px -6px; padding: 14px 32px 10px; } }
+@media print { .main > .calbar { position: static !important; } }
+@media (min-width: 600px) and (max-width: 899px) { .main > .calbar { top: -18px; margin: -18px -24px -6px; padding: 12px 24px 8px; } }

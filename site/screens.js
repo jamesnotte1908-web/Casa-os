@@ -1,12 +1,12 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?vco78azsgz';
+import { html } from './h.js?vtfc670q99';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vco78azsgz';
-import { Chips, KpiRows, DateField, fitText } from './ui.js?vco78azsgz';
-import { clashesFor } from './forms.js?vco78azsgz';
-import * as db from './db.js?vco78azsgz';
-import { turnoverFor, stayBundle } from './ops.js?vco78azsgz';
-import { t, tr } from './i18n.js?vco78azsgz';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vtfc670q99';
+import { Chips, KpiRows, DateField, fitText } from './ui.js?vtfc670q99';
+import { clashesFor } from './forms.js?vtfc670q99';
+import * as db from './db.js?vtfc670q99';
+import { turnoverFor, stayBundle } from './ops.js?vtfc670q99';
+import { t, tr } from './i18n.js?vtfc670q99';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 
 const live = list => list.filter(x => !x.deleted_at);
@@ -102,71 +102,109 @@ export function Today({ S, open, setTab, toast }) {
 }
 
 // ---------- Calendar ----------
+// One calendar per villa (James, 1 December 2026). The grid that mixed all villas put up to three guests of three
+// villas on one day ("+2"), and a stay tapped in on it went to the first villa without saying so. With "All villas"
+// chosen the villas now stand one under the other, each with its own month; a stay tapped in on a villa's grid is a
+// stay of that villa.
+// The stays and the two figures of one villa in one month. The same rule as before, per villa: nights with a stay that
+// is an option or better, and the rent of the stays that count as income and arrive in this month.
+function villaMonth(S, houseId, month) {
+  const [y, mo] = month.split('-').map(Number);
+  const first = month + '-01', after = addDays(monthEnd(y, mo), 1), daysIn = Number(monthEnd(y, mo).slice(8));
+  const bk = live(S.bookings).filter(b => b.house_id === houseId && b.status !== 'cancelled' && b.source !== 'income');
+  const monthBk = bk.filter(b => b.arrival < after && b.departure > first).sort((a, b) => a.arrival < b.arrival ? -1 : 1);
+  let occ = 0;
+  for (let i = 0; i < daysIn; i++) { const iso = addDays(first, i); if (monthBk.some(b => ['option', 'confirmed', 'in_stay', 'completed'].includes(b.status) && b.arrival <= iso && b.departure > iso)) occ++; }
+  const rev = monthBk.filter(b => INCOME_STATUS.includes(b.status) && !b.friend && b.arrival >= first).reduce((n, b) => n + b.rent_cents, 0);
+  return { y, mo, first, after, daysIn, bk, monthBk, occ, rev };
+}
+function VillaMonth({ S, house, month, sel, setSel, open, named, legend }) {
+  const T = today();
+  const { y, mo, first, after, daysIn, bk, monthBk, occ, rev } = villaMonth(S, house.id, month);
+  const gridStart = addDays(first, -((new Date(Date.UTC(y, mo - 1, 1)).getUTCDay() + 6) % 7));
+  const mine = sel && sel.house === house.id ? sel : null;      // the first night already tapped, if it was tapped in this villa
+  function tap(iso, staying, leaving, inM) {
+    if (!mine) {
+      if (!inM) return;
+      // A night somebody sleeps here opens that stay. A free night starts a new one, and so does the day a guest
+      // leaves: the next guest usually arrives that same day. (Someone who may only look gets the leaving guest.)
+      const hit = staying.length ? staying : (S.canWrite ? [] : leaving);
+      if (hit.length) { open({ kind: 'booking', id: hit[0].id }); return; }
+      if (S.canWrite) setSel({ house: house.id, start: iso });
+      return;
+    }
+    if (iso < mine.start) { if (inM) setSel({ house: house.id, start: iso }); return; }
+    const arrival = mine.start, departure = addDays(iso, 1); setSel(null);
+    const cl = clashesFor(S.bookings, house.id, arrival, departure, null);
+    if (cl.length) open({ kind: 'clash', arrival, departure, clashes: cl, house_id: house.id }); else open({ kind: 'booking_form', initial: { arrival, departure, house_id: house.id } });
+  }
+  const rows = [];
+  for (let w = 0; w < 6; w++) {
+    const weekStart = addDays(gridStart, w * 7);
+    if (weekStart >= after) break;                               // a week with no day of this month is not drawn
+    const cells = [];
+    for (let i = 0; i < 7; i++) {
+      const iso = addDays(weekStart, i); const inM = iso >= first && iso < after;
+      const staying = bk.filter(b => b.arrival <= iso && b.departure > iso);
+      const leaving = bk.filter(b => b.departure === iso);
+      const checkoutOnly = !staying.length && leaving.length > 0;
+      const cover = checkoutOnly ? leaving : staying;
+      const b0 = cover[0];
+      let style = '';
+      if (inM && b0) {
+        const acc = house.accent || '#2F5D74';
+        if (b0.status === 'in_stay' || (b0.status === 'confirmed' && b0.arrival <= T && b0.departure > T)) style = 'background:' + acc + ';border-color:' + acc + ';color:#FBF8F2;';
+        else if (b0.status === 'confirmed') style = 'background:' + tint(acc, 0.24) + ';border-color:' + tint(acc, 0.45) + ';';
+        else if (b0.status === 'option') style = 'background:' + tint(acc, 0.08) + ';border:1.5px dashed ' + acc + ';';
+        else if (b0.status === 'completed') style = 'background:' + tint(acc, 0.13) + ';border-color:' + tint(acc, 0.24) + ';color:#3A342D;';
+        else style = 'background:#F2EEE7;border:1px dotted #8A8177;color:#3A342D;';
+        if (checkoutOnly) style = 'background:linear-gradient(135deg,' + tint(acc, 0.22) + ' 0 50%,transparent 50%);border-color:' + tint(acc, 0.35) + ';';
+      }
+      const inSel = mine && iso === mine.start;
+      const shared = inM && cover.length > 1;                    // two stays of this villa on one night: a real double booking
+      cells.push(html`<button key=${iso} class=${'day' + (inM ? '' : ' out') + (iso === T ? ' today' : '') + (inSel ? ' sel' : '')} style=${style} onClick=${() => tap(iso, staying, leaving, inM)}>
+        <span>${Number(iso.slice(8))}</span>
+        <span class="g" style=${inM && b0 ? 'color:' + (style.includes('#FBF8F2') || inSel ? '#FBF8F2' : '#3A342D') : ''}>${inM && b0 ? html`<span class="gn">${shortName(b0.guest_name).replace(/[.·]+$/, '')}</span>${shared ? html`<span class="gc">+${cover.length - 1}</span>` : null}` : ''}</span>
+        <span class="dots">${(shared ? cover : []).slice(0, 3).map(b => html`<span style=${'background:' + guestColor(b, true)}></span>`)}</span>
+      </button>`);
+    }
+    rows.push(html`<div key=${weekStart} class="wk">${cells}</div>`);
+  }
+  return html`
+    ${named && html`<div class="villa-head"><i class="dot" style=${'background:' + (house.accent || '#2F5D74')}></i><h2>${house.name}</h2></div>`}
+    <p class="muted" style=${'margin:2px 0 14px;' + (named ? '' : 'text-align:center;')}>${occ} of ${daysIn} nights booked · ${fmt(rev)} booked</p>
+    ${mine && html`<div class="strip ink"><span>First night ${fmtDay(mine.start)} — now tap the last night</span><button class="small" style="margin-left:auto;background:none;color:#FBF8F2;border-color:#4A443C;" onClick=${() => setSel(null)}>Cancel</button></div>`}
+    <div class="wk">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => html`<span class="dh">${d}</span>`)}</div>
+    ${rows}
+    ${legend || null}
+    ${monthBk.length ? html`<div class="legend stays" style="flex-direction:column;flex-wrap:nowrap;gap:8px;">${monthBk.map(b => html`<span style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><i class="sq" style=${'margin:0;width:12px;height:12px;background:' + guestColor(b, false)}></i><b style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${b.guest_name}</b>${b.friend ? html`<span style="color:#6E665C;">Friend</span>` : null}<span style="margin-left:auto;color:#5F5850;white-space:nowrap;flex-shrink:0;">${fmtDay(b.arrival)} – ${fmtDay(b.departure)}</span></span>`)}</div>` : null}`;
+}
 export function Calendar({ S, open, toast }) {
   const T = today();
   const [month, setMonth] = useState(T.slice(0, 7));
-  const [sel, setSel] = useState(null);
+  // The first night tapped, and in which villa. It is kept when the month is changed, so that a stay can start in one
+  // month and end in the next.
+  const [picked, setSel] = useState(null);
   const [y, mo] = month.split('-').map(Number);
-  const first = month + '-01', daysIn = Number(monthEnd(y, mo).slice(8));
-  const gridStart = addDays(first, -((new Date(Date.UTC(y, mo - 1, 1)).getUTCDay() + 6) % 7));
-  const after = addDays(monthEnd(y, mo), 1);
-  const bk = live(S.bookings).filter(b => scopeH(S, b) && b.status !== 'cancelled' && b.source !== 'income');
-  const monthBk = bk.filter(b => b.arrival < after && b.departure > first).sort((a, b) => a.arrival < b.arrival ? -1 : 1);
-  const houseFor = S.activeHouse === 'all' ? (S.houses[0] || {}).id : S.activeHouse;
-
-  function tap(iso, cover, inM) {
-    if (!inM) return;
-    if (!sel) { if (cover.length) { open({ kind: 'booking', id: cover[0].id }); return; } if (S.canWrite) setSel({ start: iso }); return; }
-    if (iso < sel.start) { setSel({ start: iso }); return; }
-    const arrival = sel.start, departure = addDays(iso, 1); setSel(null);
-    const cl = clashesFor(S.bookings, houseFor, arrival, departure, null);
-    if (cl.length) open({ kind: 'clash', arrival, departure, clashes: cl, house_id: houseFor }); else open({ kind: 'booking_form', initial: { arrival, departure, house_id: houseFor } });
-  }
-  const cells = [];
-  for (let i = 0; i < 42; i++) {
-    const iso = addDays(gridStart, i); const inM = iso >= first && iso < after;
-    let cover = bk.filter(b => b.arrival <= iso && b.departure > iso);
-    const leaving = bk.filter(b => b.departure === iso);
-    const checkoutOnly = !cover.length && leaving.length > 0;
-    if (checkoutOnly) cover = leaving;
-    const b0 = cover[0]; const h = b0 ? houseOf(S, b0.house_id) || {} : null;
-    let style = '';
-    if (inM && b0) {
-      const acc = h.accent || '#2F5D74';
-      if (b0.status === 'in_stay' || (b0.status === 'confirmed' && b0.arrival <= T && b0.departure > T)) style = 'background:' + acc + ';border-color:' + acc + ';color:#FBF8F2;';
-      else if (b0.status === 'confirmed') style = 'background:' + tint(acc, 0.24) + ';border-color:' + tint(acc, 0.45) + ';';
-      else if (b0.status === 'option') style = 'background:' + tint(acc, 0.08) + ';border:1.5px dashed ' + acc + ';';
-      else if (b0.status === 'completed') style = 'background:' + tint(acc, 0.13) + ';border-color:' + tint(acc, 0.24) + ';color:#3A342D;';
-      else style = 'background:#F2EEE7;border:1px dotted #8A8177;color:#3A342D;';
-      if (checkoutOnly) style = 'background:linear-gradient(135deg,' + tint(acc, 0.22) + ' 0 50%,transparent 50%);border-color:' + tint(acc, 0.35) + ';';
-    }
-    const inSel = sel && iso === sel.start;
-    const shared = inM && cover.length > 1;
-    cells.push(html`<button key=${iso} class=${'day' + (inM ? '' : ' out') + (iso === T ? ' today' : '') + (inSel ? ' sel' : '')} style=${style} onClick=${() => tap(iso, cover, inM)}>
-      <span>${Number(iso.slice(8))}</span>
-      <span class="g" style=${inM && b0 ? 'color:' + (style.includes('#FBF8F2') || inSel ? '#FBF8F2' : '#3A342D') : ''}>${inM && b0 ? html`<span class="gn">${shortName(b0.guest_name).replace(/[.·]+$/, '')}</span>${shared ? html`<span class="gc">+${cover.length - 1}</span>` : null}` : ''}</span>
-      <span class="dots">${(S.activeHouse === 'all' || shared ? cover : []).slice(0, 3).map(b => html`<span style=${'background:' + guestColor(b, true)}></span>`)}</span>
-    </button>`);
-  }
-  const rows = []; for (let i = 0; i < 6; i++) rows.push(cells.slice(i * 7, i * 7 + 7));
-  const houseIds = S.activeHouse === 'all' ? S.houses.map(h => h.id) : [S.activeHouse];
-  let occ = 0;
-  houseIds.forEach(hid => { for (let i = 0; i < daysIn; i++) { const iso = addDays(first, i); if (monthBk.some(b => b.house_id === hid && ['option', 'confirmed', 'in_stay', 'completed'].includes(b.status) && b.arrival <= iso && b.departure > iso)) occ++; } });
-  const cap = daysIn * houseIds.length;
-  const rev = monthBk.filter(b => INCOME_STATUS.includes(b.status) && !b.friend && b.arrival >= first).reduce((n, b) => n + b.rent_cents, 0);
-  const shift = n => { let m2 = mo + n, y2 = y; if (m2 < 1) { m2 = 12; y2--; } if (m2 > 12) { m2 = 1; y2++; } setMonth(y2 + '-' + pad(m2)); setSel(null); };
+  const all = S.activeHouse === 'all';
+  const houses = all ? S.houses : S.houses.filter(h => h.id === S.activeHouse);
+  const sel = picked && houses.some(h => h.id === picked.house) ? picked : null;
+  const figs = houses.map(h => villaMonth(S, h.id, month));
+  const monthBk = figs.reduce((list, f) => list.concat(f.monthBk), []).sort((a, b) => a.arrival < b.arrival ? -1 : 1);
+  const occ = figs.reduce((n, f) => n + f.occ, 0), cap = figs.reduce((n, f) => n + f.daysIn, 0), rev = figs.reduce((n, f) => n + f.rev, 0);
+  const houseFor = all ? (S.houses[0] || {}).id : S.activeHouse;
+  const shift = n => { let m2 = mo + n, y2 = y; if (m2 < 1) { m2 = 12; y2--; } if (m2 > 12) { m2 = 1; y2++; } setMonth(y2 + '-' + pad(m2)); };
+  const head = html`<div class="cal-head"><button class="arr" aria-label="Previous month" onClick=${() => shift(-1)}>‹</button><button class="mon" onClick=${() => setMonth(T.slice(0, 7))}>${monName(mo)} ${y}</button><button class="arr" aria-label="Next month" onClick=${() => shift(1)}>›</button></div>`;
+  const legend = plain => html`<div class="legend" style=${plain ? 'border:none;padding-top:0;margin-top:10px;' : ''}><span><i class="swatch" style="background:#2F5D74;"></i>In stay</span><span><i class="swatch" style="background:rgba(47,93,116,0.24);border:1px solid rgba(47,93,116,0.45);"></i>Confirmed</span><span><i class="swatch" style="border:1.5px dashed #2F5D74;"></i>Option</span><span><i class="swatch" style="background:rgba(47,93,116,0.13);"></i>Finished</span></div>`;
+  const hint = S.canWrite ? 'Tap the first night, then the last night, to add a stay. Tap a booked day to open it.' : 'Tap a booked day to open it.';
   return html`
-    <section class="card">
-      <div class="cal-head"><button class="arr" aria-label="Previous month" onClick=${() => shift(-1)}>‹</button><button class="mon" onClick=${() => { setMonth(T.slice(0, 7)); setSel(null); }}>${monName(mo)} ${y}</button><button class="arr" aria-label="Next month" onClick=${() => shift(1)}>›</button></div>
-      <p class="muted" style="margin:2px 0 14px;text-align:center;">${occ} of ${cap} nights booked · ${fmt(rev)} booked</p>
-      ${sel && html`<div class="strip ink"><span>First night ${fmtDay(sel.start)} — now tap the last night</span><button class="small" style="margin-left:auto;background:none;color:#FBF8F2;border-color:#4A443C;" onClick=${() => setSel(null)}>Cancel</button></div>`}
-      <div class="wk">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => html`<span class="dh">${d}</span>`)}</div>
-      ${rows.map((r, i) => html`<div key=${i} class="wk">${r}</div>`)}
-      <div class="legend"><span><i class="swatch" style="background:#2F5D74;"></i>In stay</span><span><i class="swatch" style="background:rgba(47,93,116,0.24);border:1px solid rgba(47,93,116,0.45);"></i>Confirmed</span><span><i class="swatch" style="border:1.5px dashed #2F5D74;"></i>Option</span><span><i class="swatch" style="background:rgba(47,93,116,0.13);"></i>Finished</span></div>
-      ${S.activeHouse === 'all' && html`<div class="legend" style="border:none;padding-top:0;">${S.houses.map(h => html`<span><i class="dot" style=${'background:' + h.accent}></i>${h.short_name}</span>`)}</div>`}
-      ${monthBk.length ? html`<div class="legend" style="flex-direction:column;flex-wrap:nowrap;gap:8px;">${monthBk.map(b => html`<span style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><i class="sq" style=${'margin:0;width:12px;height:12px;background:' + guestColor(b, false)}></i><b style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${b.guest_name}</b>${b.friend ? html`<span style="color:#6E665C;">Friend</span>` : null}<span style="margin-left:auto;color:#5F5850;white-space:nowrap;flex-shrink:0;">${fmtDay(b.arrival)} – ${fmtDay(b.departure)}</span></span>`)}</div>` : null}
-      <p class="muted" style="margin:12px 0 0;">${S.canWrite ? 'Tap the first night, then the last night, to add a stay. Tap a booked day to open it.' : 'Tap a booked day to open it.'}</p>
-    </section>
+    ${all ? html`
+      <div class="calbar">${head}</div>
+      <section class="card calsum"><p class="muted" style="margin:0;text-align:center;">${t('All villas')} · ${occ} of ${cap} nights booked · ${fmt(rev)} booked</p>${legend(true)}</section>
+      ${houses.map(h => html`<section class="card" key=${h.id}><${VillaMonth} S=${S} house=${h} month=${month} sel=${sel} setSel=${setSel} open=${open} named /></section>`)}
+      <p class="muted" style="margin:0;">${hint}</p>`
+    : houses.map(h => html`<section class="card" key=${h.id}>${head}<${VillaMonth} S=${S} house=${h} month=${month} sel=${sel} setSel=${setSel} open=${open} legend=${legend(false)} />
+      <p class="muted" style="margin:12px 0 0;">${hint}</p></section>`)}
     ${S.canWrite && html`<button class="btn primary" onClick=${() => open({ kind: 'booking_form', initial: { house_id: houseFor } })}>Add a booking</button>`}
     <section class="card"><h2 class="eyebrow">Stays this month</h2>
       ${monthBk.length ? monthBk.map(b => { const h = houseOf(S, b.house_id) || {}; return html`<div class="row" key=${b.id}><div class="grow" style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><div class="t">${b.guest_name}</div><div class="m">${h.short_name} · ${fmtDay(b.arrival)} to ${fmtDay(b.departure)} · ${diff(b.arrival, b.departure)} nights${b.friend ? ' · friend, not a paying guest' : ''}</div><span style=${'display:inline-block;margin-top:5px;font-size:14px;font-weight:800;padding:4px 9px;border-radius:6px;background:' + tint(h.accent || '#2F5D74', 0.16)}>${b.status === 'in_stay' ? 'In stay' : b.status}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;"><span class="amt">${b.friend ? 'Friends' : fmt(b.rent_cents)}</span>${S.canWrite && html`<button class="small" onClick=${() => open({ kind: 'booking_form', initial: { id: b.id } })}>Edit</button>`}</div></div>`; }) : html`<p class="muted" style="margin:0;">No stays this month. Tap two days on the grid to add one.</p>`}

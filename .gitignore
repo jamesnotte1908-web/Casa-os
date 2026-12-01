@@ -6,3 +6,4 @@ dist/
 tests/.shots/
 tests/.fonts/
 evals/results/standin-*-b[0-9]*
+.claude/worktrees/

@@ -22,7 +22,11 @@ const app = await bootApp({ intake: body => next(body),
   tables: { bookings: [{ id: 'b1', workspace_id: WS, house_id: HOUSE, guest_name: 'Alexander', status: 'option', friend: false, agency_id: null, arrival: plus(1), departure: plus(7), rent_cents: 700000, commission_bps: null, commission_cents: 0,
       payments: [{ id: 'p1', label: 'Deposit', amount: 100000, due: T, received: T }], extras: [], deleted_at: null, source: 'chat', source_channel: 'direct', check_in_time: null, check_out_time: null }],
     expenses: [{ id: 'e1', workspace_id: WS, house_id: HOUSE, vendor: 'Endesa', category: 'electricity', description: '', gross_cents: 145000, method: 'transfer', date: T, deleted_at: null }],
-    memories: [mem('m1', "Ophelia's email is Ophelia@gmail.com"), mem('m2', "Ophelia's email is o@example.com"), mem('m3', "Ophelia's email is third@example.com")], memory_suppressions: [] } });
+    messages: [{ id: 'msg-old', workspace_id: WS, house_id: HOUSE, chat_id: null, role: 'user', kind: 'text', body: { text: 'old message' }, created_at: new Date(Date.now() - 3600e3).toISOString() },
+      { id: 'msg-later', workspace_id: WS, house_id: HOUSE, chat_id: null, role: 'user', kind: 'text', body: { text: 'later message' }, created_at: new Date(Date.now() - 1800e3).toISOString() }],
+    memories: [Object.assign(mem('m1', "Ophelia's email is Ophelia@gmail.com"), { created_at: new Date(Date.now() - 3590e3).toISOString() }), mem('m2', "Ophelia's email is o@example.com"), // m3 carries a later time than anything said in this test: it is always the last line of the conversation, so the test of
+      // the answer buttons below also shows that an open question keeps its buttons when such a line follows it
+      Object.assign(mem('m3', "Ophelia's email is third@example.com"), { created_at: new Date(Date.now() + 86400e3).toISOString() })], memory_suppressions: [] } });
 after(() => app.close());
 const confirmCard = async (re, label) => { const c = await app.until(() => app.cards().find(x => re.test(x.textContent)), 'card ' + re); app.click(app.cardButton(c, label)); };
 const toastText = () => (app.$('.toast') || {}).textContent || '';
@@ -83,26 +87,32 @@ test('answer buttons: the same answer is one button, whatever its capitals', asy
   assert.deepEqual(chips(), ['Direct', 'White Angel']);
 });
 
-test('"Shall I remember ...?" is asked at the end of the conversation, and Yes and No always make it leave', async () => {
-  const strips = () => app.$$('.main .strip.memq');
-  await app.until(() => strips().length === 3, 'the three questions');
-  const main = app.$('.main');
-  assert.ok(!main.firstElementChild.classList.contains('memq'), 'not on top of the conversation any more');
-  assert.ok(strips()[0].compareDocumentPosition(app.$('.main .thread')) & app.win.Node.DOCUMENT_POSITION_PRECEDING, 'it comes after the messages');
-  const tap = (i, label) => app.click([...strips()[i].querySelectorAll('button')].find(b => b.textContent.trim() === label));
+test('"Shall I remember ...?" is a message in the conversation, where it came up; it waits there and Yes and No make it leave', async () => {
+  // James: "should just be in the box after the chat like all the other ones we had before; if I don't respond it stays
+  // there until I ever do or don't". No box of its own, at the top or at the bottom.
+  assert.equal(app.$$('.main .strip.memq').length, 0, 'no box of its own');
+  assert.ok(!/Shall I remember/.test((app.$('.main').firstElementChild || {}).textContent || ''), 'nothing on top of the conversation');
+  const asks = () => app.$$('.thread .msg').filter(m => /Shall I remember:/.test(m.textContent));
+  await app.until(() => asks().length === 3, 'the three questions, as messages');
+  // in its place: after the message it came from (m1 was stored right after "old message"), before what was said later
+  const order = app.$$('.thread .msg').map(m => m.textContent.replace(/\s+/g, ' ').trim());
+  const iOld = order.findIndex(x => /^old message$/.test(x)), iAsk = order.findIndex(x => /Ophelia@gmail\.com/.test(x)), iLater = order.findIndex(x => /^later message$/.test(x));
+  assert.ok(iOld >= 0 && iAsk === iOld + 1 && iLater > iAsk, 'the question sits where it came up: ' + JSON.stringify([iOld, iAsk, iLater]));
+  assert.deepEqual([...asks()[0].querySelectorAll('.chips .chip')].map(b => b.textContent.trim()), ['Yes', 'No'], 'with its two answers under it, like any question');
+  const tap = (re, label) => app.click([...asks().find(m => re.test(m.textContent)).querySelectorAll('.chip')].find(b => b.textContent.trim() === label));
   // Yes
-  tap(0, 'Yes');
+  tap(/Ophelia@gmail\.com/, 'Yes');
   await app.until(() => app.db.memories.find(m => m.id === 'm1').active === true, 'the note to be kept');
-  await app.until(() => strips().length === 2, 'its line to leave');
+  await app.until(() => asks().length === 2, 'its line to leave');
   // No, when "do not offer this again" is already on file from an earlier tap: the note still goes
   app.db.memory_suppressions.push({ workspace_id: WS, subject: 'Ophelia', predicate: 'email', value_hash: 'x' });
-  tap(0, 'No');
+  tap(/o@example\.com/, 'No');
   await app.until(() => !app.db.memories.some(m => m.id === 'm2'), 'the note to be removed');
-  await app.until(() => strips().length === 1, 'its line to leave');
+  await app.until(() => asks().length === 1, 'its line to leave');
   // Yes on a note that is no longer in the database (removed on another device): the line leaves instead of an error
   app.db.memories.splice(app.db.memories.findIndex(m => m.id === 'm3'), 1);
-  tap(0, 'Yes');
-  await app.until(() => strips().length === 0, 'the last line to leave');
+  tap(/third@example\.com/, 'Yes');
+  await app.until(() => asks().length === 0, 'the last line to leave');
   await sleep(30);
   assert.doesNotMatch(toastText(), /Cannot coerce/);
 });
@@ -111,8 +121,8 @@ test('styles: only the "waiting" line sticks to the top of Chat; the two lines c
   const css = fs.readFileSync(new URL('../site/styles.css', import.meta.url), 'utf8');
   const win = new Window({ width: 390, height: 844 });
   win.document.head.innerHTML = '<style>' + css + '</style>';
-  win.document.body.innerHTML = '<main class="main chat"><div class="strip amber">Waiting on you</div><div class="thread"></div><div class="strip sand memq">Shall I remember</div></main>';
+  win.document.body.innerHTML = '<main class="main chat"><div class="strip amber">Waiting on you</div><div class="thread"></div><div class="strip sand">another line</div></main>';
   const pos = sel => win.getComputedStyle(win.document.querySelector(sel)).position;
-  assert.equal(pos('.strip.amber'), 'sticky'); assert.equal(pos('.strip.memq'), 'static');
+  assert.equal(pos('.strip.amber'), 'sticky'); assert.equal(pos('.strip.sand'), 'static', 'no other line stays on top');
   await win.happyDOM.close();
 });

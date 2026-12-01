@@ -1,13 +1,13 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vyvh3o743v';
+import { html } from './h.js?voiv2o4ov6';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vyvh3o743v';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vyvh3o743v';
-import { clashesFor, ClashSheet } from './forms.js?vyvh3o743v';
-import * as db from './db.js?vyvh3o743v';
-import * as ai from './ai.js?vyvh3o743v';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vyvh3o743v';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vyvh3o743v';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?voiv2o4ov6';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?voiv2o4ov6';
+import { clashesFor, ClashSheet } from './forms.js?voiv2o4ov6';
+import * as db from './db.js?voiv2o4ov6';
+import * as ai from './ai.js?voiv2o4ov6';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?voiv2o4ov6';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?voiv2o4ov6';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;
@@ -193,7 +193,17 @@ export function Chat({ S, open, toast }) {
   const [newChat, setNewChat] = useState(null);
   const [confirmChat, setConfirmChat] = useState(null);
   async function createChat() { const name = (newChat || '').trim(); if (!name) { setNewChat(null); return; } const id = crypto.randomUUID(); const row = { id, workspace_id: wsId, name, created_by: S.user.id, created_at: new Date().toISOString() }; setLocalChats(l => l.concat([row])); setChatId(id); setNewChat(null); try { await db.insert('chats', row); } catch (e) { setLocalChats(l => l.filter(x => x.id !== id)); setChatId(null); toast(/chats|relation|schema|column/i.test(e.message) ? t('Run fix-3-chats-live.sql in Supabase first') : e.message); } }
-  const visible = merged.filter(m => (S.activeHouse === 'all' ? (!m.house_id || (m.role === 'app' && merged.some(u => u.role === 'user' && !u.house_id && Math.abs(new Date(u.created_at) - new Date(m.created_at)) < 120000))) : m.house_id === S.activeHouse) && ((m.chat_id || null) === (currentChat ? currentChat.id : null))).sort((a, b) => a.created_at < b.created_at ? -1 : 1);
+  // "Shall I remember ...?" is a message in the conversation, at the place where it came up, with Yes and No under it like
+  // any other question. It is not a box of its own: it scrolls away with the conversation and waits there until he
+  // answers, if he ever does (James, 1 December 2026).
+  const pendingMem = (S.memories || []).filter(mm => mm.active === false && mm.confirmed === false && !mm.superseded_by);
+  const memMsgs = pendingMem.map(mm => {
+    // its place: right after the message it came from. The Worker stores the note a few seconds after that message.
+    const at = String(mm.created_at || '');
+    const from = merged.find(x => x.id === mm.source_message_id) || merged.filter(x => x.role === 'user' && String(x.created_at) <= at).sort((a, b) => a.created_at < b.created_at ? 1 : -1)[0] || null;
+    return { id: 'memq-' + mm.id, role: 'app', kind: 'memq', body: { mm }, house_id: from ? from.house_id || null : (S.activeHouse === 'all' ? null : S.activeHouse), chat_id: from ? from.chat_id || null : (currentChat ? currentChat.id : null), created_at: at || (from ? from.created_at : new Date(0).toISOString()) };
+  });
+  const visible = merged.concat(memMsgs).filter(m => (S.activeHouse === 'all' ? (!m.house_id || (m.role === 'app' && merged.some(u => u.role === 'user' && !u.house_id && Math.abs(new Date(u.created_at) - new Date(m.created_at)) < 120000))) : m.house_id === S.activeHouse) && ((m.chat_id || null) === (currentChat ? currentChat.id : null))).sort((a, b) => a.created_at < b.created_at ? -1 : 1);
   const [hidden, setHidden] = useState({});
   const [selMsg, setSelMsg] = useState(null); const pressT = useRef(null);
   useEffect(() => { if (local.length && local.some(x => S.messages.some(m => m.id === x.id))) setLocal(l => l.filter(x => !S.messages.some(m => m.id === x.id))); }, [S.messages.length]);
@@ -561,7 +571,9 @@ export function Chat({ S, open, toast }) {
     toast(t('Put back'));
   }
 
-  const liveQ = session && session.proposal && !session.proposal.done && lastQ && visible.length && visible[visible.length - 1].id === lastQ.id ? lastQ.id : null;
+  // the open question keeps its answer buttons when a "Shall I remember" line comes after it (that line is not a message of the exchange)
+  const realMsgs = visible.filter(m => m.kind !== 'memq');
+  const liveQ = session && session.proposal && !session.proposal.done && lastQ && realMsgs.length && realMsgs[realMsgs.length - 1].id === lastQ.id ? lastQ.id : null;
   const firstName = ((S.user.user_metadata && S.user.user_metadata.full_name) || S.user.email || '').split(/[\s@]/)[0];
   const greetKey = 'casa.greet.' + S.user.id;
   function maybeGreet() {
@@ -580,7 +592,6 @@ export function Chat({ S, open, toast }) {
   const houseName = S.activeHouse === 'all' ? 'Everything, all villas' : (S.houses.find(h => h.id === S.activeHouse) || {}).name;
   let lastDay = null;
 
-const pendingMem = (S.memories || []).filter(mm => mm.active === false && mm.confirmed === false && !mm.superseded_by).slice(0, 3);
   // Yes: this memory becomes active, and an older active one about the same thing steps aside (fix 19: nothing is active before this tap)
   const memGone = mm => db.forget('memories', mm.id);          // not in the database any more: take it off this screen too
   const memYes = async (mm) => { if (memBusy) return; setMemBusy(mm.id); try { const now = new Date().toISOString(); const saved = await db.updateIfThere('memories', mm.id, { active: true, confirmed: true, updated_at: now }); if (!saved) { memGone(mm); return; } for (const old of (S.memories || []).filter(x => x.id !== mm.id && x.active && x.predicate === mm.predicate && String(x.subject || '').toLowerCase() === String(mm.subject || '').toLowerCase())) await db.update('memories', old.id, { active: false, superseded_by: mm.id, updated_at: now }); toast(t('Remembered')); } catch (e) { toast(plainErr(e)); } finally { setMemBusy(null); } };
@@ -613,10 +624,12 @@ const pendingMem = (S.memories || []).filter(mm => mm.active === false && mm.con
         const isUser = m.role === 'user'; const h = S.houses.find(x => x.id === m.house_id);
         return html`<div key=${m.id}>
           ${showDay && html`<div class="daymark"><span>${d === T ? 'Today' : d === addDays(T, -1) ? 'Yesterday' : fmtFull(d)}</span></div>`}
-          <div class=${'msg ' + (isUser ? 'user' : 'app') + (selMsg === m.id ? ' sel' : '')} style=${hidden[m.id] ? 'display:none;' : ''} onPointerDown=${e => { if (!S.canWrite) return; clearTimeout(pressT.current); pressT.current = setTimeout(() => { setSelMsg(m.id); if (navigator.vibrate) navigator.vibrate(10); }, 550); }} onPointerUp=${() => clearTimeout(pressT.current)} onPointerLeave=${() => clearTimeout(pressT.current)} onPointerMove=${() => clearTimeout(pressT.current)} onContextMenu=${e => { e.preventDefault(); }}>
+          <div class=${'msg ' + (isUser ? 'user' : 'app') + (selMsg === m.id ? ' sel' : '')} style=${hidden[m.id] ? 'display:none;' : ''} onPointerDown=${e => { if (!S.canWrite || m.kind === 'memq') return; clearTimeout(pressT.current); pressT.current = setTimeout(() => { setSelMsg(m.id); if (navigator.vibrate) navigator.vibrate(10); }, 550); }} onPointerUp=${() => clearTimeout(pressT.current)} onPointerLeave=${() => clearTimeout(pressT.current)} onPointerMove=${() => clearTimeout(pressT.current)} onContextMenu=${e => { e.preventDefault(); }}>
             ${selMsg === m.id && S.canWrite && html`<div class="msgactions"><button class="small" style="color:#8A3A3A;border-color:#E3C3C3;" onClick=${async () => { setHidden(h => Object.assign({}, h, { [m.id]: true })); setSelMsg(null); await db.remove('messages', m.id).catch(() => {}); }}>${t('Delete')}</button><button class="small" onClick=${() => setSelMsg(null)}>${t('Cancel')}</button></div>`}
             ${h && S.activeHouse === 'all' && html`<span class="housetag" style=${'color:' + h.accent}>${h.short_name}</span>`}
             ${m.kind === 'text' && html`${m.body.answerTo ? html`<div class="quote">${m.body.answerTo}</div>` : null}<div class="bubble">${m.body.text}</div>`}
+            ${m.kind === 'memq' && html`<div class="bubble">${t('Shall I remember:')} “${m.body.mm.text}”?</div>
+              ${S.canWrite ? html`<div class="chips"><button class="chip" style="border:1.5px solid #1C1A17;" disabled=${memBusy === m.body.mm.id} onClick=${() => memYes(m.body.mm)}>${t('Yes')}</button><button class="chip" style="border:1.5px solid #1C1A17;" disabled=${memBusy === m.body.mm.id} onClick=${() => memNo(m.body.mm)}>${t('No')}</button></div>` : null}`}
             ${m.kind === 'photo' && html`<${Photo} path=${m.body.path} local=${m.body.local} />`}
             ${m.kind === 'error' && html`<div class="bubble err">${m.body.text}</div>${m.body.ref ? html`<button class="small" onClick=${() => open({ kind: m.body.ref.type, id: m.body.ref.id })}>Open the one you have</button>` : null}${m.body.retry && session && session.pendingRetry && !busy ? html`<button class="small" onClick=${() => run(Object.assign({}, session, { pendingRetry: false }))}>Retry</button>` : null}`}
             ${m.kind === 'question' && html`<div class="bubble">${m.body.text}</div>
@@ -632,7 +645,6 @@ const pendingMem = (S.memories || []).filter(mm => mm.active === false && mm.con
       ${busy && html`<div class="typing"><span></span><span></span><span></span></div>`}
     </div>
     <div style="height:8px;"></div>
-    ${pendingMem.map(mm => html`<div key=${mm.id} class="strip sand memq" style="align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;"><span style="flex:1;min-width:0;">${t('Shall I remember:')} “${mm.text}”?</span><button class="small" disabled=${memBusy === mm.id} onClick=${() => memYes(mm)}>${t('Yes')}</button><button class="small" disabled=${memBusy === mm.id} onClick=${() => memNo(mm)}>${t('No')}</button></div>`)}
     ${S.canWrite && html`<div class="composer">
       ${!atBottom && html`<button class="tobottom" aria-label="Newest messages" onClick=${() => { const m = document.querySelector('.main'); if (m) m.scrollTo({ top: m.scrollHeight, behavior: 'smooth' }); }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15"></path><path d="M6 13l6 6 6-6"></path></svg></button>`}
       ${session && session.changeMode && !busy && html`<div class="strip sand"><span style="font-weight:600;">Type what to change — “make it the 10th to the 17th”, “it was cash”</span><button class="small" style="margin-left:auto;background:none;color:#FBF8F2;border-color:#4A443C;" onClick=${() => setSession(Object.assign({}, session, { changeMode: false }))}>Done</button></div>`}

@@ -28,6 +28,8 @@ export const TOOLS = {
       arrival: f('date', 'Arrives'),
       departure: f('date', 'Leaves'),
       rent: f('money', 'Rent'),
+      rent_per_night: f('money', 'Rent per night', { control: true }),
+      rent_per_week: f('money', 'Rent per week', { control: true }),
       agency: f('agency', 'Agency'),
       commission_pct: f('percent', 'Commission'),
       status: en('Status', STAY_STATUS),
@@ -53,7 +55,8 @@ Fields (set only what the owner said or what changes):
 - villa: a villa id from the list of villas.
 - guest: the guest or family name as the owner said it.
 - arrival, departure: YYYY-MM-DD. Departure is the day they leave.
-- rent: total rent for the stay in euros, e.g. 8000 or 8000.50.
+- rent: TOTAL rent for the whole stay in euros, e.g. 8000 or 8000.50.
+- rent_per_night, rent_per_week: when the owner gave a rate ("9,500 a night", "60,000 per week") and no total. Pass the rate here and leave rent out: the app multiplies it by the nights or weeks and shows the total on the card. Never multiply it yourself, and never put a rate in rent. New stays only.
 - agency: an agency id from the list of agencies, or the name of an agency not in the list, or "none" when the owner said the booking is direct. Leave it out when he did not say.
 - commission_pct: e.g. 15. Leave it out to use the agency's usual commission.
 - status: enquiry, option or confirmed. A booking the owner does not call confirmed is an option.

@@ -51,8 +51,8 @@ export const LIMITS = {
   maxTextChars: 4000,        // one owner message
   historyTurns: 12,          // earlier turns replayed word for word
   summaryEvery: 12,          // refresh the running summary after this many new turns
-  maxRentCents: 100000000,   // 1,000,000.00
-  maxExpenseCents: 20000000, // 200,000.00
+  maxRentCents: 1000000000,  // 10,000,000.00: a whole season in a large villa passes one million
+  maxExpenseCents: 500000000, // 5,000,000.00: a renovation invoice passes 200,000
   maxRemovalsPerMessage: 3,  // cards that remove or cancel a record, per owner message
   maxNights: 365
 };

@@ -52,13 +52,14 @@ const { MORE } = await import('./more-cases.mjs');
 const { STAY_CASES } = await import('./cases-stays.mjs');
 const { PAYMENT_CASES } = await import('./cases-payments.mjs');
 const { MIXED_CASES } = await import('./cases-mixed.mjs');
+const { VILLA_CASES } = await import('./cases-villas.mjs');
 const { msg, use } = await import('../tests/stack/fake-anthropic.mjs');
 
 const dir = path.resolve(String(arg('dir') || path.join(HERE, 'results', 'standin-box')));
 fs.mkdirSync(dir, { recursive: true });
 for (const f of ['next.json', 'answer.json', 'done.json']) fs.rmSync(path.join(dir, f), { force: true });
 const only = arg('only') ? String(arg('only')).split(',').map(Number) : null;
-const cases = CASES.concat(MORE, STAY_CASES, PAYMENT_CASES, MIXED_CASES).filter(c => !c.code && (!only || only.includes(c.id)));
+const cases = CASES.concat(MORE, STAY_CASES, PAYMENT_CASES, MIXED_CASES, VILLA_CASES).filter(c => !c.code && (!only || only.includes(c.id)));
 const known = new Map();                                      // text -> file name, so a prompt is written once
 const keep = (text, ext) => { const k = crypto.createHash('sha1').update(text).digest('hex').slice(0, 8); if (!known.has(k)) { const name = (ext === 'txt' ? 'system-' : 'tools-') + k + '.' + ext; fs.writeFileSync(path.join(dir, name), text); known.set(k, name); } return known.get(k); };
 let seq = 0;
@@ -77,7 +78,8 @@ const mailbox = c => async body => {
 };
 const results = [];
 for (const c of cases) {
-  const r = await runCase(c, { tag: 'si', keep: true, steps: () => Array.from({ length: 12 }, () => mailbox(c)), env: { ANTHROPIC_TIMEOUT_MS: String(WAIT_MS) } });
+  // the database of a run is named after its case; two batches that hold the same case must not share one
+  const r = await runCase(c, { tag: 'si' + String(arg('save') === true || !arg('save') ? '' : arg('save')).replace(/[^a-z0-9]/gi, ''), keep: true, steps: () => Array.from({ length: 12 }, () => mailbox(c)), env: { ANTHROPIC_TIMEOUT_MS: String(WAIT_MS) } });
   results.push(r);
   console.log((r.pass ? 'pass' : 'FAIL') + '  case ' + r.id + (r.pass ? '' : '  ' + r.why));
 }

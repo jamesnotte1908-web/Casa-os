@@ -11,7 +11,7 @@
 //   villa      the chat's villa by default; in All villas a missing villa is a question
 //   photo      a message that is an invoice photo can lead to one expense card and nothing else
 import { TOOLS, MESSAGE_TOOL, EXPORT_TOOL, parseCall, fieldLabel, toolTitle, confirmLabel } from '../../site/assistant/registry.js';
-import { toolMoney } from '../../site/assistant/money.js';
+import { toolMoney, moneyCandidates } from '../../site/assistant/money.js';
 import { addDays, diffDays, resolvePeriod } from '../../site/assistant/dates.js';
 import { LIMITS, SERVICE_STATUS, EVENT_STATUS, REQUEST_STATUS, PREP_STATUS } from '../../site/assistant/constants.js';
 import { fold, isUuid, remember, resolveVilla, villaNamed, stayLabel } from './tools.js';
@@ -37,9 +37,43 @@ function seenId(ctx, id, kinds, lookup) {
 }
 // every new amount must be something the owner said, the invoice showed, or a lookup returned
 function untraceable(ctx, cents) { return !(ctx.ownerMoney.has(cents) || ctx.turn.money.has(cents)); }
+// His words with accents removed and figures left as written (fold() would turn "5,000" into "5 000").
+const plainWords = ctx => String(ctx.ownerWords || ctx.recentOwnerText || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const NUM = '(\\d[\\d.,]*(?:\\s*(?:k|thousand|mil|mille|millions?|millon|millones))?)';
+// Amounts the owner gave in another currency. The books are in euros; nobody converts for him.
+const FOREIGN = '(?:\\$|us\\$|usd|dollars?|dolares?|bucks|£|gbp|pounds?|libras?|livres? sterling|chf|francs?|francos?)';
+function foreignAmounts(ctx) {
+  const out = new Set(), t = plainWords(ctx);
+  for (const m of t.matchAll(new RegExp('(?:\\$|us\\$|£)\\s*' + NUM + '|' + NUM + '\\s*' + FOREIGN + '(?![a-z])', 'g'))) for (const c of moneyCandidates(m[1] || m[2])) out.add(c);
+  return out;
+}
+// Amounts the owner gave as a rate ("9,500 a night", "60k per week"), by unit.
+function rateAmounts(ctx) {
+  const out = { night: new Set(), week: new Set() }, t = plainWords(ctx);
+  for (const m of t.matchAll(new RegExp(NUM + '\\s*(?:€|euros?|eur)?\\s*(?:per|a|each|every|por|cada|la|par|pro|je|/)\\s*(night|noche|nuit|nacht|week|semana|semaine|woche)', 'g'))) for (const c of moneyCandidates(m[1])) out[/^(night|noche|nuit|nacht)$/.test(m[2]) ? 'night' : 'week'].add(c);
+  return out;
+}
+// Amounts the owner called a security deposit (held against damage and given back): never rent received.
+const SECURITY = '(?:security deposit|damage deposit|breakage deposit|refundable deposit|deposit against damages?|fianza|deposito de garantia|deposito de seguridad|caution|depot de garantie|kaution)';
+function securityAmounts(ctx) {
+  const t = plainWords(ctx); if (!new RegExp(SECURITY).test(t)) return null;
+  const near = new Set();
+  for (const m of t.matchAll(new RegExp(NUM + '[^\\d]{0,40}?' + SECURITY + '|' + SECURITY + '[^\\d]{0,40}?' + NUM, 'g'))) for (const c of moneyCandidates(m[1] || m[2])) near.add(c);
+  return near.size ? near : moneyCandidates(t);        // no figure beside the words: every figure of the message is suspect
+}
+// The commission the owner stated in this exchange, in hundredths of a percent ("their commission is 20% this time" -> 2000).
+function saidCommission(ctx) {
+  const t = plainWords(ctx), PCT = '(\\d{1,2}(?:[.,]\\d{1,2})?)\\s*(?:%|percent|per cent|por ciento|pour cent|prozent)', COM = '(?:commission|comision|kommission|provision)';
+  const m = t.match(new RegExp(COM + '[^\\d%]{0,40}?' + PCT)) || t.match(new RegExp(PCT + '[^\\d%]{0,25}?' + COM));
+  return m ? Math.round(parseFloat(m[1].replace(',', '.')) * 100) : null;
+}
+// Money the owner gave BACK to a guest: never money received.
+const REFUND_RE = /\b(refund\w*|gave (?:them|him|her|it)? ?back|paid (?:them|him|her) back|reimburs\w*|reembols\w*|devolv\w*|devuelt\w*|rembours\w*)\b/;
 function moneyCheck(ctx, list, max) {
+  const foreign = foreignAmounts(ctx);
   for (const [name, cents] of list) {
     if (cents === undefined || cents === null) continue;
+    if (foreign.has(cents)) return 'The owner gave ' + eur(cents).replace(' EUR', '') + ' in another currency (dollars, pounds or francs). The books are in euros and you must not convert it. Ask him what that is in euros.';
     if (cents <= 0) return name + ' must be above zero.';
     if (cents > max) return name + ' ' + eur(cents) + ' is far above anything plausible here. Ask the owner to confirm the amount.';
     if (untraceable(ctx, cents)) return 'The ' + name + ' ' + eur(cents) + ' does not appear in the owner\'s words, in the invoice, or in any lookup of this turn. Use only an amount he gave or a lookup returned. If he gave none, or you would have to work it out, ask him for the amount.';
@@ -187,6 +221,24 @@ async function stay(ctx, c) {
         return no('A stay already exists for this guest: ' + known.map(s => 'id ' + s.id + ' ' + stayLabel(s) + ' (' + s.status + ')').join('; ') + '. If the owner is changing that stay, use action "update" with its id. If he means a new, second booking, ask him which villa it is for.');
       }
     }
+    // A rate per night or per week: the total is worked out HERE, never by the model, and the card says how.
+    let rateNote = null;
+    if (v.rent_per_night !== undefined || v.rent_per_week !== undefined) {
+      if (v.rent !== undefined) return no('Give either rent (the total) or rent_per_night / rent_per_week, never both.');
+      const per = v.rent_per_night !== undefined ? 'night' : 'week', each = per === 'night' ? v.rent_per_night : v.rent_per_week;
+      const badRate = moneyCheck(ctx, [['rent per ' + per, each]], LIMITS.maxRentCents); if (badRate) return no(badRate);
+      const n = v.departure > v.arrival ? diffDays(v.arrival, v.departure) : 0;
+      if (!n) return no('departure must be after arrival (the guests leave on the departure day).');
+      if (per === 'week' && n % 7 !== 0) return no('The stay is ' + n + ' nights, which is not a whole number of weeks, so a weekly rate does not give the total. Ask the owner for the total rent.');
+      const units = per === 'night' ? n : n / 7;
+      v.rent = each * units; ctx.turn.money.add(v.rent);
+      rateNote = 'Rent worked out by the app: ' + units + ' ' + per + (units === 1 ? '' : 's') + ' at ' + eur(each) + ' = ' + eur(v.rent) + '.';
+    } else if (v.rent !== undefined && v.departure > v.arrival) {
+      // the classic slip: "9,500 a night" put in as the total rent of a ten-night stay
+      const rates = rateAmounts(ctx), n = diffDays(v.arrival, v.departure);
+      if (rates.night.has(v.rent) && n > 1) return no(eur(v.rent) + ' is what the owner gave PER NIGHT, not the total for ' + n + ' nights. Call propose_stay again with rent_per_night instead of rent; the app works out the total.');
+      if (rates.week.has(v.rent) && n > 7) return no(eur(v.rent) + ' is what the owner gave PER WEEK, not the total for ' + n + ' nights. Call propose_stay again with rent_per_week instead of rent; the app works out the total.');
+    }
     // Everything the owner still has to say is asked for in one go: the villa, who pays, who brought the booking.
     const needs = await stayNeeds(ctx, v);
     if (villa.reject) return needs.need.length && /No villa|did not name/.test(villa.reject) ? askForStay(ctx, v, needs.need, true) : villa;
@@ -211,6 +263,7 @@ async function stay(ctx, c) {
     if (needs.need.length) return askForStay(ctx, v, needs.need, false);
     const friend = needs.friend;
     if (needs.friendNote) warnings.push(needs.friendNote);
+    if (rateNote && !friend) warnings.push(rateNote);
     let agencyId = null, newAgency = null, agencyName = null, bps = null;
     if (v.agency !== undefined && !friend && !NO_AGENCY.test(v.agency)) {
       const a = ctx.pre.agencies.find(x => x.id === v.agency) || ctx.pre.agencies.find(x => fold(x.name) === fold(v.agency));
@@ -219,6 +272,9 @@ async function stay(ctx, c) {
       else { newAgency = { name: v.agency }; agencyName = v.agency; warnings.push('New agency: ' + v.agency + '.'); }
     }
     if (v.commission_pct !== undefined && !friend) bps = v.commission_pct;
+    // "their commission is 20% this time": his figure for this booking, not the agency's usual one
+    const said = saidCommission(ctx);
+    if (!friend && (agencyId || newAgency) && said !== null && bps !== said) return no('The owner said the commission for this booking is ' + (said / 100) + '%. Call propose_stay again with commission_pct=' + (said / 100) + '. ' + (bps === null ? '' : 'The card would have shown ' + (bps / 100) + '%.'));
     if (newAgency) newAgency.commission_bps = bps;
     const rent = friend ? 0 : (v.rent === undefined ? null : v.rent);
     const bad = moneyCheck(ctx, [['rent', friend ? null : v.rent], ['deposit', v.deposit]], LIMITS.maxRentCents); if (bad) return no(bad);
@@ -280,6 +336,7 @@ async function stay(ctx, c) {
     if ((before.rent_cents || 0) > 0 && patch.rent_cents === undefined) { patch.rent_cents = 0; rows.push(row(tool, 'rent', 'money', before.rent_cents, 0)); }
     if (before.commission_bps && patch.commission_bps === undefined) { patch.commission_bps = null; rows.push(row(tool, 'commission_pct', 'percent', before.commission_bps, null)); }
   }
+  if (v.rent_per_night !== undefined || v.rent_per_week !== undefined) return no('A rate per night or per week is only worked out for a new stay. Ask the owner for the new total rent.');
   if (!rows.length) return no('Nothing to change: the stay already has these values (' + subject + '). Tell the owner so; do not propose anything.');
   const arrival = patch.arrival || before.arrival, departure = patch.departure || before.departure, house = patch.house_id || before.house_id;
   if (departure <= arrival) return no('departure ' + departure + ' must be after arrival ' + arrival + '. If the owner moved the whole stay, set both dates.');
@@ -297,6 +354,9 @@ async function payment(ctx, c) {
     const date = v.date || ctx.today;
     if (date > ctx.today) return no('A payment that was received cannot be dated in the future (' + date + '). Leave the date out for today.');
     const bad = moneyCheck(ctx, [['amount', v.amount]], LIMITS.maxRentCents); if (bad) return no(bad);
+    if (REFUND_RE.test(plainWords(ctx))) return no('The owner is talking about money he gave BACK to a guest. That is not money received and must not be recorded as a payment. Ask him in one short sentence how he wants it kept: as an expense of the villa, or taken off what the guest still owes. Make no card until he has said.');
+    const security = securityAmounts(ctx);
+    if (security && security.has(v.amount)) return no('The owner is talking about a SECURITY deposit of ' + eur(v.amount) + ': money held against damage and given back. It is not rent and must not be recorded as money received for the stay, or the stay would look paid. Put the amount on the stay instead (propose_stay, action update, deposit=...), and tell him in one sentence that the app keeps the amount of the security deposit on the stay but does not yet track when it is held or returned.');
     if (c.targetId) {
       const s = seenId(ctx, c.targetId, ['stay'], 'find_stays'); if (s.reject) return s;
       const before = await ctx.rpc('assistant_row', { p_table: 'bookings', p_id: c.targetId });

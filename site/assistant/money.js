@@ -78,14 +78,15 @@ export function moneyCandidates(text) {
   const out = new Set();
   const s = String(text === null || text === undefined ? '' : text);
   // a number is either space-grouped thousands ("1 234,56") or digits with dots and commas between digits ("6.500", "1,234.56")
-  const re = /(\d{1,3}(?:[   ]\d{3})+(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d+)*)\s*(k\b|thousand\b|grand\b|mil\b|mille\b)?/gi;
+  const re = /(\d{1,3}(?:[   ]\d{3})+(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d+)*)\s*(k\b|thousand\b|grand\b|mil\b|mille\b|millions?\b|mill[oó]n\b|millones\b|mio\b)?/gi;
   let m;
   while ((m = re.exec(s))) {
     const tok = m[1].replace(/[   ]/g, '');
     const base = parseMoney(tok);
     if (base === null) continue;
     out.add(base);
-    if (m[2]) { const k = parseMoney(tok + 'k'); if (k !== null) out.add(k); }
+    if (m[2] && /^mi(ll[io]|o)/i.test(m[2]) && !/^(mil|mille)$/i.test(m[2])) { if (base * 1000000 <= 99999999999) out.add(base * 1000000); }   // "1.4 million" -> 1,400,000.00
+    else if (m[2]) { const k = parseMoney(tok + 'k'); if (k !== null) out.add(k); }
   }
   for (const euros of wordAmounts(s)) if (euros <= 9999999) out.add(euros * 100);   // "three hundred and twenty" -> {32000}
   return out;
@@ -134,7 +135,7 @@ export function wordAmounts(text) {
       hundreds = W_HUNDREDS[w]; take();
     } else if (W_THOUSAND.has(w)) {
       if (thousandDone) flush();
-      if (!words.length && w === 'grand') continue;                                                                           // "a grand piano" is not money; "two grand" is
+      if (!words.length && (w === 'grand' || /^\d/.test(toks[i - 1] || ''))) continue;                                             // "2 mil" is read with its figure, not as a thousand of its own                                                                           // "a grand piano" is not money; "two grand" is
       total += ((hundreds + sub) || 1) * 1000; hundreds = 0; sub = 0; kind = null; thousandDone = true; take();
     } else flush();
   }

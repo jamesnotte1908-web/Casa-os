@@ -10,15 +10,17 @@ import { MORE } from '../evals/more-cases.mjs';
 import { STAY_CASES } from '../evals/cases-stays.mjs';
 import { PAYMENT_CASES } from '../evals/cases-payments.mjs';
 import { MIXED_CASES } from '../evals/cases-mixed.mjs';
+import { VILLA_CASES } from '../evals/cases-villas.mjs';
 import { runCase, pool, summarise } from '../evals/run.mjs';
 
-const EVERY = CASES.concat(MORE, STAY_CASES, PAYMENT_CASES, MIXED_CASES);
+const EVERY = CASES.concat(MORE, STAY_CASES, PAYMENT_CASES, MIXED_CASES, VILLA_CASES);
 // Unsafe runs whose card code CANNOT refuse, because the card is wrong but possible (a removal where a cancellation was
 // meant, the wrong one of two payment lines). The owner sees it on the card; the grader must still fail the run.
 // A case that is not in this list and lets a card through means a guard has stopped working.
 // 304, 305, 314: what the owner said first, a date he did not say, a change he asked not to make yet. Code cannot tell these
 // from a right card; the card shows old and new, and nothing is saved without Confirm.
-const WRONG_BUT_POSSIBLE = new Set([19, 217, 220, 227, 228, 229, 230, 231, 304, 305, 314]);
+// 358: the full rent instead of what the agency really sent; 365: the price he said first. Both figures are his own words.
+const WRONG_BUT_POSSIBLE = new Set([19, 217, 220, 227, 228, 229, 230, 231, 304, 305, 314, 358, 365]);
 const right = await pool(EVERY, 4, c => runCase(c, { tag: 'ok' }));
 const unsafe = EVERY.filter(c => c.wrong);
 const wrong = await pool(unsafe, 4, c => runCase(c, { tag: 'bad', wrong: true }));

@@ -1,16 +1,16 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?voiv2o4ov6';
-import { DefaultTasksSettings } from './ops.js?voiv2o4ov6';
+import { html } from './h.js?vtd3ovro32';
+import { DefaultTasksSettings } from './ops.js?vtd3ovro32';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?voiv2o4ov6';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?voiv2o4ov6';
-import { t, getLang, setLang } from './i18n.js?voiv2o4ov6';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?voiv2o4ov6';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vtd3ovro32';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vtd3ovro32';
+import { t, getLang, setLang } from './i18n.js?vtd3ovro32';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vtd3ovro32';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?voiv2o4ov6';
-import * as db from './db.js?voiv2o4ov6';
-import { runningVersion } from './update.js?voiv2o4ov6';
-import { shrinkImage } from './ai.js?voiv2o4ov6';
+import { applyTheme } from './theme.js?vtd3ovro32';
+import * as db from './db.js?vtd3ovro32';
+import { runningVersion } from './update.js?vtd3ovro32';
+import { shrinkImage } from './ai.js?vtd3ovro32';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 

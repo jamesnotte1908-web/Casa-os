@@ -1,12 +1,12 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?voiv2o4ov6';
+import { html } from './h.js?vtd3ovro32';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?voiv2o4ov6';
-import { Chips, KpiRows, DateField, fitText } from './ui.js?voiv2o4ov6';
-import { clashesFor } from './forms.js?voiv2o4ov6';
-import * as db from './db.js?voiv2o4ov6';
-import { turnoverFor, stayBundle } from './ops.js?voiv2o4ov6';
-import { t, tr } from './i18n.js?voiv2o4ov6';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vtd3ovro32';
+import { Chips, KpiRows, DateField, fitText } from './ui.js?vtd3ovro32';
+import { clashesFor } from './forms.js?vtd3ovro32';
+import * as db from './db.js?vtd3ovro32';
+import { turnoverFor, stayBundle } from './ops.js?vtd3ovro32';
+import { t, tr } from './i18n.js?vtd3ovro32';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 
 const live = list => list.filter(x => !x.deleted_at);

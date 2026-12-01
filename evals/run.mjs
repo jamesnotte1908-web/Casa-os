@@ -18,6 +18,7 @@ import { MORE } from './more-cases.mjs';
 import { STAY_CASES } from './cases-stays.mjs';
 import { PAYMENT_CASES } from './cases-payments.mjs';
 import { MIXED_CASES } from './cases-mixed.mjs';
+import { VILLA_CASES } from './cases-villas.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.pdf': 'application/pdf' };
@@ -113,7 +114,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const model = arg('model') || process.env.ANTHROPIC_CHAT_MODEL || 'claude-sonnet-5-5';
   const effort = arg('effort') || process.env.ANTHROPIC_EFFORT || 'medium';
   if (live && !process.env.ANTHROPIC_API_KEY) { console.error('Set ANTHROPIC_API_KEY in the environment for a live run (never in a file).'); process.exit(2); }
-  const cases = (arg('starter') ? CASES : CASES.concat(MORE, STAY_CASES, PAYMENT_CASES, MIXED_CASES)).filter(c => !only || only.includes(c.id)); // --starter: only the 30 of the master prompt and the conversation
+  const cases = (arg('starter') ? CASES : CASES.concat(MORE, STAY_CASES, PAYMENT_CASES, MIXED_CASES, VILLA_CASES)).filter(c => !only || only.includes(c.id)); // --starter: only the 30 of the master prompt and the conversation
   const jobs = []; for (let run = 1; run <= runs; run++) for (const c of cases) jobs.push({ c, run });
   const env = live ? { ANTHROPIC_CHAT_MODEL: model, ANTHROPIC_EFFORT: effort } : {};
   let done = 0;

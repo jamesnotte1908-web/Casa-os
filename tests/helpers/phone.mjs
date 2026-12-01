@@ -94,7 +94,7 @@ export async function boot(o) {
 
   const browser = await chromium.launch();
   const LOCALE = { en: 'en-GB', fr: 'fr-FR', es: 'es-ES' }[o.lang] || 'en-GB';
-  const context = await browser.newContext({ viewport: { width: o.width, height: o.height }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: LOCALE, timezoneId: 'Europe/Madrid',
+  const context = await browser.newContext({ viewport: { width: o.width, height: o.height }, deviceScaleFactor: o.scale || 1, isMobile: true, hasTouch: true, locale: LOCALE, timezoneId: 'Europe/Madrid',
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' });
   const ref = new URL(SB).hostname.split('.')[0];
   await context.addInitScript(([key, user, ws, tab, house, lang, today]) => {

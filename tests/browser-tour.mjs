@@ -19,7 +19,8 @@ const tables = Object.assign({}, d); delete tables.H;
 const problems = [];
 let shotN = 0;
 
-const app = await boot({ schema, lang, width: 390, height: 844, tab: 'today', house: 'all', tables });
+// a fifth argument "2x" takes the pictures at twice the size, for showing them to a person
+const app = await boot({ schema, lang, width: 390, height: 844, tab: 'today', house: 'all', tables, scale: process.argv[5] === '2x' ? 2 : 1 });
 const { page } = app;
 const settle = ms => page.waitForTimeout(ms || 450);
 // a picture of what is on screen now, and one more per screenful of the given scroller

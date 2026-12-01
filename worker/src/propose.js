@@ -121,6 +121,19 @@ const DIRECT_RE = /\b(direct\w*|direkt\w*|dirett\w*|no agency|without (an? )?age
 const PAY_Q_RE = /\b(rent|pay\w*|friends?|family|loyer|pai\w*|amis?|famille|alquiler|pag\w*|amig\w*|familia|miete|zahl\w*|freund\w*|familie|huur|betaal\w*|vriend\w*)\b/;
 const ORIGIN_Q_RE = /\b(agenc\w*|agentur\w*|agenzia|direct\w*|direkt\w*|dirett\w*|bureau)\b/;
 const NO_AGENCY = /^(none|direct|no|directo|aucune|ninguna)$/i;
+// An "agency" somebody once saved under the name "Direct" is not an agency to choose between: the question would read
+// "Direct" or "direct".
+const realAgencies = ctx => (ctx.pre.agencies || []).filter(a => !NO_AGENCY.test(String(a.name || '').trim()));
+// "96,000 direct": his own word for where the booking came from, so there is nothing to ask. Not "they paid me
+// directly" (that is about the money), and not when an agency on record is named in the same words: then it is not
+// clear which booking is the direct one, and the model has to say so itself.
+const SAID_DIRECT_RE = /\b(direct(ly|o|a|e|os|as|es|ement|amente)?|direkt|dirett[oa]|no agency|without (an? )?agency|not (through|via|with) (an? )?agency|sin agencia|sans agence|ohne agentur|zonder (bureau|agentschap))\b/;
+const PAID_DIRECT_RE = /\b(pa(y|ys|id|ying)|transfer\w*|sent|send\w*|wired?|pag\w*|vir\w*|uberw\w*|bezahl\w*|betaal\w*)( \w+){0,3} (direct\w*|direkt\w*|dirett\w*)\b/g;
+function saidDirect(ctx, said) {
+  const s = String(said || '').replace(PAID_DIRECT_RE, ' ');
+  if (!SAID_DIRECT_RE.test(s)) return false;
+  return !realAgencies(ctx).some(a => fold(a.name).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !FILLER.has(w)).some(w => s.includes(w)));
+}
 // Do the records already say this guest stays as friends or family? A contact whose role says so ("friend", "mum"),
 // or earlier stays under exactly this name that were all friends-or-family stays.
 // The same from what the turn already knows: guests whose stays were all friends-or-family stays, and people whose
@@ -152,17 +165,17 @@ export async function stayNeeds(ctx, v) {
     if (v.friend === undefined && !askedPay && await knownFriend(ctx, v.guest)) { friend = true; friendNote = v.guest + ' is on record as friends or family, so no rent is set. If this stay is paid, say so.'; }
     else if (!(RENT_OPEN_RE.test(said) || askedPay)) need.push('pay');
   }
-  if (!friend && ctx.pre.agencies.length) {
+  if (!friend && realAgencies(ctx).length) {
     let ok;
     if (v.agency !== undefined && !NO_AGENCY.test(v.agency)) { const a = ctx.pre.agencies.find(x => x.id === v.agency) || ctx.pre.agencies.find(x => fold(x.name) === fold(v.agency)); ok = askedOrigin || nameSaid(ctx, a ? a.name : v.agency); }
     else if (v.agency !== undefined || v.source !== undefined) ok = askedOrigin || DIRECT_RE.test(said);
-    else ok = askedOrigin; // asked, and his answer named no agency: direct
+    else ok = askedOrigin || saidDirect(ctx, said); // asked, and his answer named no agency: direct. Or he said "direct" himself.
     if (!ok) need.push('origin');
   }
   return { need, friend, friendNote };
 }
 function askForStay(ctx, v, need, villaMissing) {
-  const agencies = ctx.pre.agencies.map(a => a.name);
+  const agencies = realAgencies(ctx).map(a => a.name);
   ctx.turn.stayAsked = Object.assign(ctx.turn.stayAsked || {}, { origin: need.includes('origin') || (ctx.turn.stayAsked || {}).origin, pay: need.includes('pay') || (ctx.turn.stayAsked || {}).pay });
   const parts = [];
   if (villaMissing) parts.push('which villa (' + ctx.pre.villas.map(x => x.name).join(', ') + ')');
@@ -193,19 +206,30 @@ async function resolvePerson(ctx, value) {
   if (hits.length > 1) { hits.forEach(c => remember(ctx.turn, c.id, { kind: 'contact', table: 'contacts', unique: false, label: c.name, row: c })); return { reject: hits.length + ' contacts match "' + value + '": ' + hits.map(c => c.name + (c.role ? ' (' + c.role + ')' : '')).join(', ') + '. Call ask_choice with them as options.' }; }
   return { name: String(value), contactId: null };
 }
+// "I refunded the Webers 500": he named no villa, but he named the guest, and the stay looked up in this turn says
+// where the Webers are. That villa is in the records; nobody is guessing it. It only counts when every stay of that
+// guest that was looked up is in this one villa (the Webers in two villas: ask), and only for things that may also be
+// shared (an expense, a job, a note), never for a new stay.
+function villaOfNamedGuest(ctx, villaId) {
+  const said = fold(ctx.recentOwnerText);
+  const named = g => fold(g).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !FILLER.has(w)).some(w => new RegExp('(^|[^a-z0-9])' + w + 's?([^a-z0-9]|$)').test(said));
+  const stays = [...ctx.turn.seen.values()].filter(x => x.kind === 'stay' && x.row && x.row.house_id && named(x.row.guest));
+  return stays.length && stays.every(x => x.row.house_id === villaId) ? stays[0].row : null;
+}
 function villaFor(ctx, values, allowShared) {
   if (values.villa !== undefined) {
     if (allowShared && /^(shared|all|all villas|none|compartido|todas|partage|toutes)$/i.test(values.villa)) return { id: null, named: true };
     const v = resolveVilla(ctx, values.villa);
     if (!v) return no('villa must be a villa id from the list of villas' + (allowShared ? ', or "shared"' : '') + ': ' + ctx.pre.villas.map(x => x.name + ' = ' + x.id).join('; '));
     // In All villas the villa comes from the owner: his words, or a button he tapped. The model may not pick one for him.
-    if (!ctx.chatVilla && ctx.pre.villas.length > 1 && !villaNamed(ctx, v.id)) return no('The owner did not name ' + v.name + ' in his recent messages. ' + NO_VILLA(ctx) + (allowShared ? ' Add the option "Shared, all villas".' : ''));
-    return { id: v.id, named: true, other: !!(ctx.chatVilla && ctx.chatVilla.id !== v.id) };
+    const viaStay = allowShared && !ctx.chatVilla && !villaNamed(ctx, v.id) ? villaOfNamedGuest(ctx, v.id) : null;
+    if (!ctx.chatVilla && ctx.pre.villas.length > 1 && !villaNamed(ctx, v.id) && !viaStay) return no('The owner did not name ' + v.name + ' in his recent messages. ' + NO_VILLA(ctx) + (allowShared ? ' Add the option "Shared, all villas".' : ''));
+    return { id: v.id, named: true, other: !!(ctx.chatVilla && ctx.chatVilla.id !== v.id), viaStay };
   }
   if (ctx.chatVilla) return { id: ctx.chatVilla.id, named: false };
   return no(NO_VILLA(ctx) + (allowShared ? ' Add the option "Shared, all villas".' : ''));
 }
-const otherVillaNote = (ctx, v) => v.other ? ['This goes to ' + villaName(ctx, v.id) + ', not to this chat\'s villa ' + ctx.chatVilla.name + '.'] : [];
+const otherVillaNote = (ctx, v) => v.other ? ['This goes to ' + villaName(ctx, v.id) + ', not to this chat\'s villa ' + ctx.chatVilla.name + '.'] : v.viaStay ? ['Villa taken from the stay of ' + v.viaStay.guest + ': ' + villaName(ctx, v.id) + '.'] : [];
 
 // ------------------------------------------------------------------ stays
 async function stay(ctx, c) {
@@ -645,7 +669,7 @@ const BUILDERS = { propose_stay: stay, propose_payment: payment, propose_expense
 export function needlessStayQuestion(ctx, question, options) {
   const asked = ctx.turn.stayAsked || {};
   const opts = (options || []).map(fold);
-  const agencyNames = (ctx.pre.agencies || []).map(a => fold(a.name)).filter(Boolean);
+  const agencyNames = realAgencies(ctx).map(a => fold(a.name)).filter(Boolean);
   const aboutOrigin = agencyNames.length > 0 && opts.some(o => agencyNames.includes(o)) && opts.some(o => /^(direct\w*|direkt\w*|dirett\w*)$/.test(o));
   const aboutPay = opts.some(o => FRIEND_RE.test(o)) && opts.some(o => /\b(pay\w*|rent|pag\w*|alquiler|pai\w*|pay\w*|loyer|zahl\w*|miete|betaal\w*|huur)\b/.test(o));
   if (!aboutOrigin && !aboutPay) return null;
@@ -654,6 +678,8 @@ export function needlessStayQuestion(ctx, question, options) {
   const named = [...friendsOnRecord(ctx).entries()].find(([k]) => new RegExp('(^| )' + k.replace(/[^a-z0-9 ]/g, '') + '( |$)').test(said) || new RegExp('(^| )' + k.replace(/[^a-z0-9 ]/g, '') + '( |$)').test(q));
   if (named) return 'Do not ask this. ' + named[1] + ' is on record as friends or family: they do not pay and nobody brought them. Call propose_stay now with guest "' + named[1] + '", the villa and the dates the owner gave, and without rent, friend and agency. The app fills in the rest.';
   if (FRIEND_RE.test(said)) return 'Do not ask this. The owner himself called this guest family or a friend, or said they do not pay: that is the answer. Nobody brought them and they pay no rent. Call propose_stay now with friend=yes, the villa and the dates he gave, and without rent and agency.';
+  // "The Hendersons confirmed Casa Blanca, 96,000 direct" was answered with "Who brought the Hendersons' booking?"
+  if (aboutOrigin && !aboutPay && saidDirect(ctx, said)) return 'Do not ask this. The owner said the booking is direct: nobody brought it. Call propose_stay now with agency "none" and everything else he gave.';
   return null;
 }
 

@@ -55,9 +55,14 @@ function exchangeWords(turns) {
 }
 
 // every amount of money a piece of text states with a currency sign or word
+// One figure is digits with dots or commas BETWEEN digits ("6.500", "1,234.56"), or thousands set apart by spaces
+// ("185 000"). It may not begin inside another number or a date, and a comma or a space followed by more digits does not
+// glue two numbers together: "agosto de 2027, 160.000 euros" states 160.000, not 2027160.000 (which no lookup and no
+// owner had ever said, so a correct reply was sent back to the model as "invented").
+const FIGURE = '(?<![\\d.,/\\-])(\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?:[.,]\\d{1,2})?(?!\\d)|\\d+(?:[.,]\\d+)*)';
 export function statedAmounts(text) {
-  const out = []; const re = /(?:€|EUR)\s*(\d[\d.,   ]*\d|\d)|(\d[\d.,   ]*\d|\d)\s*(?:€|EUR\b|euros?\b)/gi; let m;
-  while ((m = re.exec(String(text || '')))) { const tok = (m[1] || m[2]).replace(/[   ]/g, '').replace(/[.,]+$/, ''); const c = parseMoney(tok); if (c !== null) out.push({ cents: Math.abs(c), text: m[0].trim() }); }
+  const out = []; const re = new RegExp('(?:€|EUR)\\s*' + FIGURE + '|' + FIGURE + '\\s*(?:€(?!\\d)|EUR\\b|euros?\\b)', 'gi'); let m;   // "in 2027 €185,000": that € belongs to the figure after it
+  while ((m = re.exec(String(text || '')))) { const tok = (m[1] || m[2]).replace(/[   ]/g, ''); const c = parseMoney(tok); if (c !== null) out.push({ cents: Math.abs(c), text: m[0].trim() }); }
   return out;
 }
 

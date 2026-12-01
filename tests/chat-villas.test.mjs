@@ -13,6 +13,7 @@ import { text, use, calls, lastResults, idsIn } from './stack/fake-anthropic.mjs
 import { LIMITS } from '../site/assistant/constants.js';
 import { moneyCandidates } from '../site/assistant/money.js';
 import { RULES } from '../worker/src/rules.js';
+import { statedAmounts } from '../worker/src/chat.js';
 
 let t, f;
 before(async () => { t = await chatStack({ name: 'villas' }); f = t.f; });
@@ -122,4 +123,80 @@ test('a season let above a million and an invoice above 200,000 are possible; a 
   assert.equal(b.proposals.length, 1); assert.equal(b.proposals[0].patch.gross_cents, 28500000);
   assert.match(RULES, /A security deposit \(held against damage and given back\) is not rent and never a payment/);
   assert.match(RULES, /goes into rent_per_night or rent_per_week of a new stay and the app works out the total/);
+});
+
+// ---- found by the third run with a stand-in model (48 answers, 1 December 2026) ----
+test('a year beside an amount is not read as part of the amount, so a correct reply is not sent back as "invented"', async () => {
+  const cents = s => statedAmounts(s).map(a => a.cents);
+  assert.deepEqual(cents('del 1 al 15 de agosto de 2027, 160.000 euros'), [16000000], 'it used to read 2027160.000');
+  assert.deepEqual(cents('from 1 June to 30 September 2027 185000 euros'), [18500000]);
+  assert.deepEqual(cents('3 July 2027 96.000 €'), [9600000]);
+  assert.deepEqual(cents('arrival 2027-07-03, 96000 EUR'), [9600000], 'not "03, 96000"');
+  assert.deepEqual(cents('in 2027 €185,000, in 2028 €190,000'), [18500000, 19000000], 'the € belongs to the figure after it');
+  // what was read correctly before still is
+  assert.deepEqual(cents('rent 185 000 €, 2 500 € paid, 1.234,56 € open, €1,200.50 and EUR 300'), [18500000, 250000, 123456, 120050, 30000]);
+  // end to end: the owner's own figure, restated beside the year, reaches him as written
+  await fresh();
+  let rounds = 0;
+  const said = 'Here is the booking card: Villa Sol, 1 to 15 August 2027, 160.000 euros, direct.';
+  const r = await t.say('Los García, Villa Sol, del 1 al 15 de agosto de 2027, 160.000 euros, directo',
+    [() => calls([stay({ villa: f.villa.sol, guest: 'García', arrival: '2027-08-01', departure: '2027-08-15', rent: '160000', agency: 'none' })]), () => { rounds++; return text(said); }, () => { rounds++; return text('SECOND TRY'); }]);
+  assert.equal(r.reply, said, 'no "App check" round and no stand-in sentence');
+  assert.equal(rounds, 1);
+  assert.equal(r.proposals[0].patch.rent_cents, 16000000);
+});
+
+test('"96,000 direct": nobody is asked who brought the booking', async () => {
+  await fresh();
+  let seen = [];
+  // the model asks all the same: refused, and told why
+  const a = await t.say('The Hendersons confirmed Casa Blanca from 3 to 17 July 2027, 96,000 direct, half now and half eight weeks before arrival',
+    [() => calls([use('ask_choice', { question: 'Who brought the Hendersons\' booking?', options: ['Direct', 'Ibiza Luxury', 'White Angel'] })]),
+      body => { seen = results(body); return calls([stay({ villa: f.villa.blanca, guest: 'Hendersons', arrival: '2027-07-03', departure: '2027-07-17', rent: '96000', status: 'confirmed' })]); }, () => text('Here is the booking card.')]);
+  assert.match(seen[0], /^REJECTED: Do not ask this\. The owner said the booking is direct/);
+  assert.equal(a.question, null, 'the question never reaches him');
+  // ... and a card with no agency on it is taken as direct, because he said so
+  assert.deepEqual(a.proposals.map(p => [p.tool + '.' + p.action, p.patch.rent_cents, p.patch.agency_id, p.patch.source_channel]), [['propose_stay.create', 9600000, null, 'direct']]);
+  // "paid me directly" is about the money, not about who brought the booking: the app still asks
+  await fresh();
+  const b = await t.say('The Okafors take Casa Blanca 3 to 10 September 2027 for 30,000, they paid me directly by transfer',
+    [() => calls([stay({ villa: f.villa.blanca, guest: 'Okafors', arrival: '2027-09-03', departure: '2027-09-10', rent: '30000' })]), body => { seen = results(body); return calls([use('ask_choice', { question: 'Did the Okafors book direct or through an agency?', options: ['Direct', 'Ibiza Luxury', 'White Angel'] })]); }]);
+  assert.match(seen[0], /^REJECTED: The owner has not said whether the booking came direct or through an agency/);
+  assert.equal(b.proposals.length, 0);
+  assert.ok(b.question && /direct or through an agency/.test(b.question.text), 'the question he needs is asked');
+  // an agency named in the same words: "direct" alone does not settle which booking is the direct one
+  await fresh();
+  const c = await t.say('Two bookings for Casa Blanca in October 2027: the Nilssons 2 to 9 for 20,000 direct, the Duponts 12 to 19 for 22,000 through Ibiza Luxury',
+    [() => calls([stay({ villa: f.villa.blanca, guest: 'Nilssons', arrival: '2027-10-02', departure: '2027-10-09', rent: '20000' })]), body => { seen = results(body); return text('Which of the two came through Ibiza Luxury?'); }]);
+  assert.match(seen[0], /^REJECTED: The owner has not said whether the booking came direct/, 'the model has to say which is which itself (agency "none")');
+});
+
+test('an expense about a guest he names may take the villa of that guest\'s stay; a villa nobody named still may not be picked', async () => {
+  await fresh();
+  let seen = [];
+  const a = await t.say('I refunded the Webers 500 because the air conditioning broke',
+    [() => calls([use('find_stays', { query: 'Weber' })]), () => calls([rec('propose_expense', 'create', '', { amount: '500', vendor: 'Weber', category: 'other', villa: f.villa.sol, description: 'Refund, air conditioning broke' })]), () => text('Here is the expense card for Villa Sol, where the Webers stay.')]);
+  assert.deepEqual(a.proposals.map(p => [p.tool, p.patch.house_id, p.patch.gross_cents]), [['propose_expense', f.villa.sol, 50000]], JSON.stringify(a));
+  assert.match(a.proposals[0].warnings.join(' '), /Villa taken from the stay of .*Weber.*: Villa Sol\./, 'and the card says where the villa came from');
+  // the same expense put on another villa: refused, the Webers are not there
+  await fresh();
+  const b = await t.say('I refunded the Webers 500 because the air conditioning broke',
+    [() => calls([use('find_stays', { query: 'Weber' })]), () => calls([rec('propose_expense', 'create', '', { amount: '500', vendor: 'Weber', category: 'other', villa: f.villa.roca })]), body => { seen = results(body); return text('Which villa is it for?'); }]);
+  assert.match(seen[0], /^REJECTED: The owner did not name Can Roca/);
+  assert.equal(b.proposals.length, 0);
+  // no guest looked up: as before
+  await fresh();
+  const c = await t.say('Paid the plumber 300 in cash',
+    [() => calls([rec('propose_expense', 'create', '', { amount: '300', vendor: 'Plumber', category: 'maintenance_repairs', villa: f.villa.sol, method: 'cash' })]), body => { seen = results(body); return text('Which villa is it for?'); }]);
+  assert.match(seen[0], /^REJECTED: The owner did not name Villa Sol/);
+  // a new stay never takes its villa this way
+  await fresh();
+  const d = await t.say('The Webers want to come again from 1 to 8 October 2027 for 9,000 direct',
+    [() => calls([use('find_stays', { query: 'Weber' })]), () => calls([stay({ villa: f.villa.sol, guest: 'Weber', arrival: '2027-10-01', departure: '2027-10-08', rent: '9000', agency: 'none' })]), body => { seen = results(body); return text('Which villa is it for?'); }]);
+  assert.match(seen[0], /^REJECTED: .*did not name Villa Sol/);
+  assert.equal(d.proposals.length, 0);
+});
+
+test('the instructions cover what the stand-in model found missing', () => {
+  for (const re of [/booking is direct .*agency "none", and no question/, /only sounds like one on the list/, /may take the villa of that guest's stay/, /Nothing in the app repeats by itself/, /Building work .* maintenance_repairs/, /Never make an expense for something still to be arranged/]) assert.match(RULES, re);
 });

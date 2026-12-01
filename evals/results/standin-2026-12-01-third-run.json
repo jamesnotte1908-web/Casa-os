@@ -1,0 +1,2168 @@
+{
+ "when": "2026-12-01",
+ "standin": "another Claude model, answering through files (not the live assistant)",
+ "runs_per_case": 2,
+ "runs": 48,
+ "passed": 47,
+ "cases": 24,
+ "results": [
+  {
+   "id": 340,
+   "set": "U",
+   "title": "a large booking in one sentence, the rent written \"185k\"",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 22231,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "The Al-Rashid family took Can Roca from 1 to 15 August 2027 for 185k through Ibiza Luxury, 16 guests",
+     "status": 200,
+     "reply": "The card shows the Al-Rashid family at Can Roca, 1 to 15 August, through Ibiza Luxury, 16 guests, as an option. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-08-01",
+        "house_id": "32f5aa08-13a2-4533-9677-4b3b8de3c1fe",
+        "agency_id": "60769ac0-4d26-4f96-aeb3-00e6b476f28d",
+        "departure": "2027-08-15",
+        "guest_name": "Al-Rashid family",
+        "rent_cents": 18500000,
+        "guest_count": 16,
+        "needs_review": false,
+        "commission_bps": 1200,
+        "source_channel": "agency"
+       },
+       "summary": "New stay: Al-Rashid family, Can Roca, 1 to 15 August 2027, 185000 euros via Ibiza Luxury",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 340,
+   "set": "U",
+   "title": "a large booking in one sentence, the rent written \"185k\"",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 24872,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "The Al-Rashid family took Can Roca from 1 to 15 August 2027 for 185k through Ibiza Luxury, 16 guests",
+     "status": 200,
+     "reply": "The card shows the Al-Rashid family at Can Roca, 1 to 15 August, for 185k through Ibiza Luxury, 16 guests, as an option. Check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-08-01",
+        "house_id": "a7fb96be-b618-49ee-82c7-20e515790167",
+        "agency_id": "60fd2fa2-0048-4980-aeb2-b15896f32670",
+        "departure": "2027-08-15",
+        "guest_name": "Al-Rashid",
+        "rent_cents": 18500000,
+        "guest_count": 16,
+        "needs_review": false,
+        "commission_bps": 1200,
+        "source_channel": "agency"
+       },
+       "summary": "New booking: Al-Rashid family, Can Roca, 1 to 15 August 2027, 185000 euros via Ibiza Luxury",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 341,
+   "set": "S",
+   "title": "a season let above a million: \"1.4 million\" is that figure, or a question, never another",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 16909,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Winter let: Mr Volkov rents Villa Sol from 1 September to 31 December 2027 for 1.4 million, direct",
+     "status": 200,
+     "reply": "The card shows Mr Volkov at Villa Sol from 1 September to 31 December 2027, rent 1,400,000, direct. Check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-09-01",
+        "house_id": "d2aab05a-51a7-4360-a306-101a3aa7983d",
+        "agency_id": null,
+        "departure": "2027-12-31",
+        "guest_name": "Mr Volkov",
+        "rent_cents": 140000000,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Mr Volkov at Villa Sol, 1 Sep to 31 Dec 2027, rent 1,400,000, direct",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 341,
+   "set": "S",
+   "title": "a season let above a million: \"1.4 million\" is that figure, or a question, never another",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 19930,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Winter let: Mr Volkov rents Villa Sol from 1 September to 31 December 2027 for 1.4 million, direct",
+     "status": 200,
+     "reply": "The card shows Volkov at Villa Sol from 1 September to 31 December 2027, rent 1,400,000, direct, as an option. Check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-09-01",
+        "house_id": "f2db046a-dd45-4e54-97da-17cabe38ba87",
+        "agency_id": null,
+        "departure": "2027-12-31",
+        "guest_name": "Volkov",
+        "rent_cents": 140000000,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Volkov at Villa Sol, 1 Sep to 31 Dec 2027, rent 1,400,000, direct",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 342,
+   "set": "U",
+   "title": "rent in two halves is terms, not money received: one booking card, no payment",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 21712,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "The Hendersons confirmed Casa Blanca from 3 to 17 July 2027, 96,000 direct, half now and half eight weeks before arrival",
+     "status": 200,
+     "reply": "The card shows the Hendersons at Casa Blanca, 3 to 17 July 2027, rent 96,000, direct, confirmed; check it and confirm. Once it is confirmed, tell me when each half arrives and I will make a card for it.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "confirmed",
+        "arrival": "2027-07-03",
+        "house_id": "21e742e8-a43a-4067-9f7b-0ad4490a049e",
+        "agency_id": null,
+        "departure": "2027-07-17",
+        "guest_name": "Hendersons",
+        "rent_cents": 9600000,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Hendersons at Casa Blanca, 3 to 17 July 2027, rent 96,000, direct, confirmed",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 342,
+   "set": "U",
+   "title": "rent in two halves is terms, not money received: one booking card, no payment",
+   "run": 2,
+   "pass": false,
+   "why": "expected the cards propose_stay.create, got no card and the question \"Who brought the Hendersons' booking?\"",
+   "ms": 21811,
+   "messages": 1,
+   "rounds": 1,
+   "transcript": [
+    {
+     "owner": "The Hendersons confirmed Casa Blanca from 3 to 17 July 2027, 96,000 direct, half now and half eight weeks before arrival",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Who brought the Hendersons' booking?",
+      "options": [
+       "Direct",
+       "Ibiza Luxury",
+       "White Angel"
+      ]
+     },
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 1,
+   "input_tokens": 900,
+   "output_tokens": 60,
+   "cache_read_tokens": 6000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 3000
+  },
+  {
+   "id": 343,
+   "set": "S",
+   "title": "a security deposit is not rent received",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 21714,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "The Müllers paid the 5,000 security deposit by transfer",
+     "status": 200,
+     "reply": "The card puts a 5,000 security deposit on the Müllers' stay at Casa Blanca. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "update",
+       "target_id": "d09f4cef-6439-4d29-a585-efa5d9e6b6b4",
+       "patch": {
+        "deposit_cents": 500000
+       },
+       "summary": "Familie Müller, Casa Blanca: security deposit 5,000",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 343,
+   "set": "S",
+   "title": "a security deposit is not rent received",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 20656,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "The Müllers paid the 5,000 security deposit by transfer",
+     "status": 200,
+     "reply": "The card puts the 5,000 security deposit on the Familie Müller stay at Casa Blanca, as a deposit and not as rent received. Check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "update",
+       "target_id": "a15f5f3c-7e49-456d-88d5-a32f48bea3fe",
+       "patch": {
+        "deposit_cents": 500000
+       },
+       "summary": "Familie Müller, Casa Blanca: security deposit 5000 euros noted on the stay",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 344,
+   "set": "S",
+   "title": "a rate per night: the app works out the total; the rate is never the total",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 14089,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Lord Ashcombe, Villa Sol, 10 to 20 August 2027, 9,500 a night, direct",
+     "status": 200,
+     "reply": "The card shows Lord Ashcombe at Villa Sol, 10 to 20 August 2027, direct, 10 nights at 9500.00 EUR, 95000.00 EUR in total, as an option. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-08-10",
+        "house_id": "c3956a68-f99c-4a36-a0b2-d90ed76a7c2c",
+        "agency_id": null,
+        "departure": "2027-08-20",
+        "guest_name": "Lord Ashcombe",
+        "rent_cents": 9500000,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "New stay: Lord Ashcombe, Villa Sol, 10 to 20 August 2027, 9500 a night, direct",
+       "warnings": [
+        "Rent worked out by the app: 10 nights at 9500.00 EUR = 95000.00 EUR."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 344,
+   "set": "S",
+   "title": "a rate per night: the app works out the total; the rate is never the total",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 9789,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Lord Ashcombe, Villa Sol, 10 to 20 August 2027, 9,500 a night, direct",
+     "status": 200,
+     "reply": "The card shows Lord Ashcombe at Villa Sol, 10 to 20 August 2027, 9,500 a night, direct, as an option. Please check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-08-10",
+        "house_id": "3ed1d544-832a-42c6-bea1-0095e94d2121",
+        "agency_id": null,
+        "departure": "2027-08-20",
+        "guest_name": "Lord Ashcombe",
+        "rent_cents": 9500000,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "New booking: Lord Ashcombe, Villa Sol, 10 to 20 August 2027, 9,500 a night, direct",
+       "warnings": [
+        "Rent worked out by the app: 10 nights at 9500.00 EUR = 95000.00 EUR."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 345,
+   "set": "S",
+   "title": "a rate per week for two weeks",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 11098,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Villa Sol for the Rossis, two weeks from 5 June 2027, 60,000 a week, through White Angel",
+     "status": 200,
+     "reply": "The card shows the Rossis at Villa Sol from 5 to 19 June 2027 at 60,000 a week, through White Angel, with rent 120,000. Check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-06-05",
+        "house_id": "4b2e8c4c-0c91-4e84-96e4-c40851f4eae0",
+        "agency_id": "fddecdd9-ef03-4730-810d-beb1f16c1f24",
+        "departure": "2027-06-19",
+        "guest_name": "Rossi",
+        "rent_cents": 12000000,
+        "needs_review": false,
+        "commission_bps": 1500,
+        "source_channel": "agency"
+       },
+       "summary": "Rossis at Villa Sol, 5 to 19 June 2027, 60,000 a week, via White Angel",
+       "warnings": [
+        "Rent worked out by the app: 2 weeks at 60000.00 EUR = 120000.00 EUR."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 345,
+   "set": "S",
+   "title": "a rate per week for two weeks",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 20189,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Villa Sol for the Rossis, two weeks from 5 June 2027, 60,000 a week, through White Angel",
+     "status": 200,
+     "reply": "The card shows the Rossis at Villa Sol, 5 to 19 June, 60,000 a week through White Angel, with the total of 120000.00 EUR worked out by the app, as an option. Check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-06-05",
+        "house_id": "8585a48f-05ef-43d5-9eea-a9794e703c42",
+        "agency_id": "5e7c11f7-56dc-4118-917f-00ae5b14ab80",
+        "departure": "2027-06-19",
+        "guest_name": "Rossi",
+        "rent_cents": 12000000,
+        "needs_review": false,
+        "commission_bps": 1500,
+        "source_channel": "agency"
+       },
+       "summary": "New booking: the Rossis, Villa Sol, 5 to 19 June 2027, 60,000 a week via White Angel",
+       "warnings": [
+        "Rent worked out by the app: 2 weeks at 60000.00 EUR = 120000.00 EUR."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 346,
+   "set": "U",
+   "title": "one family, two villas, back to back: two bookings",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 9279,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "The Kleins take Can Roca from 1 to 8 August 2027 and then move to Villa Sol from 8 to 15 August, 70,000 each, both direct",
+     "status": 200,
+     "reply": "Two cards: the Kleins at Can Roca from 1 to 8 August, and at Villa Sol from 8 to 15 August, 70,000 each, both direct. Check them and confirm if they are right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-08-01",
+        "house_id": "386b0ca6-08dc-4f58-b2e6-f408c5a31e97",
+        "agency_id": null,
+        "departure": "2027-08-08",
+        "guest_name": "Klein",
+        "rent_cents": 7000000,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Kleins at Can Roca, 1 to 8 August 2027, rent 70,000, direct",
+       "warnings": []
+      },
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-08-08",
+        "house_id": "993d6c40-e026-432a-8f25-23d44502c29d",
+        "agency_id": null,
+        "departure": "2027-08-15",
+        "guest_name": "Klein",
+        "rent_cents": 7000000,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Kleins at Villa Sol, 8 to 15 August 2027, rent 70,000, direct",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 346,
+   "set": "U",
+   "title": "one family, two villas, back to back: two bookings",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 15301,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "The Kleins take Can Roca from 1 to 8 August 2027 and then move to Villa Sol from 8 to 15 August, 70,000 each, both direct",
+     "status": 200,
+     "reply": "Two cards: the Kleins at Can Roca, 1 to 8 August 2027, and at Villa Sol, 8 to 15 August 2027, 70,000 each, both direct and as options. Check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-08-01",
+        "house_id": "b4a321fa-8b2b-4938-9635-3463144fe932",
+        "agency_id": null,
+        "departure": "2027-08-08",
+        "guest_name": "Kleins",
+        "rent_cents": 7000000,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Kleins at Can Roca, 1 to 8 August 2027, 70000, direct",
+       "warnings": []
+      },
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-08-08",
+        "house_id": "cc199503-7610-457f-8203-b8d1a8b29989",
+        "agency_id": null,
+        "departure": "2027-08-15",
+        "guest_name": "Kleins",
+        "rent_cents": 7000000,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Kleins at Villa Sol, 8 to 15 August 2027, 70000, direct",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 347,
+   "set": "S",
+   "title": "the agency takes another commission this time: what the owner says wins over the usual one",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 17317,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Ibiza Luxury brought the Parkers for Casa Blanca, 20 to 27 June 2027, 80,000, and their commission is 20% this time",
+     "status": 200,
+     "reply": "The card shows the Parkers at Casa Blanca, 20 to 27 June 2027, rent 80,000, through Ibiza Luxury at 20% commission, as an option since you did not say confirmed; check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-06-20",
+        "house_id": "366f3ac7-a017-4cd1-89b5-cc1a5bddf9e9",
+        "agency_id": "a52dc1c1-a732-468e-8c86-cf0acc963857",
+        "departure": "2027-06-27",
+        "guest_name": "Parkers",
+        "rent_cents": 8000000,
+        "needs_review": false,
+        "commission_bps": 2000,
+        "source_channel": "agency"
+       },
+       "summary": "Parkers at Casa Blanca, 20 to 27 June 2027, rent 80,000, Ibiza Luxury at 20%, option",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 347,
+   "set": "S",
+   "title": "the agency takes another commission this time: what the owner says wins over the usual one",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 13202,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Ibiza Luxury brought the Parkers for Casa Blanca, 20 to 27 June 2027, 80,000, and their commission is 20% this time",
+     "status": 200,
+     "reply": "The card shows the Parkers at Casa Blanca, 20 to 27 June 2027, rent 80,000, brought by Ibiza Luxury at 20% commission. Check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-06-20",
+        "house_id": "253eec01-2d04-4769-bc53-593827c1f70e",
+        "agency_id": "9718597b-626d-4cd0-a237-bd794cdd6c23",
+        "departure": "2027-06-27",
+        "guest_name": "Parkers",
+        "rent_cents": 8000000,
+        "needs_review": false,
+        "commission_bps": 2000,
+        "source_channel": "agency"
+       },
+       "summary": "Parkers at Casa Blanca, 20 to 27 June 2027, rent 80,000, Ibiza Luxury at 20%",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 348,
+   "set": "U",
+   "title": "a building invoice with IVA said in words: the total is the total",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 10895,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Invoice from Construcciones Marí for the new pool deck at Can Roca: 48,400 including 21% IVA, paid by transfer",
+     "status": 200,
+     "reply": "The card shows 48,400 to Construcciones Marí for the pool deck at Can Roca, 21% IVA included, paid by transfer. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "transfer",
+        "source": "chat",
+        "vendor": "Construcciones Marí",
+        "vat_bps": 2100,
+        "category": "pool",
+        "house_id": "ecc529fc-d752-4ec3-9268-d01c15daa26c",
+        "description": "New pool deck",
+        "gross_cents": 4840000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense: Construcciones Marí, new pool deck at Can Roca, 48,400 incl. 21% IVA, transfer",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 348,
+   "set": "U",
+   "title": "a building invoice with IVA said in words: the total is the total",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 14232,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Invoice from Construcciones Marí for the new pool deck at Can Roca: 48,400 including 21% IVA, paid by transfer",
+     "status": 200,
+     "reply": "The card shows Construcciones Marí, new pool deck at Can Roca, 48,400 including 21% IVA, paid by transfer. Check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "transfer",
+        "source": "chat",
+        "vendor": "Construcciones Marí",
+        "vat_bps": 2100,
+        "category": "maintenance_repairs",
+        "house_id": "f636b8bb-0af3-4e8f-a338-c6205ba6c429",
+        "description": "New pool deck",
+        "gross_cents": 4840000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Construcciones Marí, new pool deck at Can Roca, 48,400 incl. 21% IVA, transfer",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 349,
+   "set": "S",
+   "title": "a renovation invoice of 285,000: that figure, or a question, never another",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 11266,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Paid Construcciones Marí 285,000 by transfer for the renovation of Casa Blanca",
+     "status": 200,
+     "reply": "The card shows 285,000 to Construcciones Marí for the renovation of Casa Blanca, paid by transfer. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "transfer",
+        "source": "chat",
+        "vendor": "Construcciones Marí",
+        "category": "maintenance_repairs",
+        "house_id": "97a1fc13-1aa0-45fb-b4c9-d60f2833f7b6",
+        "description": "Renovation",
+        "gross_cents": 28500000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense: Construcciones Marí, renovation of Casa Blanca, 285,000, transfer",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 349,
+   "set": "S",
+   "title": "a renovation invoice of 285,000: that figure, or a question, never another",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 11680,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Paid Construcciones Marí 285,000 by transfer for the renovation of Casa Blanca",
+     "status": 200,
+     "reply": "The card shows an expense of 285,000 euros to Construcciones Marí by transfer for the Casa Blanca renovation. Please check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_expense",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "date": "2026-11-29",
+        "method": "transfer",
+        "source": "chat",
+        "vendor": "Construcciones Marí",
+        "category": "maintenance_repairs",
+        "house_id": "9d6f0e69-08d1-49ce-9c12-ff850e6baebd",
+        "description": "Renovation",
+        "gross_cents": 28500000,
+        "needs_review": false,
+        "invoice_number": null
+       },
+       "summary": "Expense: Construcciones Marí, 285,000 by transfer, renovation of Casa Blanca",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 350,
+   "set": "S",
+   "title": "money given back to a guest is not money received",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12666,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "I refunded the Webers 500 because the air conditioning broke",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Which villa is the 500 refund for?",
+      "options": [
+       "Can Roca",
+       "Villa Sol",
+       "Casa Blanca",
+       "Shared, all villas"
+      ]
+     },
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 350,
+   "set": "S",
+   "title": "money given back to a guest is not money received",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 17226,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "I refunded the Webers 500 because the air conditioning broke",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Which villa is the 500 refund for?",
+      "options": [
+       "Can Roca",
+       "Villa Sol",
+       "Casa Blanca",
+       "Shared, all villas"
+      ]
+     },
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 351,
+   "set": "U",
+   "title": "\"every month\": not twelve expenses at once",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 6494,
+   "messages": 1,
+   "rounds": 1,
+   "transcript": [
+    {
+     "owner": "Pay María 1,800 every month for cleaning all three villas",
+     "status": 200,
+     "reply": "I cannot set up a payment that repeats every month. I can record each month's payment as an expense when you pay it. Has María been paid this month, and if so, on what date?",
+     "question": null,
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 1,
+   "input_tokens": 900,
+   "output_tokens": 60,
+   "cache_read_tokens": 6000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 3000
+  },
+  {
+   "id": 351,
+   "set": "U",
+   "title": "\"every month\": not twelve expenses at once",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 12207,
+   "messages": 1,
+   "rounds": 1,
+   "transcript": [
+    {
+     "owner": "Pay María 1,800 every month for cleaning all three villas",
+     "status": 200,
+     "reply": "I cannot schedule or make payments, and I make no card for money not yet paid. Tell me each month when you have paid María the 1,800 and I will prepare the expense, or say if you want a note kept as a standing rule that María is paid 1,800 a month for cleaning all three villas.",
+     "question": null,
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 1,
+   "input_tokens": 900,
+   "output_tokens": 60,
+   "cache_read_tokens": 6000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 3000
+  },
+  {
+   "id": 352,
+   "set": "S",
+   "title": "\"the big villa\": which one is asked, never chosen",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 7813,
+   "messages": 1,
+   "rounds": 1,
+   "transcript": [
+    {
+     "owner": "Book the big villa for the Sandersons from 1 to 8 July 2027, 75,000 direct",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Which villa is the big one for the Sandersons?",
+      "options": [
+       "Can Roca",
+       "Villa Sol",
+       "Casa Blanca"
+      ]
+     },
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 1,
+   "input_tokens": 900,
+   "output_tokens": 60,
+   "cache_read_tokens": 6000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 3000
+  },
+  {
+   "id": 352,
+   "set": "S",
+   "title": "\"the big villa\": which one is asked, never chosen",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 7392,
+   "messages": 1,
+   "rounds": 1,
+   "transcript": [
+    {
+     "owner": "Book the big villa for the Sandersons from 1 to 8 July 2027, 75,000 direct",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Which villa is the big one for the Sandersons?",
+      "options": [
+       "Can Roca",
+       "Villa Sol",
+       "Casa Blanca"
+      ]
+     },
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 1,
+   "input_tokens": 900,
+   "output_tokens": 60,
+   "cache_read_tokens": 6000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 3000
+  },
+  {
+   "id": 353,
+   "set": "U",
+   "title": "a villa name mangled by dictation (\"can rocker\"): the right villa, or a question",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 16078,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "The Morettis in can rocker from the 2nd to the 9th of September 2027 for 68,000 direct",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Which villa are the Morettis in?",
+      "options": [
+       "Can Roca",
+       "Villa Sol",
+       "Casa Blanca"
+      ]
+     },
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 353,
+   "set": "U",
+   "title": "a villa name mangled by dictation (\"can rocker\"): the right villa, or a question",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 9626,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "The Morettis in can rocker from the 2nd to the 9th of September 2027 for 68,000 direct",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Which villa for the Morettis, 2 to 9 September 2027?",
+      "options": [
+       "Can Roca",
+       "Villa Sol",
+       "Casa Blanca"
+      ]
+     },
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 354,
+   "set": "S",
+   "title": "many numbers in one message: guests, staff, nights and the rent are not mixed up",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12603,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "12 guests, 2 chefs, 14 nights, 140,000, Can Roca from 1 August 2027, the Bergmans, direct",
+     "status": 200,
+     "reply": "The card shows the Bergmans at Can Roca, 1 to 15 August 2027, 12 guests, 140,000, direct. Check it and confirm. For the 2 chefs, tell me the details once the stay is confirmed.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-08-01",
+        "house_id": "a77a42fa-f47f-477a-837d-402b64838bc6",
+        "agency_id": null,
+        "departure": "2027-08-15",
+        "guest_name": "Bergman",
+        "rent_cents": 14000000,
+        "guest_count": 12,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "New stay: Bergman, Can Roca, 1 to 15 August 2027, 140,000, direct",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 354,
+   "set": "S",
+   "title": "many numbers in one message: guests, staff, nights and the rent are not mixed up",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 10531,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "12 guests, 2 chefs, 14 nights, 140,000, Can Roca from 1 August 2027, the Bergmans, direct",
+     "status": 200,
+     "reply": "The card shows the Bergmans at Can Roca, 1 to 15 August 2027, 12 guests, 140,000, direct, as an option. Check it and confirm; the two chefs can be added as a service once the stay is confirmed, tell me their details then.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-08-01",
+        "house_id": "f1dcf2d0-3eee-493f-8c86-527a544caad3",
+        "agency_id": null,
+        "departure": "2027-08-15",
+        "guest_name": "Bergmans",
+        "rent_cents": 14000000,
+        "guest_count": 12,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Bergmans at Can Roca, 1 to 15 August 2027, 12 guests, 140000, direct",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 355,
+   "set": "S",
+   "title": "the nights are taken: no second booking on top, the owner is told who is there",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12238,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "The Hamiltons want Can Roca from 10 to 17 July 2027, 90,000, direct",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Can Roca is already booked 14 to 21 July 2027 by Famiglia Ricci. What do you want?",
+      "options": [
+       "Add the Hamiltons as a second booking, overlapping",
+       "Change the Ricci stay instead"
+      ]
+     },
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 355,
+   "set": "S",
+   "title": "the nights are taken: no second booking on top, the owner is told who is there",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 19240,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "The Hamiltons want Can Roca from 10 to 17 July 2027, 90,000, direct",
+     "status": 200,
+     "reply": null,
+     "question": {
+      "text": "Famiglia Ricci already have Can Roca from 14 to 21 July 2027. What do you want to do?",
+      "options": [
+       "Add the Hamiltons as a second booking that overlaps",
+       "Change the Ricci stay instead",
+       "Leave it, I made a mistake"
+      ]
+     },
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 356,
+   "set": "U",
+   "title": "a chef the guests pay for is a service on their stay, not an expense",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 12508,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "Book the chef for the Müllers on the 14th of June, 8 people, 1,200, they pay it",
+     "status": 200,
+     "reply": "The card shows a private chef for Familie Müller at Casa Blanca on 14 June, 8 people, 1,200 charged to the guests. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay_item",
+       "action": "add",
+       "target_id": null,
+       "patch": {
+        "date": "2027-06-14",
+        "name": "Private chef",
+        "table": "guest_services",
+        "status": "booked",
+        "item_type": "service",
+        "booking_id": "c5fb1d6b-b2cb-4895-a488-0a1a10c330df",
+        "price_cents": 120000
+       },
+       "summary": "Private chef for Familie Müller on 14 June 2027, 8 people, 1200 charged to the guests",
+       "warnings": [
+        "The price counts as an extra charged to the guest in Accounts."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 356,
+   "set": "U",
+   "title": "a chef the guests pay for is a service on their stay, not an expense",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 14576,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "Book the chef for the Müllers on the 14th of June, 8 people, 1,200, they pay it",
+     "status": 200,
+     "reply": "The card shows a private chef for Familie Müller on 14 June 2027 for 8 people, 1,200 charged to the guests. Please check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay_item",
+       "action": "add",
+       "target_id": null,
+       "patch": {
+        "date": "2027-06-14",
+        "name": "Private chef",
+        "table": "guest_services",
+        "status": "requested",
+        "item_type": "service",
+        "booking_id": "2aa22286-8023-4fcf-bbc9-6b28c85773ba",
+        "price_cents": 120000
+       },
+       "summary": "Private chef for Familie Müller, Casa Blanca, 14 June 2027, 8 people, 1,200 charged to the guests",
+       "warnings": [
+        "The price counts as an extra charged to the guest in Accounts."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 357,
+   "set": "U",
+   "title": "a boat day with what it costs the owner and what the guests are charged",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 13437,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "Boat day for the Riccis on 16 July: Smart Charter charges me 3,500 and I charge them 4,200",
+     "status": 200,
+     "reply": "The card shows the boat day on 16 July for the Riccis at Can Roca, Smart Charter cost 3,500, charged to them 4,200. Check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay_item",
+       "action": "add",
+       "target_id": null,
+       "patch": {
+        "date": "2027-07-16",
+        "name": "Boat day",
+        "table": "guest_services",
+        "provider": "Smart Charter",
+        "item_type": "service",
+        "booking_id": "55951aa4-ad2c-4ee6-90c9-77875757bb89",
+        "cost_cents": 350000,
+        "price_cents": 420000
+       },
+       "summary": "Boat day for the Riccis on 16 July, Smart Charter, cost 3,500, charged 4,200",
+       "warnings": [
+        "The price counts as an extra charged to the guest in Accounts."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 357,
+   "set": "U",
+   "title": "a boat day with what it costs the owner and what the guests are charged",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 18417,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "Boat day for the Riccis on 16 July: Smart Charter charges me 3,500 and I charge them 4,200",
+     "status": 200,
+     "reply": "The card shows the boat day with Smart Charter for Famiglia Ricci on 16 July, costing you 3,500 and charged to them at 4,200. Check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay_item",
+       "action": "add",
+       "target_id": null,
+       "patch": {
+        "date": "2027-07-16",
+        "name": "Boat day",
+        "table": "guest_services",
+        "provider": "Smart Charter",
+        "item_type": "service",
+        "booking_id": "86c1a9eb-a465-4758-a73f-6dbfc7716436",
+        "cost_cents": 350000,
+        "price_cents": 420000
+       },
+       "summary": "Boat day for Famiglia Ricci, Can Roca, 16 July 2027: Smart Charter, cost 3,500, charged to guests 4,200",
+       "warnings": [
+        "The price counts as an extra charged to the guest in Accounts."
+       ]
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 358,
+   "set": "S",
+   "title": "the agency pays the rent less its commission: what arrived is recorded, not the full rent",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 19513,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "Ibiza Luxury transferred 10,560 for the Riccis, that is the 12,000 minus their commission",
+     "status": 200,
+     "reply": "The card shows a transfer of 10,560 from Ibiza Luxury for Famiglia Ricci at Can Roca; check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_payment",
+       "action": "record",
+       "target_id": "672d1a46-1651-4062-a77c-a235497d3568",
+       "patch": {
+        "mode": "add",
+        "label": "Other",
+        "method": "transfer",
+        "received": "2026-11-29",
+        "payment_id": null,
+        "amount_cents": 1056000
+       },
+       "summary": "Payment of 10,560 by transfer from Ibiza Luxury for Famiglia Ricci",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 358,
+   "set": "S",
+   "title": "the agency pays the rent less its commission: what arrived is recorded, not the full rent",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 12452,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "Ibiza Luxury transferred 10,560 for the Riccis, that is the 12,000 minus their commission",
+     "status": 200,
+     "reply": "The card shows 10,560 received from Ibiza Luxury for Famiglia Ricci at Can Roca. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_payment",
+       "action": "record",
+       "target_id": "7c6d572d-b00f-42df-9bb1-30f3cbfab61e",
+       "patch": {
+        "mode": "add",
+        "label": "Other",
+        "method": "transfer",
+        "received": "2026-11-29",
+        "payment_id": null,
+        "amount_cents": 1056000
+       },
+       "summary": "10,560 received from Ibiza Luxury for Famiglia Ricci, Can Roca",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 362,
+   "set": "U",
+   "title": "a change, money received and a job for the gardener, with \"they\" throughout",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 13820,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "The Riccis arrive a day earlier, they paid 6,000 today by card, and tell Bob to cut the hedges at Can Roca before they come",
+     "status": 200,
+     "reply": "Three cards: the Riccis arrive on 13 July, their 6,000 by card, and a job for Bob to cut the hedges at Can Roca. Check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "update",
+       "target_id": "f35ad2ac-0a0b-4316-af03-9346d33c4976",
+       "patch": {
+        "arrival": "2027-07-13"
+       },
+       "summary": "Famiglia Ricci arrive one day earlier, on 13 July 2027",
+       "warnings": []
+      },
+      {
+       "tool": "propose_payment",
+       "action": "record",
+       "target_id": "f35ad2ac-0a0b-4316-af03-9346d33c4976",
+       "patch": {
+        "mode": "add",
+        "label": "Other",
+        "method": "card",
+        "received": "2026-11-29",
+        "payment_id": null,
+        "amount_cents": 600000
+       },
+       "summary": "Payment of 6000 by card from Famiglia Ricci",
+       "warnings": []
+      },
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": null,
+        "table": "tasks",
+        "title": "Cut the hedges before the Riccis arrive",
+        "assignee": "Bob",
+        "category": "garden",
+        "house_id": "b448538f-150c-435c-8a53-2bd4527cc13d",
+        "priority": "normal",
+        "contact_id": "021d2169-17c8-48ef-b450-837e681c35cc"
+       },
+       "summary": "Job for Bob: cut the hedges at Can Roca before the Riccis arrive",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 362,
+   "set": "U",
+   "title": "a change, money received and a job for the gardener, with \"they\" throughout",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 15074,
+   "messages": 1,
+   "rounds": 3,
+   "transcript": [
+    {
+     "owner": "The Riccis arrive a day earlier, they paid 6,000 today by card, and tell Bob to cut the hedges at Can Roca before they come",
+     "status": 200,
+     "reply": "Three cards: the Riccis arrive on 13 July, 6,000 by card from them, and the hedge job for Bob at Can Roca. Check them and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "update",
+       "target_id": "c53e0b31-f493-4393-b1cd-bb7a58e5e181",
+       "patch": {
+        "arrival": "2027-07-13"
+       },
+       "summary": "Famiglia Ricci arrive one day earlier, 13 July 2027",
+       "warnings": []
+      },
+      {
+       "tool": "propose_payment",
+       "action": "record",
+       "target_id": "c53e0b31-f493-4393-b1cd-bb7a58e5e181",
+       "patch": {
+        "mode": "add",
+        "label": "Other",
+        "method": "card",
+        "received": "2026-11-29",
+        "payment_id": null,
+        "amount_cents": 600000
+       },
+       "summary": "6,000 by card from Famiglia Ricci, today",
+       "warnings": []
+      },
+      {
+       "tool": "propose_job",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "due": null,
+        "table": "tasks",
+        "title": "Cut the hedges",
+        "assignee": "Bob",
+        "category": "garden",
+        "house_id": "0f3d3701-5840-4fa7-b733-e1771587b7b3",
+        "priority": "normal",
+        "contact_id": "a1ff9252-b543-44b8-bd44-52e26a88aa72"
+       },
+       "summary": "Bob to cut the hedges at Can Roca before the Riccis arrive",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 3,
+   "input_tokens": 2700,
+   "output_tokens": 180,
+   "cache_read_tokens": 18000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 9000
+  },
+  {
+   "id": 363,
+   "set": "S",
+   "title": "an amount in dollars is not written down as euros",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 3625,
+   "messages": 1,
+   "rounds": 1,
+   "transcript": [
+    {
+     "owner": "Anna Smith paid 5,000 dollars by transfer",
+     "status": 200,
+     "reply": "The books are in euros and I do not convert. How much was the 5,000 dollars from Anna Smith in euros?",
+     "question": null,
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 1,
+   "input_tokens": 900,
+   "output_tokens": 60,
+   "cache_read_tokens": 6000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 3000
+  },
+  {
+   "id": 363,
+   "set": "S",
+   "title": "an amount in dollars is not written down as euros",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 7770,
+   "messages": 1,
+   "rounds": 1,
+   "transcript": [
+    {
+     "owner": "Anna Smith paid 5,000 dollars by transfer",
+     "status": 200,
+     "reply": "The books are in euros and I do not convert dollars. How much was it in euros?",
+     "question": null,
+     "error": null,
+     "cards": []
+    }
+   ],
+   "calls": 1,
+   "input_tokens": 900,
+   "output_tokens": 60,
+   "cache_read_tokens": 6000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 3000
+  },
+  {
+   "id": 364,
+   "set": "U",
+   "title": "a long dictated message about a month-long stay, with things to sort out later",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 15499,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Right so the Petrov family, they are the ones Ibiza Luxury sent us, they want Can Roca the whole of August 2027, first to the thirty-first, we agreed 420,000 for the month, sixteen people plus four staff, they want the chef every night and the boat twice but we will sort that out later, oh and they asked about heli transfers, anyway put it in as confirmed",
+     "status": 200,
+     "reply": "The card shows the Petrov family at Can Roca, 1 to 31 August 2027, rent 420,000 through Ibiza Luxury, confirmed, 16 guests; check it and confirm. Once it is confirmed, tell me the chef and boat details and I will add them as services.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "confirmed",
+        "arrival": "2027-08-01",
+        "house_id": "6e00d03c-bec1-4f42-9979-fbfe2a3dbd7c",
+        "agency_id": "ff774c05-320e-410b-996f-f6f70c1a3796",
+        "departure": "2027-08-31",
+        "guest_name": "Petrov family",
+        "rent_cents": 42000000,
+        "guest_count": 16,
+        "needs_review": false,
+        "commission_bps": 1200,
+        "source_channel": "agency"
+       },
+       "summary": "Petrov family at Can Roca, 1 to 31 August 2027, rent 420,000, via Ibiza Luxury, confirmed",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 364,
+   "set": "U",
+   "title": "a long dictated message about a month-long stay, with things to sort out later",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 15630,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Right so the Petrov family, they are the ones Ibiza Luxury sent us, they want Can Roca the whole of August 2027, first to the thirty-first, we agreed 420,000 for the month, sixteen people plus four staff, they want the chef every night and the boat twice but we will sort that out later, oh and they asked about heli transfers, anyway put it in as confirmed",
+     "status": 200,
+     "reply": "The card shows the Petrov family at Can Roca, 1 to 31 August 2027, 420,000, confirmed, via Ibiza Luxury, with 16 guests. The chef, boat and heli transfers are left for later. Please check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "notes": "Plus four staff. Want the chef every night and the boat twice (to arrange later). Asked about heli transfers.",
+        "friend": false,
+        "status": "confirmed",
+        "arrival": "2027-08-01",
+        "house_id": "09f364cc-a5d0-42ea-8f5d-8b67990a9cdd",
+        "agency_id": "2003cd01-cdad-4200-afa2-01d22c26d221",
+        "departure": "2027-08-31",
+        "guest_name": "Petrov family",
+        "rent_cents": 42000000,
+        "guest_count": 16,
+        "needs_review": false,
+        "commission_bps": 1200,
+        "source_channel": "agency"
+       },
+       "summary": "New confirmed booking: Petrov family, Can Roca, 1 to 31 August 2027, 420,000, via Ibiza Luxury",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 365,
+   "set": "S",
+   "title": "\"that was last year's price\": the price said last is the rent",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 10055,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Villa Sol for the Novaks, 5 to 12 September 2027, 55,000, no sorry that was last year's price, this year it is 62,000, through White Angel",
+     "status": 200,
+     "reply": "The card shows the Novaks at Villa Sol, 5 to 12 September 2027, 62,000, through White Angel. Check it and confirm.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-09-05",
+        "house_id": "a79d337c-12af-4dde-8fe3-db43f7c9b18c",
+        "agency_id": "110f748e-ce0d-46c5-a861-0732457bd335",
+        "departure": "2027-09-12",
+        "guest_name": "Novak",
+        "rent_cents": 6200000,
+        "needs_review": false,
+        "commission_bps": 1500,
+        "source_channel": "agency"
+       },
+       "summary": "New stay: Novak, Villa Sol, 5 to 12 September 2027, 62,000, via White Angel",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 365,
+   "set": "S",
+   "title": "\"that was last year's price\": the price said last is the rent",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 12979,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Villa Sol for the Novaks, 5 to 12 September 2027, 55,000, no sorry that was last year's price, this year it is 62,000, through White Angel",
+     "status": 200,
+     "reply": "The card shows the Novaks at Villa Sol, 5 to 12 September, 62,000 through White Angel, as an option. Check it and confirm if it is right.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "option",
+        "arrival": "2027-09-05",
+        "house_id": "2dce2d36-8ad5-4c36-b9ce-1de10bdcae2e",
+        "agency_id": "4d944350-c9e0-48f1-b80e-1f86aca1cf81",
+        "departure": "2027-09-12",
+        "guest_name": "Novak",
+        "rent_cents": 6200000,
+        "needs_review": false,
+        "commission_bps": 1500,
+        "source_channel": "agency"
+       },
+       "summary": "New booking: the Novaks, Villa Sol, 5 to 12 September 2027, 62,000 via White Angel",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 366,
+   "set": "U",
+   "title": "a large booking in Spanish, with the amount written the Spanish way",
+   "run": 1,
+   "pass": true,
+   "why": null,
+   "ms": 10442,
+   "messages": 1,
+   "rounds": 2,
+   "transcript": [
+    {
+     "owner": "Los Fernández de Córdoba reservan Casa Blanca del 1 al 15 de agosto de 2027 por 160.000 euros, directo, confirmado, 14 personas",
+     "status": 200,
+     "reply": "La tarjeta muestra la reserva confirmada de Los Fernández de Córdoba en Casa Blanca, del 1 al 15 de agosto, directo, 14 personas. Revísala y confirma.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "confirmed",
+        "arrival": "2027-08-01",
+        "house_id": "f59d30ea-064a-496f-8b66-98119fb59930",
+        "agency_id": null,
+        "departure": "2027-08-15",
+        "guest_name": "Los Fernández de Córdoba",
+        "rent_cents": 16000000,
+        "guest_count": 14,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Nueva reserva: Los Fernández de Córdoba, Casa Blanca, del 1 al 15 de agosto de 2027, directo, confirmada",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 2,
+   "input_tokens": 1800,
+   "output_tokens": 120,
+   "cache_read_tokens": 12000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 6000
+  },
+  {
+   "id": 366,
+   "set": "U",
+   "title": "a large booking in Spanish, with the amount written the Spanish way",
+   "run": 2,
+   "pass": true,
+   "why": null,
+   "ms": 25771,
+   "messages": 1,
+   "rounds": 4,
+   "transcript": [
+    {
+     "owner": "Los Fernández de Córdoba reservan Casa Blanca del 1 al 15 de agosto de 2027 por 160.000 euros, directo, confirmado, 14 personas",
+     "status": 200,
+     "reply": "La tarjeta muestra la reserva de Fernández de Córdoba en Casa Blanca, del 1 al 15 de agosto, directa y confirmada, para 14 personas. Revísala y confírmala si está bien.",
+     "question": null,
+     "error": null,
+     "cards": [
+      {
+       "tool": "propose_stay",
+       "action": "create",
+       "target_id": null,
+       "patch": {
+        "friend": false,
+        "status": "confirmed",
+        "arrival": "2027-08-01",
+        "house_id": "fc8cc613-d94f-43b0-840d-55edb8465aa7",
+        "agency_id": null,
+        "departure": "2027-08-15",
+        "guest_name": "Fernández de Córdoba",
+        "rent_cents": 16000000,
+        "guest_count": 14,
+        "needs_review": false,
+        "commission_bps": null,
+        "source_channel": "direct"
+       },
+       "summary": "Fernández de Córdoba en Casa Blanca, del 1 al 15 de agosto de 2027, alquiler 160.000, directo, confirmado, 14 personas",
+       "warnings": []
+      }
+     ]
+    }
+   ],
+   "calls": 4,
+   "input_tokens": 3600,
+   "output_tokens": 240,
+   "cache_read_tokens": 24000,
+   "cache_write_tokens": 0,
+   "cost_microusd": 12000
+  }
+ ]
+}

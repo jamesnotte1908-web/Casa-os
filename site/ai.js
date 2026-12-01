@@ -1,5 +1,5 @@
 // Talks to the Cloudflare Worker (which talks to Gemini). Also image shrinking and voice recording.
-import { token } from './db.js?v3d0c9grl2';
+import { token } from './db.js?v4w6r9jwod';
 
 const cfg = window.CASA_CONFIG || {};
 export const workerConfigured = () => cfg.WORKER_URL && !/YOUR-SUBDOMAIN/.test(cfg.WORKER_URL);

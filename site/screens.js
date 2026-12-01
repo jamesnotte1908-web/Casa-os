@@ -1,12 +1,13 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?v3d0c9grl2';
+import { html } from './h.js?v4w6r9jwod';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?v3d0c9grl2';
-import { Chips, KpiRows, DateField, fitText } from './ui.js?v3d0c9grl2';
-import { clashesFor } from './forms.js?v3d0c9grl2';
-import * as db from './db.js?v3d0c9grl2';
-import { turnoverFor, stayBundle } from './ops.js?v3d0c9grl2';
-import { t, tr } from './i18n.js?v3d0c9grl2';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?v4w6r9jwod';
+import { Chips, KpiRows, DateField, fitText } from './ui.js?v4w6r9jwod';
+import { clashesFor } from './forms.js?v4w6r9jwod';
+import * as db from './db.js?v4w6r9jwod';
+import { turnoverFor, stayBundle } from './ops.js?v4w6r9jwod';
+import { t, tr } from './i18n.js?v4w6r9jwod';
+import { DepositsCard, DepositAlerts } from './deposit-ui.js?v4w6r9jwod';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 
 const live = list => list.filter(x => !x.deleted_at);
@@ -97,6 +98,7 @@ export function Today({ S, open, setTab, toast }) {
     <section class="card"><h2 class="eyebrow">Due today and overdue</h2>
       ${tasks.length ? tasks.map(t => html`<${TaskRow} key=${t.id} S=${S} t=${t} toast=${toast} compact />`) : html`<p class="muted" style="margin:0;">Nothing due today. Tap To do to add something.</p>`}
     </section>
+    <${DepositAlerts} S=${S} open=${open} />
     ${review ? html`<section class="card" style="background:#FBF4E7;border-color:#E8D9B8;cursor:pointer;" onClick=${() => setTab('money')}><h2 class="eyebrow" style="color:#8A6A2A;margin-bottom:6px;">Needs your review</h2><p style="margin:0;font-size:16px;color:#4A3F28;">${review} ${review === 1 ? 'expense needs' : 'expenses need'} checking</p><p style="margin:8px 0 0;font-size:14px;font-weight:700;color:#8A6A2A;">Open in Accounts</p></section>` : null}
     ${S.canWrite && html`<button class="btn primary" onClick=${() => setTab('chat')}>Add something</button><p class="muted" style="margin:-6px 0 0;text-align:center;font-size:13px;">Speak, type, or photograph an invoice</p>`}`;
 }
@@ -335,6 +337,7 @@ export function Accounts({ S, open, toast, initialFilter }) {
     <section class="card"><h2 class="eyebrow">Still owed</h2>
       ${due.length ? due.map(({ b, p }) => html`<div class="row" key=${p.id} style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><div class="grow"><div class="t">${p.label} · ${b.guest_name}</div><div class="m">${(houseOf(S, b.house_id) || {}).short_name} · due ${p.due ? fmtDay(p.due) : 'no date'}${p.due && p.due < T ? ' · overdue' : ''}</div></div><span class=${'amt' + (p.due && p.due < T ? ' bad' : '')}>${fmt(p.amount)}</span></div>`) : html`<p class="muted" style="margin:0;">Nothing outstanding.</p>`}
     </section>
+    <${DepositsCard} S=${S} open=${open} />
     <section class="card"><h2 class="eyebrow">Needs review</h2>
       ${review.length ? review.map(e => html`<div class="row" key=${e.id} style="cursor:pointer;" onClick=${() => open({ kind: 'expense', id: e.id })}><div class="grow"><div class="t">${e.vendor || 'No vendor'} · ${fmt(e.gross_cents)}</div><div class="m">${e.description}</div></div></div>`) : html`<p class="muted" style="margin:0;">Nothing to check. Everything here is ready for your accountant.</p>`}
     </section>

@@ -1,7 +1,7 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
-import { uid } from './lib.js?v3d0c9grl2';
-import { t } from './i18n.js?v3d0c9grl2';
+import { uid } from './lib.js?v4w6r9jwod';
+import { t } from './i18n.js?v4w6r9jwod';
 
 const cfg = window.CASA_CONFIG || {};
 export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });

@@ -46,6 +46,17 @@ export function villaData(WS, PLUS, opts) {
     bk('b13', 3, 'Novak family', -80, -66, 310000, { agency_id: 'ag2', status: 'completed', payments: [pay('p17', 'Deposit', 155000, -110, -110), pay('p18', 'Balance', 155000, -85, -80)] }),
     bk('b14', 2, 'Morgan', -40, -33, 98000, { status: 'cancelled' })
   ];
+  // { deposits: true }: the database step 007 has run. Every stay carries the deposit fields; some deposits have
+  // arrived, one is still held although the guests left, one was settled with something kept.
+  if (o.deposits) {
+    const dep = { b1: { on: -11, how: 'transfer' }, b2: { on: -4, how: 'card_hold' }, b12: { on: -97, how: 'transfer', amount: 2500000, back: -78, kept: 120000, note: 'Glass table by the pool' }, b13: { on: -82, how: 'transfer', amount: 3000000 } };
+    for (const b of bookings) {
+      const d = dep[b.id];
+      if (d && d.amount) b.deposit_cents = d.amount;
+      Object.assign(b, { deposit_received_on: d ? PLUS(d.on) : null, deposit_received_cents: d ? b.deposit_cents : null, deposit_method: d ? d.how : null,
+        deposit_returned_on: d && d.back !== undefined ? PLUS(d.back) : null, deposit_returned_cents: d && d.back !== undefined ? b.deposit_cents - d.kept : null, deposit_kept_cents: d && d.kept ? d.kept : 0, deposit_kept_note: d && d.note ? d.note : null });
+    }
+  }
   let n = 0;
   const task = (booking, phase, title, more) => Object.assign({ id: 'st' + (++n), workspace_id: WS, booking_id: booking, event_id: null, phase, title, status: 'pending', assignee: null, sort_order: n }, more || {});
   const CI = ['Deep clean, all suites and guest house', 'Beds: Egyptian cotton, turn-down set', 'Pool at 28°, check chemistry', 'Check air conditioning in every suite', 'Wi-Fi and Sonos test', 'Flowers in hall and suites', 'Stock the kitchen from the guest list', 'Welcome hamper and champagne'];

@@ -1,13 +1,13 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vgq5mwi14m';
+import { html } from './h.js?vt88gl0m4t';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vgq5mwi14m';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vgq5mwi14m';
-import { clashesFor, ClashSheet } from './forms.js?vgq5mwi14m';
-import * as db from './db.js?vgq5mwi14m';
-import * as ai from './ai.js?vgq5mwi14m';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vgq5mwi14m';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vgq5mwi14m';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vt88gl0m4t';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vt88gl0m4t';
+import { clashesFor, ClashSheet } from './forms.js?vt88gl0m4t';
+import * as db from './db.js?vt88gl0m4t';
+import * as ai from './ai.js?vt88gl0m4t';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vt88gl0m4t';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vt88gl0m4t';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;
@@ -243,7 +243,7 @@ export function Chat({ S, open, toast }) {
       const extra = Array.isArray(res.proposals) ? res.proposals.slice(1) : [];
       sess.state = res.state || null; if (res.state && res.state.mode === 'idle') { sess.proposal = null; sess.cardMsgId = null; }
       const p = res.proposal; if (!p || !p.kind) throw new Error('The assistant sent back something I could not read: ' + JSON.stringify(res).slice(0, 200));
-      if (['answer', 'chat', 'unclear'].includes(p.kind) && !(p.reply && p.reply.trim())) p.reply = p.summary || t('Ready when you are — a booking, a payment, an invoice photo or a job.');
+      if (['answer', 'chat', 'unclear'].includes(p.kind) && !(p.reply && p.reply.trim())) p.reply = p.summary || t('Ready when you are — a booking, a payment, a photo of a document or a job.');
       if (!p.field_sources) p.field_sources = []; if (!p.fields) p.fields = {};
       if (p.fields && !p.fields.house_id && houseCtx && ['create_booking', 'create_expense', 'create_task'].includes(p.kind)) { p.fields.house_id = houseCtx; (p.field_sources = p.field_sources || []).push({ field: 'house_id', source: 'inferred' }); }
       const hid = p.fields.house_id || houseCtx;
@@ -330,7 +330,7 @@ export function Chat({ S, open, toast }) {
       // path into the session before the upload had finished, so it was always empty and no expense kept its receipt.
       receiptUploads.current.set(m.id, upload);
       upload.then(p => { if (p) patch(m.id, { body: { path: p } }).catch(() => {}); });
-      const sess = { messages: [{ role: 'user', text: 'Here is an invoice or receipt. Read every field. Villa: ' + (houseCtx ? 'the active one' : 'ask me if it is not obvious') + '.' }], image: { mime: img.mime, data: img.data }, asked: 0, proposal: null, photoMsgId: m.id };
+      const sess = { messages: [{ role: 'user', text: 'Here is a photo or PDF of a document. It may be an invoice or receipt, a booking confirmation or contract, or proof of a payment I received. Work out which it is and read every field. Villa, when the document does not name one: ' + (houseCtx ? 'the active one' : 'ask me') + '.' }], image: { mime: img.mime, data: img.data }, asked: 0, proposal: null, photoMsgId: m.id };
       await run(sess);
     } catch (e) { toast(e.message); setBusy(false); }
   }
@@ -413,7 +413,17 @@ export function Chat({ S, open, toast }) {
       } else if (p.kind === 'record_payment') {
         const amt = f.amount != null ? Math.round(Math.abs(f.amount) * 100) : null;
         if (!amt) { toast('Add an amount first'); return; }
-        const bk = S.bookings.find(b => b.id === f.booking_id && !b.deleted_at);
+        let bk = S.bookings.find(b => b.id === f.booking_id && !b.deleted_at);
+        // A payment read off a booking document is on a card before its stay exists. Without this it was saved as money
+        // that belongs to no stay, beside the stay itself: counted twice. So: the booking card of that guest first; and
+        // once exactly one stay carries that guest's name, the payment goes onto that stay.
+        const sameName = x => !!f.guest_name && String(x || '').trim().toLowerCase() === String(f.guest_name).trim().toLowerCase();
+        if (!bk && f.guest_name) {
+          const waiting = S.messages.concat(local).some(m => m.kind === 'card' && m.id !== msg.id && m.body && m.body.proposal && m.body.proposal.kind === 'create_booking' && sameName((m.body.proposal.fields || {}).guest_name));
+          if (waiting) { toast(t('Confirm the booking first, then this payment.')); return; }
+          const stays = S.bookings.filter(b => !b.deleted_at && b.status !== 'cancelled' && b.source !== 'income' && sameName(b.guest_name));
+          if (stays.length === 1) bk = stays[0];
+        }
         if (bk) {
           const payments = (bk.payments || []).concat([{ id: crypto.randomUUID(), label: f.payment_label || 'Payment', due: f.date || T, amount: amt, received: f.date || T, method: f.method || null }]);
           await db.update('bookings', bk.id, { payments });
@@ -616,7 +626,7 @@ export function Chat({ S, open, toast }) {
     ${newChat !== null && html`<div class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;"><input class="input" autoFocus placeholder=${t('Bookings')} value=${newChat} onInput=${e => setNewChat(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') createChat(); }} /><button class="btn" style="min-height:44px;" onClick=${createChat}>${t('Create')}</button><button class="small" onClick=${() => setNewChat(null)}>${t('Cancel')}</button></div>`}
     ${renaming && html`<div class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;"><input class="input" autoFocus value=${renaming.name} onInput=${e => setRenaming(Object.assign({}, renaming, { name: e.target.value }))} onKeyDown=${async e => { if (e.key === 'Enter') { setLocalChats(l => l.some(x => x.id === renaming.id) ? l.map(x => x.id === renaming.id ? Object.assign({}, x, { name: renaming.name.trim() || 'Chat' }) : x) : l.concat([Object.assign({}, chats.find(x => x.id === renaming.id) || {}, { name: renaming.name.trim() || 'Chat' })])); await db.update('chats', renaming.id, { name: renaming.name.trim() || 'Chat' }); setRenaming(null); } }} /><button class="btn" style="min-height:44px;" onClick=${async () => { await db.update('chats', renaming.id, { name: renaming.name.trim() || 'Chat' }); setRenaming(null); }}>${t('Save')}</button><button class="small" onClick=${() => setRenaming(null)}>${t('Cancel')}</button></div>`}
     ${session && session.proposal && !session.proposal.done && !busy && html`<div class="strip amber">Waiting on you — one question open</div>`}
-    ${!visible.length && html`<p class="muted" style="margin:30px 0;text-align:center;font-size:16px;">Nothing filed yet. Say what happened, or photograph an invoice.</p>`}
+    ${!visible.length && html`<p class="muted" style="margin:30px 0;text-align:center;font-size:16px;">Nothing filed yet. Say what happened, or photograph an invoice, a booking or a payment.</p>`}
     <div class="thread">
       ${visible.map(m0 => {
         const m = overrides[m0.id] ? Object.assign({}, m0, overrides[m0.id], { body: Object.assign({}, m0.body, overrides[m0.id].body || {}) }) : m0;
@@ -652,7 +662,7 @@ export function Chat({ S, open, toast }) {
       ${rec && html`<div class="recbar"><span class="recdot"></span><span class="rectime">${fmtClock(recSec)}</span><span class="wave">${[0,1,2,3,4,5,6,7,8,9,10,11].map(i => html`<i key=${i} style=${'animation-delay:' + (i * 0.07) + 's;animation-duration:' + (0.7 + (i % 4) * 0.15) + 's;'}></i>`)}</span><button class="link" style="color:#8A8177;" onClick=${micCancel}>${t('Cancel')}</button><button class="btn" style="min-height:40px;padding:0 14px;border-radius:999px;font-size:15px;" onClick=${micStop}>${t('Stop')}</button></div>`}
       <div class="bar">
         <button class=${'iconbtn' + (rec ? ' rec' : '')} aria-label=${rec ? 'Stop listening' : 'Tap to speak'} onClick=${micTap} disabled=${busy && !rec}><${Mic} /></button>
-        <button class="iconbtn" aria-label="Photograph an invoice" onClick=${() => fileRef.current && fileRef.current.click()} disabled=${busy}><${Camera} /></button>
+        <button class="iconbtn" aria-label="Photograph a document" onClick=${() => fileRef.current && fileRef.current.click()} disabled=${busy}><${Camera} /></button>
         <input ref=${fileRef} type="file" accept="image/*,.heic,.heif,application/pdf,.pdf" style="display:none;" onChange=${e => { photo(e.target.files[0]); e.target.value = ''; }} />
         <textarea ref=${taRef} rows="1" value=${input} placeholder=${session && session.proposal && session.proposal.done ? t('Type a change') : session && session.proposal && !session.proposal.done ? t('Type your answer') : t('What happened?')} aria-label="What happened" onInput=${e => setInput(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}></textarea>
         <button class=${'iconbtn send' + (input.trim() && !busy ? ' ready' : '')} aria-label="Send" onClick=${send} disabled=${busy}><${Arrow} /></button>
@@ -667,9 +677,9 @@ export function Chat({ S, open, toast }) {
 function Photo({ path, local }) {
   const [url, setUrl] = useState(local || null);
   useEffect(() => { if (path) db.signedUrl(path).then(u => u && setUrl(u)); }, [path]);
-  if (/\.pdf$/i.test(path || '') || (local && !path && /pdf/i.test(local.type || ''))) return html`<a class="savedchip" href=${url || '#'} target="_blank" rel="noopener">PDF invoice — open</a>`;
+  if (/\.pdf$/i.test(path || '') || (local && !path && /pdf/i.test(local.type || ''))) return html`<a class="savedchip" href=${url || '#'} target="_blank" rel="noopener">PDF — open</a>`;
   // one size before and after the picture arrives: a photo that grew when it loaded pushed the newest message under the message bar
-  return url ? html`<img src=${url} alt="Invoice" style="width:210px;height:280px;object-fit:contain;background:#F2EEE7;border-radius:12px;border:1px solid #E7E1D7;box-shadow:0 6px 18px rgba(28,26,23,0.08);" />` : html`<div class="bubble" style="width:210px;height:280px;background:#F2EEE7;"></div>`;
+  return url ? html`<img src=${url} alt="Document" style="width:210px;height:280px;object-fit:contain;background:#F2EEE7;border-radius:12px;border:1px solid #E7E1D7;box-shadow:0 6px 18px rgba(28,26,23,0.08);" />` : html`<div class="bubble" style="width:210px;height:280px;background:#F2EEE7;"></div>`;
 }
 
 function Card({ S, m, busy, canAct, onConfirm, onChange, onDiscard, onField }) {

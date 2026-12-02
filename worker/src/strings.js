@@ -18,11 +18,17 @@ const T = {
     duplicate_invoice: 'You already have this invoice: {vendor} {number}, {amount}, dated {date}. I have not added it again.',
     photo_unreadable: 'I could not read that as an invoice. Try a sharper photo, or type the amount and who it was paid to.',
     photo_only_expense: 'This message is an invoice photo, so only an expense can be proposed from it.',
+    doc_unreadable: 'I could not read that document. Try a sharper photo of the whole page, or tell me what it says.',
+    booking_already: 'You already have this booking: {guest} · {villa} · {arrival} to {departure}. Nothing on the document differs from it, so I have not added it again.',
+    payment_already: 'You already have this payment: {amount} received on {date}, on the stay of {guest}. I have not added it again.',
+    expense_already: 'You already have this expense: {vendor} {amount}, dated {date}. I have not added it again.',
+    doc_card_waiting: 'A card from this same document is already waiting for you above. Confirm or dismiss that one; I have not made a second one.',
+    doc_received: 'The document also shows rent already received: {list}. A payment can only go on a saved booking: once you have confirmed this one, tell me to add it, or photograph the proof of payment.',
     busy: 'The assistant is busy right now. Try again in a minute. Your words are kept.',
     still_working: 'I am still working on your last message.',
     status_thinking: 'Thinking…', status_stays: 'Looking up stays…', status_stay: 'Opening the stay…', status_expenses: 'Looking up expenses…',
     status_jobs: 'Looking up jobs…', status_contacts: 'Looking up contacts…', status_totals: 'Adding up the accounts…', status_history: 'Looking back…',
-    status_card: 'Preparing the card…', status_photo: 'Reading the invoice…'
+    status_card: 'Preparing the card…', status_photo: 'Reading the document…'
   },
   es: {
     cards_ready: 'Lo he puesto en una tarjeta. Revísala y pulsa Confirmar para guardarla.',
@@ -40,11 +46,17 @@ const T = {
     duplicate_invoice: 'Ya tienes esta factura: {vendor} {number}, {amount}, con fecha {date}. No la he añadido otra vez.',
     photo_unreadable: 'No he podido leer eso como una factura. Prueba con una foto más nítida, o escribe el importe y a quién se pagó.',
     photo_only_expense: 'Este mensaje es la foto de una factura, así que solo se puede proponer un gasto.',
+    doc_unreadable: 'No he podido leer ese documento. Prueba con una foto más nítida de toda la página, o dime qué pone.',
+    booking_already: 'Ya tienes esta reserva: {guest} · {villa} · del {arrival} al {departure}. Nada del documento es distinto, así que no la he añadido otra vez.',
+    payment_already: 'Ya tienes este pago: {amount} recibido el {date}, en la estancia de {guest}. No lo he añadido otra vez.',
+    expense_already: 'Ya tienes este gasto: {vendor} {amount}, con fecha {date}. No lo he añadido otra vez.',
+    doc_card_waiting: 'Más arriba ya te espera una tarjeta de este mismo documento. Confírmala o descártala; no he hecho una segunda.',
+    doc_received: 'El documento también muestra alquiler ya recibido: {list}. Un pago solo puede ir en una reserva guardada: cuando hayas confirmado esta, dime que lo añada, o fotografía el justificante del pago.',
     busy: 'El asistente está ocupado ahora mismo. Inténtalo en un minuto. Tus palabras se conservan.',
     still_working: 'Sigo trabajando en tu último mensaje.',
     status_thinking: 'Pensando…', status_stays: 'Buscando estancias…', status_stay: 'Abriendo la estancia…', status_expenses: 'Buscando gastos…',
     status_jobs: 'Buscando tareas…', status_contacts: 'Buscando contactos…', status_totals: 'Sumando las cuentas…', status_history: 'Mirando atrás…',
-    status_card: 'Preparando la tarjeta…', status_photo: 'Leyendo la factura…'
+    status_card: 'Preparando la tarjeta…', status_photo: 'Leyendo el documento…'
   },
   fr: {
     cards_ready: 'Je l\'ai mis sur une carte. Vérifiez-la et touchez Confirmer pour l\'enregistrer.',
@@ -62,11 +74,17 @@ const T = {
     duplicate_invoice: 'Vous avez déjà cette facture : {vendor} {number}, {amount}, datée du {date}. Je ne l\'ai pas ajoutée à nouveau.',
     photo_unreadable: 'Je n\'ai pas pu lire cela comme une facture. Essayez une photo plus nette, ou tapez le montant et le bénéficiaire.',
     photo_only_expense: 'Ce message est la photo d\'une facture : seule une dépense peut être proposée.',
+    doc_unreadable: 'Je n\'ai pas pu lire ce document. Essayez une photo plus nette de toute la page, ou dites-moi ce qu\'il indique.',
+    booking_already: 'Vous avez déjà cette réservation : {guest} · {villa} · du {arrival} au {departure}. Rien sur le document n\'est différent, je ne l\'ai donc pas ajoutée à nouveau.',
+    payment_already: 'Vous avez déjà ce paiement : {amount} reçu le {date}, sur le séjour de {guest}. Je ne l\'ai pas ajouté à nouveau.',
+    expense_already: 'Vous avez déjà cette dépense : {vendor} {amount}, datée du {date}. Je ne l\'ai pas ajoutée à nouveau.',
+    doc_card_waiting: 'Une carte de ce même document vous attend déjà plus haut. Confirmez-la ou écartez-la ; je n\'en ai pas fait une deuxième.',
+    doc_received: 'Le document indique aussi un loyer déjà reçu : {list}. Un paiement ne peut aller que sur une réservation enregistrée : une fois celle-ci confirmée, dites-moi de l\'ajouter, ou photographiez la preuve du paiement.',
     busy: 'L\'assistant est occupé pour le moment. Réessayez dans une minute. Vos mots sont conservés.',
     still_working: 'Je travaille encore sur votre dernier message.',
     status_thinking: 'Réflexion…', status_stays: 'Recherche des séjours…', status_stay: 'Ouverture du séjour…', status_expenses: 'Recherche des dépenses…',
     status_jobs: 'Recherche des tâches…', status_contacts: 'Recherche des contacts…', status_totals: 'Calcul des comptes…', status_history: 'Retour en arrière…',
-    status_card: 'Préparation de la carte…', status_photo: 'Lecture de la facture…'
+    status_card: 'Préparation de la carte…', status_photo: 'Lecture du document…'
   }
 };
 export const langCode = l => /^fr/i.test(l || '') ? 'fr' : /^(es|sp)/i.test(l || '') ? 'es' : 'en';

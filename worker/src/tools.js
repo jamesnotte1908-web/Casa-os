@@ -26,6 +26,8 @@ const money = (turn, cents) => { if (Number.isFinite(Number(cents)) && cents !==
 export function villaNamed(ctx, villaId) {
   if (!villaId) return false;
   if (ctx.chatVilla && ctx.chatVilla.id === villaId) return true;
+  // the villa printed on the booking document he photographed, matched to one of his villas by code (documents.js)
+  if (ctx.turn && ctx.turn.docVilla === villaId) return true;
   const v = ctx.pre.villas.find(x => x.id === villaId); if (!v) return false;
   const said = fold(ctx.recentOwnerText);
   return [v.name, v.short_name].filter(Boolean).some(n => { const f = fold(n); return f.length >= 3 && said.includes(f); });

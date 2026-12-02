@@ -52,6 +52,9 @@ D.es = Object.assign({"That took too long — say it again": "Ha tardado demasia
 // Settings, Access: asked before access is taken away (existing entries win)
 D.fr = Object.assign({"Take away their access?": "Retirer son accès ?", "Yes, take it away": "Oui, retirer", "They will no longer be able to open this workspace. Nothing they entered is removed.": "Cette personne ne pourra plus ouvrir cet espace. Rien de ce qu’elle a saisi n’est supprimé.", "You can invite them again at any time.": "Vous pouvez l’inviter de nouveau à tout moment."}, D.fr);
 D.es = Object.assign({"Take away their access?": "¿Quitarle el acceso?", "Yes, take it away": "Sí, quitarlo", "They will no longer be able to open this workspace. Nothing they entered is removed.": "Ya no podrá abrir este espacio. No se borra nada de lo que haya introducido.", "You can invite them again at any time.": "Puedes invitarle de nuevo cuando quieras."}, D.es);
+// the new assistant reads documents, 2 December (existing entries win)
+D.fr = Object.assign({"Photograph a document": "Photographier un document", "Say what happened, or photograph an invoice, a booking or a payment. For example:": "Dites ce qui s’est passé, ou photographiez une facture, une réservation ou un paiement. Par exemple :", "PDF document — open": "Document PDF — ouvrir", "Document": "Document"}, D.fr);
+D.es = Object.assign({"Photograph a document": "Fotografiar un documento", "Say what happened, or photograph an invoice, a booking or a payment. For example:": "Di qué ha pasado, o fotografía una factura, una reserva o un pago. Por ejemplo:", "PDF document — open": "Documento PDF — abrir", "Document": "Documento"}, D.es);
 export const VOICE_LOCALE = { en: 'en-GB', fr: 'fr-FR', es: 'es-ES' };
 export function getLang() { return localStorage.getItem('casa.lang') || 'en'; }
 export function setLang(l) { localStorage.setItem('casa.lang', l); window.dispatchEvent(new Event('casa:lang')); }

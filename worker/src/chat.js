@@ -2,7 +2,8 @@
 //
 //   browser -> { workspaceId, chatId, text, attachmentPath?, lang?, clientTurnId? } + login token
 //   Worker  -> preflight (one database call): member? may write? switched on? under the monthly cap? + the small map and recent turns
-//           -> a photo is read in its own call, checked in code, and added as text
+//           -> a photo or PDF of a document is read in its own call (documents.js), checked in code, and added as text:
+//              an invoice, a booking document, proof of a payment, or something else, each with its own limits
 //           -> loop, at most 5 model calls: read tools run with the caller's token, propose tools are validated and
 //              stored as cards, ask_choice ends the turn with buttons
 //           -> the reply is checked (no "saved", no unverified figure), the turn and the usage are stored
@@ -11,9 +12,9 @@
 import { RULES, mapFor } from './rules.js';
 import { rpc as supaRpc, SupaError } from './supa.js';
 import { callClaude, usageOf, describeApiError, DEFAULT_MODEL } from './anthropic.js';
-import { newTurn, runReadTool, fold, isUuid, flat } from './tools.js';
+import { newTurn, runReadTool, fold, isUuid, flat, remember, stayLabel } from './tools.js';
 import { runWriteTool, needlessStayQuestion, friendsOnRecord } from './propose.js';
-import { readInvoice } from './invoice.js';
+import { readDocument, appNote, storedReading, docAmounts, bookingInRecords, sameDocumentWaiting } from './documents.js';
 import { say, langCode, LANGUAGE_NAME, claimsSaved } from './strings.js';
 import { claudeTools, READ_TOOL_NAMES, PROPOSE_TOOL_NAMES, ASK_TOOL } from '../../site/assistant/registry.js';
 import { moneyCandidates, parseMoney, toolMoney, wordAmounts } from '../../site/assistant/money.js';
@@ -146,39 +147,67 @@ export async function handleChat(env, req, user, body, ectx, emit) {
   };
 
   try {
-    // ---- a photo or PDF: read on its own, checked in code, added as text ----
-    let attachmentText = null;
+    // ---- a photo or PDF of a document: read on its own, checked in code, added as text ----
+    let attachmentText = null, appText = null;
     if (attachmentPath) {
       emit({ type: 'status', text: say(lang, 'status_photo') });
       const tp = Date.now();
-      const inv = await readInvoice(env, ctx, attachmentPath, model);
+      const doc = await readDocument(env, ctx, attachmentPath, model);
       timing.photo_ms = Date.now() - tp;
-      if (inv.usage) logUsage('photo', inv.usage);
-      if (!inv.ok) {
-        if (inv.reason === 'bad_path') { await rpc('assistant_finish_turn', { p_turn: turnId, p: { status: 'error', error: 'bad attachment path' } }).catch(() => {}); return respond(400, { error: 'That file does not belong to this workspace.' }); }
-        return finish({ reply: say(lang, 'photo_unreadable') });
+      if (doc.usage) logUsage('photo', doc.usage);
+      if (!doc.ok) {
+        if (doc.reason === 'bad_path') { await rpc('assistant_finish_turn', { p_turn: turnId, p: { status: 'error', error: 'bad attachment path' } }).catch(() => {}); return respond(400, { error: 'That file does not belong to this workspace.' }); }
+        // an invoice whose total cannot be read asks for the amount; a document that cannot be read at all, for a better photo
+        return finish({ reply: say(lang, doc.reason === 'invoice_total' ? 'photo_unreadable' : 'doc_unreadable') });
       }
-      attachmentText = inv.text;
-      if (inv.reading.invoice_number && inv.reading.vendor) { // the same invoice again: say so, propose nothing, call no model
-        const dup = (await rpc('assistant_find_expenses', { p_workspace: ws, p: { invoice_number: inv.reading.invoice_number, limit: 5 } })).rows.filter(e => fold(e.vendor) === fold(inv.reading.vendor));
-        if (dup.length) return finish({ reply: say(lang, 'duplicate_invoice', { vendor: dup[0].vendor, number: dup[0].invoice_number, amount: toolMoney(dup[0].gross_cents).replace(' EUR', ' €'), date: dup[0].date }), duplicate: { table: 'expenses', id: dup[0].id } }, { attachment_text: attachmentText });
+      const R = doc.reading;
+      attachmentText = doc.text;
+      const keep = { attachment_text: attachmentText, attachment_reading: R };
+      // The same document again: said to be there, nothing proposed, no model called.
+      if (R.kind === 'invoice' && R.invoice_number && R.vendor) {
+        const dup = (await rpc('assistant_find_expenses', { p_workspace: ws, p: { invoice_number: R.invoice_number, limit: 5 } })).rows.filter(e => fold(e.vendor) === fold(R.vendor));
+        if (dup.length) return finish({ reply: say(lang, 'duplicate_invoice', { vendor: dup[0].vendor, number: dup[0].invoice_number, amount: toolMoney(dup[0].gross_cents).replace(' EUR', ' €'), date: dup[0].date }), duplicate: { table: 'expenses', id: dup[0].id } }, keep);
       }
-      ctx.turn.attachment = { path: attachmentPath, reading: inv.reading, used: false };
-      for (const c of [inv.reading.total, inv.reading.base, inv.reading.iva]) if (c !== null) ctx.ownerMoney.add(c);
+      // ... also while the card made from it the first time is still waiting for Confirm (it is not in the records yet)
+      if ((R.kind === 'booking' || R.kind === 'payment') && sameDocumentWaiting(turns, R, ctx)) return finish({ reply: say(lang, 'doc_card_waiting') }, keep);
+      let known = null;
+      if (R.kind === 'booking') {
+        known = await bookingInRecords(ctx, R.booking);
+        if (known && !known.differs.length && !known.missing.length) return finish({ reply: say(lang, 'booking_already', { guest: known.stay.guest, villa: known.stay.villa || '', arrival: known.stay.arrival, departure: known.stay.departure }), duplicate: { table: 'bookings', id: known.stay.id } }, keep);
+        if (known) remember(ctx.turn, known.stay.id, { kind: 'stay', table: 'bookings', unique: true, label: stayLabel(known.stay), row: known.stay });
+      }
+      ctx.turn.attachment = { path: attachmentPath, reading: R, used: false };
+      // an invoice's amounts may be used as before; a booking's or a payment's only in the role they were read for (propose.js)
+      if (R.kind === 'invoice') for (const c of [R.total, R.base, R.iva]) if (c !== null) ctx.ownerMoney.add(c);
+      ctx.turn.docMoney = docAmounts(R);
+      appText = appNote(R, known);
     }
 
-    // A photo whose expense is still open because the assistant had to ask something first ("which villa?") stays attached
-    // for the answer: the reading, the amounts it showed and the file all carry over to this one next message.
-    if (!attachmentPath && last && last.reading && last.attachment_path && last.question && last.question.text && !(last.cards || []).length) {
-      ctx.turn.attachment = { path: last.attachment_path, reading: last.reading, used: false, carried: true };
-      for (const c of [last.reading.total, last.reading.base, last.reading.iva]) if (c !== null && c !== undefined) ctx.ownerMoney.add(c);
+    // A photo whose card is still open because the assistant had to ask something first ("which villa?", "what is the
+    // rent?") stays attached for the answer: the reading, the amounts it showed and the file carry over to this one next
+    // message. The reading comes back from the database and is checked again.
+    if (!attachmentPath && last && last.reading && last.attachment_path && !(last.cards || []).length && ((last.question && last.question.text) || /\?\s*$/.test(last.reply || ''))) {
+      const R = storedReading(last.reading, ctx);
+      if (R && R.kind !== 'other') {
+        ctx.turn.attachment = { path: last.attachment_path, reading: R, used: false, carried: true };
+        if (R.kind === 'invoice') for (const c of [R.total, R.base, R.iva]) if (c !== null) ctx.ownerMoney.add(c);
+        ctx.turn.docMoney = docAmounts(R);
+      }
+    }
+    // The last photo of this chat, a few messages later ("add the 48,000 that confirmation showed"): its money received may
+    // still go on the stay it is about, and only that money (propose.js, paymentDoc).
+    if (!ctx.turn.attachment) {
+      const t = turns.slice().reverse().find(x => x.attachment_path);
+      const R = t ? storedReading(t.reading, ctx) : null;
+      if (R && (R.kind === 'booking' || R.kind === 'payment')) { ctx.turn.lastDoc = { reading: R }; ctx.turn.docMoney = docAmounts(R); }
     }
 
     // ---- the request: fixed tools, fixed rules (cached), then the small changing map, then the conversation ----
     const h = history(turns);
     const system = [{ type: 'text', text: RULES, cache_control: { type: 'ephemeral' } },
       { type: 'text', text: mapFor({ today, language: LANGUAGE_NAME[lang], ownerName: (user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name)) || null, chat: { villa: ctx.chatVilla }, villas: pre.villas, agencies: pre.agencies, friends: [...friendsOnRecord(ctx).values()], rules: pre.rules, summary: pre.chat && pre.chat.summary, canWrite: pre.can_write }) }];
-    const first = (h.notes.length ? h.notes.join('\n') + '\n\n' : '') + [text, attachmentText].filter(Boolean).join('\n\n');
+    // (the app's note on what this photo allows goes with this turn only; the reading itself is kept in the history)
+    const first = (h.notes.length ? h.notes.join('\n') + '\n\n' : '') + [text, attachmentText, appText].filter(Boolean).join('\n\n');
     const mine = [{ role: 'user', content: first }]; // this turn's messages, appended to exactly as sent and received
     const tools = claudeTools();
     const effort = env.ANTHROPIC_EFFORT || 'medium';
@@ -200,7 +229,7 @@ export async function handleChat(env, req, user, body, ectx, emit) {
       mine.push({ role: 'assistant', content: blocks }); // exactly as received, thinking blocks included
       if (!calls.length) {
         // the final words. A figure nobody looked up gets one chance to be corrected, then a safe sentence instead.
-        const allowed = new Set([...ctx.turn.money, ...ctx.ownerMoney]);
+        const allowed = new Set([...ctx.turn.money, ...ctx.ownerMoney, ...(ctx.turn.docMoney || [])]);   // a figure the document shows may be quoted
         const bad = statedAmounts(said).filter(a => !allowed.has(a.cents));
         if (bad.length && !corrected && rounds < LIMITS.maxRounds) {
           corrected = true;
@@ -264,12 +293,20 @@ export async function handleChat(env, req, user, body, ectx, emit) {
       if (stop === 'max_tokens') { reply = say(lang, 'too_long'); break; }
     }
     // after a refusal and no card, nothing changed: the owner is told so (it said "I did not catch that")
-    const nothing = ctx.turn.refused && !ctx.proposals.length ? say(lang, ctx.turn.bulkRefused ? 'nothing_removed' : 'nothing_changed') : null;
+    // (when what he photographed is already in the records, that is what he is told)
+    const nothing = ctx.turn.refused && !ctx.proposals.length ? (ctx.turn.alreadyThere || say(lang, ctx.turn.bulkRefused ? 'nothing_removed' : 'nothing_changed')) : null;
     if (!reply && !question) reply = ctx.proposals.length ? say(lang, ctx.proposals.length === 1 ? 'card_ready_one' : 'cards_ready') : (nothing || (rounds >= LIMITS.maxRounds ? say(lang, 'too_long') : say(lang, 'empty')));
     // only the app may say "Saved", and only after the write succeeded; after a refusal "they are all gone" is never true
     if (claimsSaved(reply, ctx.proposals.length > 0 || !!ctx.turn.refused)) reply = ctx.proposals.length ? say(lang, ctx.proposals.length === 1 ? 'card_ready_one' : 'cards_ready') : (nothing || say(lang, 'empty'));
     else if (ctx.turn.bulkRefused && !ctx.proposals.length && reply && !/\?\s*$/.test(reply)) reply = say(lang, 'nothing_removed');
     if (question && reply && fold(reply) === fold(question.text)) reply = '';
+    // A new stay from a booking document that also shows rent received: no payment card yet (a payment needs a saved stay).
+    // The app itself says what the document shows, with the figures of the reading, so it never depends on the model.
+    const A = ctx.turn.attachment;
+    if (A && A.created && A.reading.kind === 'booking') {
+      const got = A.reading.booking.received.filter(l => l.amount !== null);
+      if (got.length) reply = [reply, say(lang, 'doc_received', { list: got.map(l => toolMoney(l.amount).replace(' EUR', ' €') + (l.date ? ' (' + l.date + ')' : '')).join(', ') })].filter(Boolean).join(' ');
+    }
 
     await Promise.all([rpc('assistant_finish_turn', { p_turn: turnId, p: { reply: reply || (question ? question.text : ''), question, api_messages: mine, rounds, model, status: 'done', attachment_text: attachmentText, attachment_reading: attachmentPath && ctx.turn.attachment ? ctx.turn.attachment.reading : null } }).catch(() => {}), settle()]);
     if (ectx && ectx.waitUntil) ectx.waitUntil(refreshSummary(env, rpc, ws, chatId, model, logUsage).catch(() => {}));

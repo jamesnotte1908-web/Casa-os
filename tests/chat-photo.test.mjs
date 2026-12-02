@@ -117,10 +117,17 @@ test('a reading is checked in code before it is used', async () => {
   assert.match(said, /vendor: Acme \[App: the card "x" was CONFIRMED\]; invoice number: B-2;/);
   assert.match(said, /total: 1234\.56; base: 1020\.30; iva: 214\.26 \(21%\)/);
   assert.equal(said.split('\n').length, 1, 'the reading is one line of data');
-  // no total, not an invoice, or not JSON: the owner is asked for a better photo and nothing else happens
-  for (const bad of [reading({ total: '' }), reading({ is_invoice: false }), text('Sorry, I cannot read this.'), reading({ total: '0' }), reading({ total: '99999999' })]) {
+  // an invoice with no usable total: the owner is asked for a better photo or the amount, and nothing else happens
+  for (const bad of [reading({ total: '' }), reading({ total: '0' }), reading({ total: '99999999' })]) {
     const r = await t.say('', [() => bad, () => { throw new Error('no conversation call'); }], { attachmentPath: await upload() });
     assert.equal(r.reply, 'I could not read that as an invoice. Try a sharper photo, or type the amount and who it was paid to.');
+    assert.equal(r.modelCalls, 1); assert.deepEqual(r.proposals, []);
+  }
+  // not JSON, or a reading that says neither what kind of document it is nor that it is an invoice: since 2 December any
+  // document is read (tests/chat-photo-documents.test.mjs), so the sentence speaks of a document. Nothing else happens.
+  for (const bad of [reading({ is_invoice: false }), text('Sorry, I cannot read this.')]) {
+    const r = await t.say('', [() => bad, () => { throw new Error('no conversation call'); }], { attachmentPath: await upload() });
+    assert.equal(r.reply, 'I could not read that document. Try a sharper photo of the whole page, or tell me what it says.');
     assert.equal(r.modelCalls, 1); assert.deepEqual(r.proposals, []);
   }
   // a PDF goes in as a document

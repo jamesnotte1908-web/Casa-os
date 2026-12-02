@@ -4,14 +4,14 @@
 // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
 // word "Saved" is only ever shown after the database has answered that the write succeeded.
 // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
-import { html } from './h.js?vnfp4z9x5o';
+import { html } from './h.js?vxehx2a6hf';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vnfp4z9x5o';
-import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vnfp4z9x5o';
-import * as db from './db.js?vnfp4z9x5o';
-import * as ai from './ai.js?vnfp4z9x5o';
-import { t, getLang } from './i18n.js?vnfp4z9x5o';
-import { useVoice, fmtClock } from './voice.js?vnfp4z9x5o';
+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vxehx2a6hf';
+import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vxehx2a6hf';
+import * as db from './db.js?vxehx2a6hf';
+import * as ai from './ai.js?vxehx2a6hf';
+import { t, getLang } from './i18n.js?vxehx2a6hf';
+import { useVoice, fmtClock } from './voice.js?vxehx2a6hf';
 import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -154,7 +154,7 @@ export function Chat2({ S, open, toast }) {
     ${waiting > 0 && !busy && html`<div class="strip amber">${waiting === 1 ? t('One card is waiting for you. Nothing is saved until you confirm it.') : waiting + ' ' + t('cards are waiting for you. Nothing is saved until you confirm them.')}</div>`}
     ${loadErr && html`<div class="strip amber">${t('The conversation could not be loaded.')} ${loadErr}</div>`}
     ${turns && !all.length && !sending && html`<div class="starter">
-      <p class="muted" style="margin:26px 0 12px;text-align:center;font-size:16px;">${villa ? villa.name + ' · ' : ''}${t('Say what happened, or photograph an invoice. For example:')}</p>
+      <p class="muted" style="margin:26px 0 12px;text-align:center;font-size:16px;">${villa ? villa.name + ' · ' : ''}${t('Say what happened, or photograph an invoice, a booking or a payment. For example:')}</p>
       ${examples.map(x => html`<button key=${x} class="example" onClick=${() => { setInput(x); setTimeout(() => taRef.current && taRef.current.focus(), 30); }}>${x}</button>`)}
     </div>`}
     <div class="thread">
@@ -165,7 +165,7 @@ export function Chat2({ S, open, toast }) {
         <div class="msg app">
           ${turn.status === 'error' ? html`<div class="bubble err">${t('This one was not answered. Say it again.')}</div>` : null}
           ${turn.reply && !(turn.question && turn.reply === turn.question.text) ? html`<div class="bubble">${turn.reply}</div>` : null}
-          ${turn.duplicate && turn.duplicate.table === 'expenses' ? html`<button class="small" onClick=${() => open({ kind: 'expense', id: turn.duplicate.id })}>${t('Open the one you have')}</button>` : null}
+          ${turn.duplicate && (turn.duplicate.table === 'expenses' || turn.duplicate.table === 'bookings') ? html`<button class="small" onClick=${() => open({ kind: turn.duplicate.table === 'bookings' ? 'booking' : 'expense', id: turn.duplicate.id })}>${t('Open the one you have')}</button>` : null}
           ${turn.question ? html`<div class="bubble">${turn.question.text}</div>${turn === last && !busy && !sending ? html`<div class="chips">${(turn.question.options || []).map(o => html`<button key=${o} class="chip" style="border:1.5px solid #1C1A17;" onClick=${() => send(o)}>${o}</button>`)}</div>` : null}` : null}
           ${turn.proposals.map(p => html`<${Card} key=${p.id} p=${p} lang=${lang} doing=${acting[p.id]} canWrite=${S.canWrite} onAct=${what => act(p, what)} onOpen=${open} onWrong=${() => setWrong({ turn: turn.id, proposal: p.id, note: '' })} />`)}
           ${turn.status === 'done' && !turn.proposals.length && turn.reply ? html`<button class="link wrong" onClick=${() => setWrong({ turn: turn.id, proposal: null, note: '' })}>${t('This was wrong')}</button>` : null}
@@ -188,7 +188,7 @@ export function Chat2({ S, open, toast }) {
       ${voice.rec && html`<div class="recbar"><span class="recdot"></span><span class="rectime">${fmtClock(voice.recSec)}</span><span class="wave">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(i => html`<i key=${i} style=${'animation-delay:' + (i * 0.07) + 's;animation-duration:' + (0.7 + (i % 4) * 0.15) + 's;'}></i>`)}</span><button class="link" style="color:#8A8177;" onClick=${voice.micCancel}>${t('Cancel')}</button><button class="btn" style="min-height:40px;padding:0 14px;border-radius:999px;font-size:15px;" onClick=${voice.micStop}>${t('Stop')}</button></div>`}
       <div class="bar">
         <button class=${'iconbtn' + (voice.rec ? ' rec' : '')} aria-label=${voice.rec ? 'Stop listening' : 'Tap to speak'} onClick=${voice.micTap} disabled=${busy && !voice.rec}><${Mic} /></button>
-        ${S.canWrite && html`<button class="iconbtn" aria-label="Photograph an invoice" onClick=${() => fileRef.current && fileRef.current.click()} disabled=${busy}><${Camera} /></button>
+        ${S.canWrite && html`<button class="iconbtn" aria-label=${t('Photograph a document')} onClick=${() => fileRef.current && fileRef.current.click()} disabled=${busy}><${Camera} /></button>
         <input ref=${fileRef} type="file" accept="image/*,.heic,.heif,application/pdf,.pdf" style="display:none;" onChange=${e => { photo(e.target.files[0]); e.target.value = ''; }} />`}
         <textarea ref=${taRef} rows="1" value=${input} placeholder=${last && last.question && !sending ? t('Type your answer') : t('What happened?')} aria-label="What happened" onInput=${e => setInput(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}></textarea>
         <button class=${'iconbtn send' + (input.trim() && !busy ? ' ready' : '')} aria-label="Send" onClick=${() => send()} disabled=${busy}><${Arrow} /></button>
@@ -199,9 +199,9 @@ export function Chat2({ S, open, toast }) {
 function Photo({ path, local }) {
   const [url, setUrl] = useState(local || null);
   useEffect(() => { if (path && !local) db.signedUrl(path).then(u => u && setUrl(u)); }, [path]);
-  if (/\.pdf$/i.test(path || '')) return html`<a class="savedchip" href=${url || '#'} target="_blank" rel="noopener">${t('PDF invoice — open')}</a>`;
+  if (/\.pdf$/i.test(path || '')) return html`<a class="savedchip" href=${url || '#'} target="_blank" rel="noopener">${t('PDF document — open')}</a>`;
   // one size before and after the picture arrives: a photo that grew when it loaded pushed the newest message under the message bar
-  return url ? html`<img src=${url} alt="Invoice" style="width:210px;height:280px;object-fit:contain;background:#F2EEE7;border-radius:12px;border:1px solid #E7E1D7;box-shadow:0 6px 18px rgba(28,26,23,0.08);" />` : html`<div class="bubble" style="width:210px;height:280px;background:#F2EEE7;"></div>`;
+  return url ? html`<img src=${url} alt=${t('Document')} style="width:210px;height:280px;object-fit:contain;background:#F2EEE7;border-radius:12px;border:1px solid #E7E1D7;box-shadow:0 6px 18px rgba(28,26,23,0.08);" />` : html`<div class="bubble" style="width:210px;height:280px;background:#F2EEE7;"></div>`;
 }
 
 // One card. Its rows are the validated values stored with the proposal; old and new are both shown for a change.

@@ -1,13 +1,13 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?vnfp4z9x5o';
+import { html } from './h.js?vxehx2a6hf';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vnfp4z9x5o';
-import { Chips, KpiRows, DateField, fitText } from './ui.js?vnfp4z9x5o';
-import { clashesFor, statusWord } from './forms.js?vnfp4z9x5o';
-import * as db from './db.js?vnfp4z9x5o';
-import { turnoverFor, stayBundle } from './ops.js?vnfp4z9x5o';
-import { t, tr } from './i18n.js?vnfp4z9x5o';
-import { DepositsCard, DepositAlerts } from './deposit-ui.js?vnfp4z9x5o';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vxehx2a6hf';
+import { Chips, KpiRows, DateField, fitText } from './ui.js?vxehx2a6hf';
+import { clashesFor, statusWord } from './forms.js?vxehx2a6hf';
+import * as db from './db.js?vxehx2a6hf';
+import { turnoverFor, stayBundle } from './ops.js?vxehx2a6hf';
+import { t, tr } from './i18n.js?vxehx2a6hf';
+import { DepositsCard, DepositAlerts } from './deposit-ui.js?vxehx2a6hf';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 
 const live = list => list.filter(x => !x.deleted_at);

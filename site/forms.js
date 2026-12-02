@@ -1,18 +1,18 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?v3ogbtidok';
-import { DefaultTasksSettings } from './ops.js?v3ogbtidok';
+import { html } from './h.js?vnfp4z9x5o';
+import { DefaultTasksSettings } from './ops.js?vnfp4z9x5o';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?v3ogbtidok';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v3ogbtidok';
-import { t, getLang, setLang } from './i18n.js?v3ogbtidok';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v3ogbtidok';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vnfp4z9x5o';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vnfp4z9x5o';
+import { t, getLang, setLang } from './i18n.js?vnfp4z9x5o';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vnfp4z9x5o';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?v3ogbtidok';
-import * as db from './db.js?v3ogbtidok';
-import { DepositSection } from './deposit-ui.js?v3ogbtidok';
-import { depositsOn } from './deposits.js?v3ogbtidok';
-import { runningVersion } from './update.js?v3ogbtidok';
-import { shrinkImage } from './ai.js?v3ogbtidok';
+import { applyTheme } from './theme.js?vnfp4z9x5o';
+import * as db from './db.js?vnfp4z9x5o';
+import { DepositSection } from './deposit-ui.js?vnfp4z9x5o';
+import { depositsOn } from './deposits.js?vnfp4z9x5o';
+import { runningVersion } from './update.js?vnfp4z9x5o';
+import { shrinkImage } from './ai.js?vnfp4z9x5o';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -432,6 +432,7 @@ export function Settings({ S, onClose, toast }) {
   const [theme, setTheme] = useState(localStorage.getItem('casa.theme') || 'light');
   const [tab, setTab] = useState('houses');
   const [inv, setInv] = useState({ email: '', role: 'manager' });
+  const [dropMember, setDropMember] = useState(null);   // the person "Remove" was tapped for: asked first (it took their access away at one tap)
   const [restoreList, setRestoreList] = useState(false);
   const isOwner = S.role === 'owner' || S.role === 'manager' || (S.ws && S.ws.owner_id === S.user.id);
   const removed = S.bookings.filter(b => b.deleted_at || b.status === 'cancelled').concat(S.expenses.filter(e => e.deleted_at));
@@ -459,8 +460,8 @@ export function Settings({ S, onClose, toast }) {
     ${tab === 'defaults' && html`<${DefaultTasksSettings} S=${S} toast=${toast} />`}
     ${tab === 'people' && html`<section class="card"><h3 class="eyebrow">${t('Access')}</h3><p class="muted" style="margin:0 0 6px;">${t('Who can open this workspace, and what they may change.')}</p>
       ${S.members.map(m => html`<div class="member" key=${m.id}><span class="e">${m.email}</span>
-        ${isOwner && m.role !== 'owner' ? html`<select class="input" style="width:auto;min-height:40px;padding-right:34px;" value=${m.role} onChange=${async e => { await db.update('members', m.id, { role: e.target.value }); toast(t('Saved')); }}><option value="manager">Can edit</option><option value="viewer">Can only look</option></select>
-          <button class="link" onClick=${async () => { await db.remove('members', m.id); toast(t('Removed')); }}>Remove</button>` : html`<span class="tag">${m.role === 'owner' ? 'Owner' : m.role === 'manager' ? 'Can edit' : 'Can only look'}</span>`}
+        ${isOwner && m.role !== 'owner' ? html`<select class="input" style="width:auto;min-height:40px;padding-right:34px;" value=${m.role} onChange=${async e => { try { await db.update('members', m.id, { role: e.target.value }); toast(t('Saved')); } catch (err) { toast(plainErr(err)); } }}><option value="manager">Can edit</option><option value="viewer">Can only look</option></select>
+          <button class="link" onClick=${() => setDropMember(m)}>Remove</button>` : html`<span class="tag">${m.role === 'owner' ? 'Owner' : m.role === 'manager' ? 'Can edit' : 'Can only look'}</span>`}
       </div>`)}
       ${isOwner && html`<div class="form" style="margin-top:14px;gap:8px;">
         <input class="input" type="email" placeholder="name@gmail.com" value=${inv.email} onInput=${e => setInv(Object.assign({}, inv, { email: e.target.value }))} />
@@ -468,6 +469,7 @@ export function Settings({ S, onClose, toast }) {
         <button class="btn" disabled=${!/@/.test(inv.email)} onClick=${async () => { try { await db.insert('members', { workspace_id: S.ws.id, email: inv.email.toLowerCase().trim(), role: inv.role }); setInv({ email: '', role: 'manager' }); toast(t('Invited — they sign in with Google using that address')); } catch (e) { toast(plainErr(e)); } }}>Invite</button>
         <p class="muted" style="margin:0;">They sign in with Google using exactly this Gmail address and see this workspace straight away.</p>
       </div>`}
+      ${dropMember && html`<${Confirm} title=${t('Take away their access?')} danger confirmLabel=${t('Yes, take it away')} onClose=${() => setDropMember(null)} lines=${[dropMember.email + ' · ' + (dropMember.role === 'manager' ? t('Can edit') : t('Can only look')), t('They will no longer be able to open this workspace. Nothing they entered is removed.')]} note=${t('You can invite them again at any time.')} onConfirm=${async () => { try { await db.remove('members', dropMember.id); toast(t('Removed')); } catch (e) { toast(plainErr(e)); } setDropMember(null); }} />`}
     </section>`}
     ${tab === 'agencies' && html`<${AgenciesSettings} S=${S} toast=${toast} />`}
     ${tab === 'removed' && html`<${RemovedSettings} S=${S} toast=${toast} />`}

@@ -1,11 +1,13 @@
 // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
-import { html } from './h.js?v2n85v9mhw';
+import { html } from './h.js?vvl9lbpoud';
 import { useState, useEffect } from 'preact/hooks';
-import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today } from './lib.js?v2n85v9mhw';
-import { shrinkImage } from './ai.js?v2n85v9mhw';
-import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?v2n85v9mhw';
-import { t } from './i18n.js?v2n85v9mhw';
-import * as db from './db.js?v2n85v9mhw';
+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?vvl9lbpoud';
+import { shrinkImage } from './ai.js?vvl9lbpoud';
+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vvl9lbpoud';
+// the ONE test for "those nights are taken" and its question (forms.js uses this file too; each only calls the other from inside a function, so the order of loading does not matter)
+import { clashesFor, ClashSheet } from './forms.js?vvl9lbpoud';
+import { t } from './i18n.js?vvl9lbpoud';
+import * as db from './db.js?vvl9lbpoud';
 import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
 const plainErr = e => db.plainError(e);
 const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
@@ -34,7 +36,9 @@ export function guestFor(S, booking) {
 export const oneStatus = b => !!b && Object.prototype.hasOwnProperty.call(b, 'checked_in_at');
 export function opsStatusOf(b, T) {
   if (oneStatus(b)) return stayStage(b, T);
-  if (b.ops_status) return b.ops_status;
+  // The label "cancelled" on a stay that is not cancelled is left over from the time this screen wrote the label only:
+  // the stay is still on the calendar and in the income. Show what it really is, so that it can be cancelled properly.
+  if (b.ops_status && !(b.ops_status === 'cancelled' && b.status !== 'cancelled')) return b.ops_status;
   if (b.status === 'cancelled') return 'cancelled';
   if (b.status === 'completed' || b.departure <= T) return b.departure <= T ? 'checked_out' : 'completed';
   if (b.status === 'in_stay' || (b.arrival <= T && b.departure > T)) return 'checked_in';
@@ -95,11 +99,14 @@ export function Operations({ S, open, toast }) {
   const [q, setQ] = useState('');
   // 'all': every stay that has not ended yet, however far ahead (James, 1 December 2026: guests two months or a year away)
   const horizon = range === 'today' ? T : range === 'week' ? addDays(T, 7) : range === 'all' ? '9999-12-31' : addDays(T, 30);
-  const stays = live(S.bookings).filter(b => b.source !== 'income' && b.status !== 'cancelled' && (S.activeHouse === 'all' || b.house_id === S.activeHouse) && b.departure >= T && b.arrival <= horizon && (!q || (b.guest_name || '').toLowerCase().includes(q.toLowerCase()) || H(S, b.house_id).name.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => a.arrival < b.arrival ? -1 : 1);
+  // every stay of the chosen villa that has not ended. The three counters are counted from these: counted from the list
+  // below, "In the villas" went from 2 to 1 when a name was typed in the search box.
+  const ahead = live(S.bookings).filter(b => b.source !== 'income' && b.status !== 'cancelled' && (S.activeHouse === 'all' || b.house_id === S.activeHouse) && b.departure >= T).sort((a, b) => a.arrival < b.arrival ? -1 : 1);
+  const stays = ahead.filter(b => b.arrival <= horizon && (!q || (b.guest_name || '').toLowerCase().includes(q.toLowerCase()) || H(S, b.house_id).name.toLowerCase().includes(q.toLowerCase())));
   // checklists are made for the stays of the next 30 days; one further ahead gets its checklist when it is opened or comes near
   const near = stays.filter(b => b.arrival <= addDays(T, 30));
   useEffect(() => { near.forEach(b => ensureStayTasks(S, b)); }, [near.map(b => b.id).join(','), (S.house_default_tasks || []).length]);
-  const arriving = stays.filter(b => b.arrival === T), leaving = stays.filter(b => b.departure === T), inHouse = stays.filter(b => b.arrival < T && b.departure > T);
+  const arriving = ahead.filter(b => b.arrival === T), leaving = ahead.filter(b => b.departure === T), inHouse = ahead.filter(b => b.arrival < T && b.departure > T);
   const urgent = [];
   stays.forEach(b => {
     const bd = stayBundle(S, b); const tv = turnoverFor(S, b);
@@ -165,25 +172,79 @@ export function StayOps({ S, id, onClose, open, toast }) {
   const [profile, setProfile] = useState(false);
   const [avatar, setAvatar] = useState(null);
   const [showDone, setShowDone] = useState(false);
+  // a change that would put this stay on nights that are taken, while its question is open: { patch, arrival, departure, taken }
+  const [clash, setClash] = useState(null);
+  const [cancelAsk, setCancelAsk] = useState(false);
   useEffect(() => { if (b) ensureStayTasks(S, b); }, [b && b.id, (S.house_default_tasks || []).length]);
   useEffect(() => { const g = b && ((S.guests || []).find(x => x.id === b.guest_id) || (S.guests || []).find(x => x.name.toLowerCase() === (b.guest_name || '').toLowerCase())); if (g && g.photo_path) db.signedUrl(g.photo_path).then(setAvatar); else setAvatar(null); }, [b && b.guest_id, b && b.guest_name, (S.guests || []).length]);
   if (!b) return null;
   const h = H(S, b.house_id); const bd = stayBundle(S, b); const tv = turnoverFor(S, b); const st = opsStatusOf(b, T);
   const ag = (S.agencies || []).find(a => a.id === b.agency_id);
   const set = (k, v) => setForm(x => Object.assign({}, x, { [k]: v }));
-  const upd = async (tbl, rid, patch) => { try { await db.update(tbl, rid, patch); } catch (e) { toast(plainErr(e)); } };
+  // says whether the write went through, so a box can be put back when it did not
+  const upd = async (tbl, rid, patch) => { try { await db.update(tbl, rid, patch); return true; } catch (e) { toast(plainErr(e)); return false; } };
   const bk = patch => upd('bookings', b.id, patch);
   const done = x => upd('stay_tasks', x.id, { status: x.status === 'completed' ? 'pending' : 'completed' });
   const flag = x => upd('stay_tasks', x.id, { status: x.status === 'problem' ? 'pending' : 'problem' });
-  const received = (b.payments || []).filter(p => p.received).reduce((n, p) => n + (p.amount || 0), 0);
+  const lines = b.payments || [];
+  const received = lines.filter(p => p.received).reduce((n, p) => n + (p.amount || 0), 0);
   const exPrice = (b.extras || []).reduce((n, x) => n + (x.price || 0), 0) + bd.services.reduce((n, s) => n + (s.price_cents || 0), 0);
   const exCost = (b.extras || []).reduce((n, x) => n + (x.cost || 0), 0) + bd.services.reduce((n, s) => n + (s.cost_cents || 0), 0);
   const owed = b.rent_cents - received;
-  const togglePay = p => bk({ payments: b.payments.map(x => x.id === p.id ? Object.assign({}, x, { received: x.received ? null : T }) : x) });
-  const addPayment = () => { const amount = owed > 0 ? owed : 0; bk({ payments: (b.payments || []).concat([{ id: crypto.randomUUID(), label: (b.payments || []).length ? 'Balance' : 'Deposit', due: T, amount, received: null }]) }); };
-  const editPayAmount = p => { const v = prompt(t('Amount in euros'), String((p.amount || 0) / 100)); const c = parseMoney(v); if (c != null) bk({ payments: b.payments.map(x => x.id === p.id ? Object.assign({}, x, { amount: c }) : x) }); };
+  // ---- the two date boxes ----
+  // A date chosen there was written at once, also onto another guest's nights, and a date the app refused stayed in the
+  // box as if it were saved. Nights that are taken now bring up the question of the booking form, and nothing is
+  // written before it is answered. A refused date goes back to the saved one, with the reason.
+  const moveDate = (k, el) => {
+    const val = el.value, a = k === 'arrival' ? val : b.arrival, d = k === 'departure' ? val : b.departure;
+    if (val === b[k]) return;
+    if (!val) { el.value = b[k]; return toast(t('A stay needs both dates.')); }
+    if (a >= d) { el.value = b[k]; return toast(t('The last night must come after the first night.')); }
+    const taken = b.status === 'cancelled' ? [] : clashesFor(S.bookings, b.house_id, a, d, b.id);   // a cancelled stay holds no nights: nothing to ask
+    if (taken.length) { el.value = b[k]; return setClash({ patch: { [k]: val }, arrival: a, departure: d, taken }); }
+    bk({ [k]: val }).then(ok => { if (!ok) el.value = b[k]; });
+  };
+  // ---- the status picker ----
+  // Before the database update 020 a stay has two statuses: its own (status: Calendar, Accounts and Settings read it) and
+  // the Operations label (ops_status), which is all this picker wrote. "Cancelled" chosen here therefore cancelled
+  // nothing. It now cancels the stay itself, after a question because income goes with it, and a cancelled stay set to
+  // something else here is a stay again. The label is cleared on cancelling, so that a stay put back from Settings
+  // does not keep saying "Cancelled" here.
+  const cancelPatch = x => oneStatus(x) ? { status: 'cancelled' } : { status: 'cancelled', ops_status: null };
+  const pickStatus = el => {
+    const v = el.value, was = b.status === 'cancelled';
+    if (v === 'cancelled' && !was) { el.value = st; return setCancelAsk(true); }
+    const patch = oneStatus(b) ? stagePatch(v, new Date().toISOString()) : v === 'cancelled' ? cancelPatch(b) : was ? { ops_status: v, status: v === 'inquiry' ? 'enquiry' : v === 'tentative' ? 'option' : 'confirmed' } : { ops_status: v };
+    if (!patch) return;
+    // a cancelled stay that is a stay again takes its nights back, and so does an enquiry that becomes an option or a
+    // confirmed stay: if another guest has them now, ask
+    const free = s => s === 'cancelled' || s === 'enquiry';
+    const taken = v !== 'cancelled' && (was || (patch.status && free(b.status) && !free(patch.status))) ? clashesFor(S.bookings, b.house_id, b.arrival, b.departure, b.id) : [];
+    if (taken.length) { el.value = st; return setClash({ patch, arrival: b.arrival, departure: b.departure, taken }); }
+    bk(patch).then(ok => { if (!ok) el.value = st; });
+  };
+  const cancelStay = async () => { setCancelAsk(false); if (await bk(cancelPatch(b))) toast(t('Cancelled. You can put it back from Settings.')); };
+  // the answer to "Those dates are taken": the change first, then the stays he chose to cancel for it
+  const answerClash = async cancelThem => { const c = clash; setClash(null); if (!(await bk(c.patch)) || !cancelThem) return; let ok = true; for (const x of c.taken) ok = (await upd('bookings', x.id, cancelPatch(x))) && ok; if (ok) toast(t('Cancelled. You can put it back from Settings.')); };
+  // ---- payment lines ----
+  // A line is opened before it is written: its amount, its due date, whether the money came in and on which day.
+  // "+ Payment" used to write a line at once, for everything not yet RECEIVED and due today: tapped twice it put the
+  // rent on the stay twice, and Accounts listed both as still owed. A tick wrote today as the day the money came in,
+  // with no way to change it, and money received is counted per month. A new line is now offered what no line covers
+  // yet (the rule of the sheet opened from the Calendar), no due date is made up, and nothing is written before Save.
+  const uncovered = Math.max(0, (b.rent_cents || 0) - lines.reduce((n, p) => n + (p.amount || 0), 0));
+  const newPay = () => { setAdding('payment'); setForm({ id: null, label: lines.length ? 'Balance' : 'Deposit', amount: uncovered ? String(uncovered / 100) : '', due: '', got: false, received: T }); };
+  // got: what a tap on the tick asks for (the other state than the saved one); without it the line opens as it is saved
+  const editPay = (p, got) => { setAdding('payment'); setForm({ id: p.id, label: p.label, amount: String((p.amount || 0) / 100), due: p.due || '', got: got === undefined ? !!p.received : got, received: String(p.received || T).slice(0, 10) }); };
   async function save() {
     try {
+      if (adding === 'payment') {
+        const c = parseMoney(form.amount);
+        if (!(c > 0)) return toast(t('Put in an amount first'));
+        if (form.got && !(form.received && form.received <= T)) return toast(t('Put in the day the money came in'));
+        const line = { amount: c, due: form.due || null, received: form.got ? form.received : null };
+        await db.update('bookings', b.id, { payments: form.id ? lines.map(x => x.id === form.id ? Object.assign({}, x, line) : x) : lines.concat([Object.assign({ id: crypto.randomUUID(), label: form.label }, line)]) });
+      }
       if (adding === 'service') { if (!form.name) return toast(t('Give the service a name')); await db.insert('guest_services', { workspace_id: S.ws.id, booking_id: b.id, name: form.name, date: form.date || null, time: form.time || null, provider: form.provider || null, price_cents: parseMoney(form.price), cost_cents: parseMoney(form.cost), notes: form.notes || null, status: 'requested' }); }
       if (adding === 'event') { if (!form.name) return toast(t('Give the event a name')); const ev = await db.insert('stay_events', { workspace_id: S.ws.id, booking_id: b.id, name: form.name, date: form.date || null, start_time: form.start || null, end_time: form.end || null, location: form.location || null, notes: form.notes || null }); const lines = String(form.tasks || '').split('\n').map(s => s.trim()).filter(Boolean); if (lines.length) await db.insertMany('stay_tasks', lines.map((title, i) => ({ workspace_id: S.ws.id, booking_id: b.id, event_id: ev.id, phase: 'event', title, sort_order: i }))); }
       if (adding === 'request') { if (!form.text) return toast(t('What did they ask for?')); await db.insert('guest_requests', { workspace_id: S.ws.id, booking_id: b.id, text: form.text, assignee: form.assignee || null }); }
@@ -210,25 +271,25 @@ export function StayOps({ S, id, onClose, open, toast }) {
       </div>
       ${bd.guest && bd.guest.preferences.some(p => p.severity === 'warning') ? html`<div class="strip amber" style="margin:10px 0 0;"><span>⚠ ${bd.guest.preferences.filter(p => p.severity === 'warning').map(p => p.value).join(' · ')}</span></div>` : null}
       <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
-        <div><div class="label" style="font-size:13px;">${t('Check-in')}</div><div style="display:flex;gap:6px;"><input class="input" type="date" style="min-height:42px;min-width:0;flex:1;padding:0 8px;font-size:15px;" value=${b.arrival} disabled=${!S.canWrite} onChange=${e => e.target.value && e.target.value < b.departure && bk({ arrival: e.target.value })} /><input class="input" type="time" style="min-height:42px;min-width:0;max-width:110px;padding:0 8px;font-size:15px;" value=${tm(b.check_in_time || '15:00')} disabled=${!S.canWrite} onChange=${e => bk({ check_in_time: e.target.value })} /></div></div>
-        <div><div class="label" style="font-size:13px;">${t('Check-out')}</div><div style="display:flex;gap:6px;"><input class="input" type="date" style="min-height:42px;min-width:0;flex:1;padding:0 8px;font-size:15px;" value=${b.departure} disabled=${!S.canWrite} onChange=${e => e.target.value && e.target.value > b.arrival && bk({ departure: e.target.value })} /><input class="input" type="time" style="min-height:42px;min-width:0;max-width:110px;padding:0 8px;font-size:15px;" value=${tm(b.check_out_time || '11:00')} disabled=${!S.canWrite} onChange=${e => bk({ check_out_time: e.target.value })} /></div></div>
+        <div><div class="label" style="font-size:13px;">${t('Check-in')}</div><div style="display:flex;gap:6px;"><input class="input" type="date" style="min-height:42px;min-width:0;flex:1;padding:0 8px;font-size:15px;" value=${b.arrival} disabled=${!S.canWrite} onChange=${e => moveDate('arrival', e.target)} /><input class="input" type="time" style="min-height:42px;min-width:0;max-width:110px;padding:0 8px;font-size:15px;" value=${tm(b.check_in_time || '15:00')} disabled=${!S.canWrite} onChange=${e => bk({ check_in_time: e.target.value })} /></div></div>
+        <div><div class="label" style="font-size:13px;">${t('Check-out')}</div><div style="display:flex;gap:6px;"><input class="input" type="date" style="min-height:42px;min-width:0;flex:1;padding:0 8px;font-size:15px;" value=${b.departure} disabled=${!S.canWrite} onChange=${e => moveDate('departure', e.target)} /><input class="input" type="time" style="min-height:42px;min-width:0;max-width:110px;padding:0 8px;font-size:15px;" value=${tm(b.check_out_time || '11:00')} disabled=${!S.canWrite} onChange=${e => bk({ check_out_time: e.target.value })} /></div></div>
       </div>
       <p class="muted" style="margin:6px 0 0;font-size:14px;">${diff(b.arrival, b.departure)} ${t('nights')}${tv && tv.hours !== null ? ' · ' + (tv.hours <= 5 ? '⚠ ' : '') + tv.hours + 'h ' + t('turnover after') + ' ' + tv.prev.guest_name : ''}</p>
       ${S.canWrite && html`<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
         ${oneStatus(b)
           // the picker writes facts (status, checked in, checked out). Labels that follow from dates or payments are shown, not chosen.
-          ? html`<select class="input" aria-label="Status" style="flex:1;min-width:176px;min-height:42px;font-size:15px;" value=${st} onChange=${e => { const patch = stagePatch(e.target.value, new Date().toISOString()); if (patch) bk(patch); }}>${OPS_STATUS.filter(([v]) => SETTABLE_STAGES.includes(v) || v === st).map(([v, l]) => html`<option value=${v} disabled=${!SETTABLE_STAGES.includes(v)}>${t(l)}</option>`)}</select>`
-          : html`<select class="input" aria-label="Status" style="flex:1;min-width:176px;min-height:42px;font-size:15px;" value=${st} onChange=${e => bk({ ops_status: e.target.value })}>${OPS_STATUS.map(([v, l]) => html`<option value=${v}>${t(l)}</option>`)}</select>`}
+          ? html`<select class="input" aria-label="Status" style="flex:1;min-width:176px;min-height:42px;font-size:15px;" value=${st} onChange=${e => pickStatus(e.target)}>${OPS_STATUS.filter(([v]) => SETTABLE_STAGES.includes(v) || v === st).map(([v, l]) => html`<option value=${v} disabled=${!SETTABLE_STAGES.includes(v)}>${t(l)}</option>`)}</select>`
+          : html`<select class="input" aria-label="Status" style="flex:1;min-width:176px;min-height:42px;font-size:15px;" value=${st} onChange=${e => pickStatus(e.target)}>${OPS_STATUS.map(([v, l]) => html`<option value=${v}>${t(l)}</option>`)}</select>`}
         <select class="input" style="flex:1;min-width:176px;min-height:42px;font-size:15px;" value=${b.source_channel || 'direct'} onChange=${e => bk({ source_channel: e.target.value })}>${SOURCES.map(([v, l]) => html`<option value=${v}>${t(l)}</option>`)}</select>
         <button class="small" style="min-height:42px;" onClick=${() => open({ kind: 'booking_form', initial: { id: b.id } })}>${t('Edit booking')}</button>
       </div>`}
     </div>
     <div class="form" style="gap:12px;">
-      <${Sec} title=${t('Money')} action=${owed > 0 ? html`<span class="warn" style="font-size:13px;">${fmt(owed)} ${t('still owed')}</span>` : html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${b.friend ? t('Friends — no rent') : t('Paid in full')}</span>`}>
+      <${Sec} title=${t('Money')} action=${owed > 0 ? html`<span class="warn" style="font-size:13px;">${fmt(owed)} ${t('still owed')}</span>` : !b.friend && !b.rent_cents ? html`<span class="muted" style="font-size:13px;">${t('No rent set yet')}</span>` : html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${b.friend ? t('Friends — no rent') : t('Paid in full')}</span>`}>
         ${b.friend ? null : html`<${Money} k=${t('Rent')} v=${fmt(b.rent_cents)} /><${Money} k=${t('Agency commission') + (b.commission_bps ? ' (' + b.commission_bps / 100 + '%)' : '')} v=${'−' + fmt(b.commission_cents)} />${exPrice ? html`<${Money} k=${t('Extras & services charged')} v=${fmt(exPrice)} />` : null}${exCost ? html`<${Money} k=${t('Extras & services cost')} v=${'−' + fmt(exCost)} />` : null}<${Money} k=${t('Net to you')} v=${fmt(b.rent_cents - b.commission_cents + exPrice - exCost)} strong /><${Money} k=${t('Security deposit')} v=${b.deposit_cents ? fmt(b.deposit_cents) : t('none')} />`}
-        ${!b.friend ? html`<div style="margin-top:10px;border-top:1px solid #F0EBE2;padding-top:8px;"><div style="display:flex;justify-content:space-between;align-items:center;"><span class="label">${t('Payments')} · ${fmt(received)} / ${fmt(b.rent_cents)}</span>${S.canWrite && html`<button class="small" style="flex:0 0 auto;white-space:nowrap;" onClick=${addPayment}>+ ${t('Payment')}</button>`}</div>
-          ${(b.payments || []).map(p => html`<div key=${p.id} class="row" style="padding:7px 0;align-items:center;"><button class="tick" aria-label="Received" onClick=${() => S.canWrite && togglePay(p)} style=${'width:30px;height:30px;flex-shrink:0;border-radius:9px;border:1.5px solid ' + (p.received ? '#4E6E5D' : '#C9C0B2') + ';background:' + (p.received ? '#4E6E5D' : '#FFFDF9') + ';color:#FBF8F2;font-size:16px;font-weight:800;padding:0;'}>${p.received ? '✓' : ''}</button><div class="grow"><div style="font-size:16px;">${p.label}</div><div class=${'muted' + (!p.received && p.due && p.due < T ? ' bad' : '')} style="font-size:13px;">${p.received ? t('Received') + ' ' + fmtDay(p.received) : t('Due') + ' ' + (p.due ? fmtDay(p.due) : '—') + (p.due && p.due < T ? ' · ' + t('overdue') : '')}</div></div><button class="amt" style="border:none;background:none;padding:0;min-height:36px;" onClick=${() => S.canWrite && editPayAmount(p)}>${fmt(p.amount)}</button></div>`)}
-          ${!(b.payments || []).length ? html`<p class="muted" style="margin:6px 0 0;font-size:14px;">${t('No payment lines yet. Add a deposit and a balance.')}</p>` : null}</div>` : null}
+        ${!b.friend ? html`<div style="margin-top:10px;border-top:1px solid #F0EBE2;padding-top:8px;"><div style="display:flex;justify-content:space-between;align-items:center;"><span class="label">${t('Payments')} · ${fmt(received)} / ${fmt(b.rent_cents)}</span>${S.canWrite && html`<button class="small" style="flex:0 0 auto;white-space:nowrap;" onClick=${newPay}>+ ${t('Payment')}</button>`}</div>
+          ${lines.map(p => html`<div key=${p.id} class="row" style="padding:7px 0;align-items:center;"><button class="tick" aria-label="Received" onClick=${() => S.canWrite && editPay(p, !p.received)} style=${'width:30px;height:30px;flex-shrink:0;border-radius:9px;border:1.5px solid ' + (p.received ? '#4E6E5D' : '#C9C0B2') + ';background:' + (p.received ? '#4E6E5D' : '#FFFDF9') + ';color:#FBF8F2;font-size:16px;font-weight:800;padding:0;'}>${p.received ? '✓' : ''}</button><div class="grow" style=${'min-width:0;' + (S.canWrite ? 'cursor:pointer;' : '')} onClick=${() => S.canWrite && editPay(p)}><div style="font-size:16px;">${p.label}</div><div class=${'muted' + (!p.received && p.due && p.due < T ? ' bad' : '')} style="font-size:13px;">${p.received ? t('Received') + ' ' + fmtDay(p.received) : t('Due') + ' ' + (p.due ? fmtDay(p.due) : '—') + (p.due && p.due < T ? ' · ' + t('overdue') : '')}${S.canWrite ? html` · <u>${t('Edit')}</u>` : null}</div></div><button class="amt" style="border:none;background:none;padding:0;min-height:36px;" onClick=${() => S.canWrite && editPay(p)}>${fmt(p.amount)}</button></div>`)}
+          ${!lines.length ? html`<p class="muted" style="margin:6px 0 0;font-size:14px;">${t('No payment lines yet. Add a deposit and a balance.')}</p>` : null}</div>` : null}
       <//>
       <${Sec} title=${t('Check-in preparation')} count=${bd.checkin.filter(x => x.status === 'completed').length + '/' + bd.checkin.length}>${taskList(bd.checkin, 'checkin')}<//>
       <${Sec} title=${t('Check-out')} count=${bd.checkout.filter(x => x.status === 'completed').length + '/' + bd.checkout.length}>${taskList(bd.checkout, 'checkout')}<//>
@@ -244,8 +305,12 @@ export function StayOps({ S, id, onClose, open, toast }) {
       ${b.notes ? html`<${Sec} title=${t('Booking notes')}><p style="margin:0;font-size:15px;line-height:1.5;color:#3A342D;">${b.notes}</p><//>` : null}
     </div>
     ${adding && html`<div class="scrim" onClick=${closeOnOutside(() => setAdding(null))}><div class="sheet" style="max-height:80vh;">
-      <div class="sheet-head"><h2>${t({ service: 'New service', event: 'New event', request: 'New guest request', 'task-checkin': 'Check-in task', 'task-checkout': 'Check-out task' }[adding])}</h2><button class="small" onClick=${() => setAdding(null)}>${t('Close')}</button></div>
+      <div class="sheet-head"><h2>${t({ service: 'New service', event: 'New event', request: 'New guest request', 'task-checkin': 'Check-in task', 'task-checkout': 'Check-out task', payment: 'Payment' }[adding])}${adding === 'payment' && form.label ? ' · ' + form.label : ''}</h2><button class="small" onClick=${() => setAdding(null)}>${t('Close')}</button></div>
       <div class="form">
+        ${adding === 'payment' && html`<${Field} label=${t('Amount')} hint=${String(form.amount || '').trim() && !(parseMoney(form.amount) > 0) ? t('Type the amount plainly, like 1.234,56') : null}><input class="input" inputmode="decimal" autoFocus=${!form.id} value=${form.amount || ''} onInput=${e => set('amount', e.target.value)} placeholder="2400" /><//>
+          <${Field} label=${t('Due')} hint=${t('Leave the date empty if none is agreed.')}><input class="input" type="date" value=${form.due || ''} onInput=${e => set('due', e.target.value)} /><//>
+          <${Field} label=${t('Has the money come in?')}><${Chips} options=${[{ value: false, label: t('Not yet') }, { value: true, label: t('Received') }]} value=${!!form.got} onChange=${x => set('got', x)} /><//>
+          ${form.got ? html`<${Field} label=${t('Received on')}><input class="input" type="date" max=${T} value=${form.received || ''} onInput=${e => set('received', e.target.value)} /><//>` : null}`}
         ${adding === 'service' && html`<${Field} label=${t('Service')}><input class="input" autoFocus value=${form.name || ''} onInput=${e => set('name', e.target.value)} placeholder="Private chef" /><//>
           <div class="pair"><${Field} label=${t('Date')}><input class="input" type="date" value=${form.date || ''} onInput=${e => set('date', e.target.value)} /><//><${Field} label=${t('Time')}><input class="input" type="time" value=${form.time || ''} onInput=${e => set('time', e.target.value)} /><//></div>
           <${Field} label=${t('Provider')}><input class="input" value=${form.provider || ''} onInput=${e => set('provider', e.target.value)} placeholder="Marc Vidal" /><//>
@@ -259,9 +324,15 @@ export function StayOps({ S, id, onClose, open, toast }) {
         ${adding === 'request' && html`<${Field} label=${t('What did they ask for?')}><input class="input" autoFocus value=${form.text || ''} onInput=${e => set('text', e.target.value)} placeholder="Two extra towels" /><//><${Field} label=${t('Who handles it')}><input class="input" value=${form.assignee || ''} onInput=${e => set('assignee', e.target.value)} placeholder="Marisol" /><//>`}
         ${(adding === 'task-checkin' || adding === 'task-checkout') && html`<${Field} label=${t('Task')}><input class="input" autoFocus value=${form.title || ''} onInput=${e => set('title', e.target.value)} /><//><${Field} label=${t('Who')}><input class="input" value=${form.assignee || ''} onInput=${e => set('assignee', e.target.value)} /><//>`}
         <button class="btn primary" onClick=${save}>${t('Save')}</button>
+        ${adding === 'payment' && form.id ? html`<button class="btn danger" onClick=${() => { const p = lines.find(x => x.id === form.id); if (p) setConfirmDel({ pay: p.id, label: p.label + ' ' + fmt(p.amount), got: p.received ? p.amount : 0 }); }}>${t('Remove this line')}</button>` : null}
       </div></div></div>`}
     ${profile && html`<${GuestProfile} S=${S} booking=${b} onClose=${() => setProfile(false)} toast=${toast} />`}
-    ${confirmDel && html`<${Confirm} title=${t('Remove') + ' “' + confirmDel.label + '”?'} lines=${[t('It is taken off this stay.')]} confirmLabel=${t('Yes, remove it')} danger onClose=${() => setConfirmDel(null)} onConfirm=${async () => { await db.remove(confirmDel.tbl, confirmDel.id); setConfirmDel(null); }} />`}
+    ${confirmDel && html`<${Confirm} title=${t('Remove') + ' “' + confirmDel.label + '”?'} lines=${confirmDel.pay ? [t('This payment line is taken off the stay.')].concat(confirmDel.got ? [t('It was marked as received. Money received goes down by') + ' ' + fmt(confirmDel.got) + '.'] : []) : [t('It is taken off this stay.')]} confirmLabel=${t('Yes, remove it')} danger onClose=${() => setConfirmDel(null)}
+      onConfirm=${async () => { if (confirmDel.pay) { if (await bk({ payments: lines.filter(x => x.id !== confirmDel.pay) })) { setAdding(null); setForm({}); toast(t('Payment line removed')); } } else await db.remove(confirmDel.tbl, confirmDel.id); setConfirmDel(null); }} />`}
+    ${cancelAsk && html`<${Confirm} title=${t('Cancel') + ' ' + b.guest_name + '?'} danger confirmLabel=${t('Yes, cancel it')} onClose=${() => setCancelAsk(false)} onConfirm=${cancelStay}
+      lines=${[!b.friend && b.rent_cents && INCOME_STATUS.includes(b.status) ? fmt(b.rent_cents) + ' ' + t('of rent comes off the calendar and out of your income.') : t('It comes off the calendar.')].concat(received ? [fmt(received) + ' ' + t('has already been received. You would owe that back.')] : [])}
+      note=${t('It is not deleted. You can put it back from Settings.')} />`}
+    ${clash && html`<${ClashSheet} S=${S} clashes=${clash.taken} arrival=${clash.arrival} departure=${clash.departure} onAlongside=${() => answerClash(false)} onReplace=${() => answerClash(true)} onBack=${() => setClash(null)} />`}
   <//>`;
 }
 

@@ -1,16 +1,16 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?v2n85v9mhw';
-import { DefaultTasksSettings } from './ops.js?v2n85v9mhw';
+import { html } from './h.js?vvl9lbpoud';
+import { DefaultTasksSettings } from './ops.js?vvl9lbpoud';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?v2n85v9mhw';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v2n85v9mhw';
-import { t, getLang, setLang } from './i18n.js?v2n85v9mhw';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v2n85v9mhw';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vvl9lbpoud';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vvl9lbpoud';
+import { t, getLang, setLang } from './i18n.js?vvl9lbpoud';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vvl9lbpoud';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?v2n85v9mhw';
-import * as db from './db.js?v2n85v9mhw';
-import { runningVersion } from './update.js?v2n85v9mhw';
-import { shrinkImage } from './ai.js?v2n85v9mhw';
+import { applyTheme } from './theme.js?vvl9lbpoud';
+import * as db from './db.js?vvl9lbpoud';
+import { runningVersion } from './update.js?vvl9lbpoud';
+import { shrinkImage } from './ai.js?vvl9lbpoud';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -225,7 +225,7 @@ export function ClashSheet({ S, clashes, arrival, departure, onAlongside, onRepl
       <button class="btn danger" onClick=${() => setConfirming(true)}>${one ? 'Cancel ' + one.guest_name + ' and take these dates' : 'Cancel those stays and take these dates'}</button>
       <button class="btn soft" onClick=${onBack}>Pick different dates</button>
     </div>
-    <p class="muted" style="margin:14px 0 0;">Two stays at once is fine for friends or a split party — both show on the calendar in their own colour. Nothing is cancelled until the new stay is saved.</p>
+    <p class="muted" style="margin:14px 0 0;">${t('Two stays at once is fine for friends or a split party — both show on the calendar in their own colour. Nothing is cancelled until you choose.')}</p>
   <//>`;
 }
 

@@ -4,14 +4,14 @@
 // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
 // word "Saved" is only ever shown after the database has answered that the write succeeded.
 // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
-import { html } from './h.js?vxehx2a6hf';
+import { html } from './h.js?vl87pmhwer';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vxehx2a6hf';
-import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vxehx2a6hf';
-import * as db from './db.js?vxehx2a6hf';
-import * as ai from './ai.js?vxehx2a6hf';
-import { t, getLang } from './i18n.js?vxehx2a6hf';
-import { useVoice, fmtClock } from './voice.js?vxehx2a6hf';
+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vl87pmhwer';
+import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vl87pmhwer';
+import * as db from './db.js?vl87pmhwer';
+import * as ai from './ai.js?vl87pmhwer';
+import { t, getLang } from './i18n.js?vl87pmhwer';
+import { useVoice, fmtClock } from './voice.js?vl87pmhwer';
 import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -20,6 +20,7 @@ const FN = { confirm: 'apply_proposal', undo: 'undo_proposal', dismiss: 'dismiss
 
 export function Chat2({ S, open, toast }) {
   const chatId = S.activeHouse === 'all' ? 'all' : S.activeHouse;
+  const chatRef = useRef(chatId); chatRef.current = chatId;
   const villa = S.houses.find(h => h.id === chatId) || null;
   const lang = getLang();
   const [turns, setTurns] = useState(null);      // null while loading
@@ -64,11 +65,16 @@ export function Chat2({ S, open, toast }) {
 
   // ---- sending ----
   async function run(msg) {
-    setSending(Object.assign({}, msg, { failed: null })); setBusy(true); setStatus(''); setEarly([]);
+    // Retry of the same message keeps the cards already shown (one may already be saved, with its Undo); a new message starts clean
+    const forChat = chatId;
+    setSending(Object.assign({}, msg, { failed: null })); setBusy(true); setStatus(''); if (!(sending && sending.id === msg.id)) setEarly([]);
     try {
       const r = await ai.chat({ workspaceId: S.ws.id, chatId, text: msg.text, lang, clientTurnId: msg.id, attachmentPath: msg.attachment_path || undefined }, line => { if (alive.current) setStatus(line); },
         card => setEarly(list => list.some(p => p.id === card.id) ? list : list.concat([card])));
       if (!alive.current) return;
+      // He switched to another villa's chat while the assistant worked: the turn is in the database and shows when he goes back.
+      // It used to be put into the chat on screen, with its card and Confirm.
+      if (forChat !== chatRef.current) return;
       // A card the owner already confirmed or put aside while the assistant was still writing keeps that outcome.
       const decided = new Map(earlyRef.current.filter(p => p.status !== 'pending').map(p => [p.id, p]));
       const cards = (r.proposals || []).map(p => decided.has(p.id) ? Object.assign({}, p, { status: decided.get(p.id).status, result: decided.get(p.id).result }) : p);
@@ -77,8 +83,14 @@ export function Chat2({ S, open, toast }) {
       setSending(null); setEarly([]);
     } catch (e) {
       // The words stay on screen with a Retry button. Retry sends the same request id, so it can never run twice.
-      if (alive.current) setSending(Object.assign({}, msg, { failed: e.message || 'Something went wrong. Your words are kept; try again.', gone: e.status === 409 && e.code === 'switched_off' }));
+      if (alive.current && forChat === chatRef.current) setSending(Object.assign({}, msg, { failed: e.message || 'Something went wrong. Your words are kept; try again.', gone: e.status === 409 && e.code === 'switched_off' }));
     } finally { if (alive.current) { setBusy(false); setStatus(''); } }
+  }
+  // cards shown while a message failed half way stay on screen with their buttons (they used to vanish, also a saved one)
+  function keepShown(msg) {
+    const shown = earlyRef.current.slice(); if (!shown.length) return;
+    setTurns(ts => (ts || []).concat([{ id: 'kept-' + msg.id, at: msg.at, user_id: S.user.id, text: msg.text, attachment_path: msg.attachment_path || null, local: msg.local || null, reply: '', question: null, status: 'error', proposals: shown }]));
+    setEarly([]);
   }
   function send(textOverride, attach) {
     const text = String(textOverride !== undefined ? textOverride : input).trim();
@@ -173,7 +185,7 @@ export function Chat2({ S, open, toast }) {
       </div>`)}
       ${sending && html`<div>${day(sending.at)}${own(sending)}
         ${early.length ? html`<div class="msg app">${early.map(p => html`<${Card} key=${p.id} p=${p} lang=${lang} doing=${acting[p.id]} canWrite=${S.canWrite} onAct=${what => act(p, what)} onOpen=${open} onWrong=${null} />`)}</div>` : null}
-        ${sending.failed ? html`<div class="msg app"><div class="bubble err">${sending.failed}</div>${sending.gone ? null : html`<div style="display:flex;gap:8px;"><button class="small" onClick=${() => run(sending)}>${t('Retry')}</button><button class="small" onClick=${() => { setInput(sending.text); setSending(null); }}>${t('Change it')}</button></div>`}</div>` : null}
+        ${sending.failed ? html`<div class="msg app"><div class="bubble err">${sending.failed}</div>${sending.gone ? null : html`<div style="display:flex;gap:8px;"><button class="small" onClick=${() => run(sending)}>${t('Retry')}</button><button class="small" onClick=${() => { setInput(sending.text); keepShown(sending); setSending(null); }}>${t('Change it')}</button></div>`}</div>` : null}
       </div>`}
       ${busy && html`<div class="working"><div class="typing"><span></span><span></span><span></span></div>${status ? html`<span class="statusline">${status}</span>` : null}</div>`}
     </div>

@@ -219,3 +219,38 @@ test('a card shows while the assistant is still writing; a Confirm tapped then i
   assert.equal(calls('apply_proposal').length, before + 1, 'saved once');
   assert.deepEqual(app.log.writes, [], 'and still only through the database function');
 });
+
+// Found by a first-time-owner test (2 December 2026): switching villa while the assistant works put that turn and its
+// card into the other villa's chat; after a broken answer, Retry and "Change it" took away cards already on screen.
+test('switching villa while the assistant works: the turn stays out of the other villa\'s chat', async () => {
+  let open; const gate = new Promise(r => { open = r; });
+  const card = stayCard(PID(7), { chat_id: 'all', action: 'create', target_id: null, summary: 'Gardener at Can Blau, €120', patch: {}, card: { title: 'Expense', confirm: 'Confirm expense', subject: 'Gardener · Can Blau', rows: [] } });
+  chat = () => ({ __gate: gate, turnId: 'turn-20', reply: 'Here is the expense.', proposals: [card] });
+  app.click(app.byText('.pills .pill', /^All villas$/)); await sleep(80);
+  await app.send('Paid the gardener 120 at Can Blau');
+  app.click(app.byText('.pills .pill', /^Sol$/)); await sleep(80);
+  open(); await sleep(150);
+  assert.ok(!app.cards().some(c => /Gardener at Can Blau/.test(c.textContent)), 'Villa Sol\'s chat does not show the Can Blau turn');
+  assert.ok(!/Paid the gardener 120 at Can Blau/.test(app.text()));
+  app.click(app.byText('.pills .pill', /^All villas$/)); await sleep(80);
+});
+
+test('after a broken answer, Retry and "Change it" keep the cards already on screen', async () => {
+  const card = stayCard(PID(6), { chat_id: 'all', action: 'create', target_id: null, summary: 'Pedro garden €120', patch: {}, card: { title: 'Expense', confirm: 'Confirm expense', subject: 'Pedro', rows: [] } });
+  let n = 0;
+  // the card line arrives, then the stream ends with a failure (as when the Worker stops half way)
+  chat = () => (++n <= 2 ? { __early: [card], status: 502, error: 'The assistant stopped before it answered.' } : { reply: 'ok' });
+  await app.send('Paid Pedro 120 for the garden');
+  await app.until(() => app.byText('button', /^Retry$/), 'Retry');
+  await app.until(() => app.cards().some(c => /Pedro garden €120/.test(c.textContent)), 'the card that came before the failure');
+  const seen = () => app.cards().some(c => /Pedro garden €120/.test(c.textContent));
+  app.click(app.byText('button', /^Retry$/));
+  await app.until(() => n >= 2, 'the second try sent'); await sleep(60);
+  await app.until(() => app.byText('button', /^Change it$/), 'Retry again');
+  assert.ok(seen(), 'the card is still there after Retry');
+  app.click(app.byText('button', /^Change it$/)); await sleep(80);
+  assert.ok(!app.byText('button', /^Retry$/), 'the failed message is gone from the box');
+  assert.ok(seen(), 'a card that was on screen is still there');
+  const c = app.cards().find(x => /Pedro garden €120/.test(x.textContent));
+  assert.ok(app.cardButton(c, /^Confirm expense$/), 'with its Confirm button');
+});

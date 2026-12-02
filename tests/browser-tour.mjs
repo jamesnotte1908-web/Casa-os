@@ -14,7 +14,8 @@ import { villaData } from './fixtures-villas.mjs';
 const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'tests', '.shots', 'tour'));
 const schema = Number(process.argv[3] || 0), lang = process.argv[4] || 'en';
 fs.mkdirSync(OUT, { recursive: true });
-const d = villaData(WS, PLUS, { schema });
+// CASA_DEPOSITS=1: as after the database step 007, with security deposits arrived, held and settled
+const d = villaData(WS, PLUS, { schema, deposits: !!process.env.CASA_DEPOSITS });
 const tables = Object.assign({}, d); delete tables.H;
 const problems = [];
 let shotN = 0;

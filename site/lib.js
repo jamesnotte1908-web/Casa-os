@@ -117,7 +117,8 @@ export function csvForExpenses(expenses, houses, houseId, period, T) {
   const money = c => c === null || c === undefined ? '' : (c / 100).toFixed(2).replace('.', ',');
   const hn = id => { const h = houses.find(x => x.id === id); return h ? h.name : 'Compartido'; };
   const body = rows.map(e => [e.id, fmtEs(e.date), hn(e.house_id), e.vendor || '', cat(e.category).l, e.description, money(e.net_cents), money(e.vat_cents), money(e.gross_cents), e.method || '', e.invoice_number || '', e.deleted_at ? 'VOID' : 'OK'].map(cell).join(';'));
-  return { text: [head.map(cell).join(';')].concat(body).join('\r\n'), count: rows.length, label: r.label };
+  // count: every line in the file. removed: how many of them are removed expenses (Estado VOID), so a screen can say both.
+  return { text: [head.map(cell).join(';')].concat(body).join('\r\n'), count: rows.length, removed: rows.filter(e => e.deleted_at).length, label: r.label };
 }
 export function download(name, text, type) {
   const blob = new Blob(['\ufeff' + text], { type: type || 'text/csv;charset=utf-8;' });
@@ -126,6 +127,9 @@ export function download(name, text, type) {
 }
 
 // local quick-add parsing for the To do tab — never through the AI
+// The date is read from a day word anywhere in the line. The word is taken out of the job's name only where it stands
+// by itself at the end or at the start ("gas check friday", "tomorrow: call the plumber"). Inside the name it is part
+// of the name: "Order the Sunday papers" used to lose its Sunday, and "today's guests" became "'s guests".
 export function quickParse(text, T) {
   let t = text.trim(); let due = null, priority = 'normal';
   if (/!!/.test(t)) { priority = 'high'; t = t.replace(/!!/g, '').trim(); }
@@ -133,6 +137,13 @@ export function quickParse(text, T) {
   const dows = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
   if (/\btoday\b/.test(lower)) due = T; else if (/\btomorrow\b/.test(lower)) due = addDays(T, 1);
   else for (let i = 0; i < 7; i++) if (new RegExp('\\b' + dows[i] + '\\b').test(lower)) { const cur = D(T).getUTCDay(); let fwd = (i - cur + 7) % 7; if (!fwd) fwd = 7; due = addDays(T, fwd); }
-  if (due) t = t.replace(/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi, '').replace(/\bon\b\s*$/i, '').replace(/\s{2,}/g, ' ').trim();
+  const DAY = '(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)';
+  // with two day words in the line nothing is cut: that would leave half a sentence ("Check the pool monday and")
+  if (due && (lower.match(new RegExp('\\b' + DAY + '\\b', 'g')) || []).length === 1) {
+    // at the end ("gas check friday", "call the plumber tomorrow!") the day word is the date. At the start it is only cut
+    // when a colon or a comma sets it apart ("Tomorrow: call the plumber"): "Sunday papers for the guests" keeps its name.
+    const cut = t.replace(new RegExp('(?:\\s+(?:on|by|for))?\\s+' + DAY + '([.!?]*)$', 'i'), '$1').replace(new RegExp('^' + DAY + '[,:]\\s*', 'i'), '').trim();
+    if (cut && !/^(on|by|for)$/i.test(cut)) t = cut;            // a line that is only a day keeps it: a job needs a name
+  }
   return { title: t.charAt(0).toUpperCase() + t.slice(1), due, priority };
 }

@@ -1,19 +1,19 @@
 window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
 // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
-import { html, render } from './h.js?vvl9lbpoud';
+import { html, render } from './h.js?vripoyvchm';
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { fmtFull, today, ACCENTS } from './lib.js?vvl9lbpoud';
-import * as db from './db.js?vvl9lbpoud';
-import { workerConfigured, shrinkForUpload } from './ai.js?vvl9lbpoud';
-import { useToast, Chips, Field, Guard } from './ui.js?vvl9lbpoud';
-import { Today, Calendar, Todo, Accounts } from './screens.js?vvl9lbpoud';
-import { Operations, StayOps, ensureStayTasks } from './ops.js?vvl9lbpoud';
-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vvl9lbpoud';
-import { Chat } from './chat.js?vvl9lbpoud';
-import { Chat2 } from './chat2.js?vvl9lbpoud';
-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vvl9lbpoud';
-import { t, getLang, startAutoTranslate } from './i18n.js?vvl9lbpoud';
-import './theme.js?vvl9lbpoud';
+import { fmtFull, today, ACCENTS } from './lib.js?vripoyvchm';
+import * as db from './db.js?vripoyvchm';
+import { workerConfigured, shrinkForUpload } from './ai.js?vripoyvchm';
+import { useToast, Chips, Field, Guard } from './ui.js?vripoyvchm';
+import { Today, Calendar, Todo, Accounts } from './screens.js?vripoyvchm';
+import { Operations, StayOps, ensureStayTasks } from './ops.js?vripoyvchm';
+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vripoyvchm';
+import { Chat } from './chat.js?vripoyvchm';
+import { Chat2 } from './chat2.js?vripoyvchm';
+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vripoyvchm';
+import { t, getLang, startAutoTranslate } from './i18n.js?vripoyvchm';
+import './theme.js?vripoyvchm';
 
 const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
 

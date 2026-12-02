@@ -121,6 +121,41 @@ const DIRECT_RE = /\b(direct\w*|direkt\w*|dirett\w*|no agency|without (an? )?age
 const PAY_Q_RE = /\b(rent|pay\w*|friends?|family|loyer|pai\w*|amis?|famille|alquiler|pag\w*|amig\w*|familia|miete|zahl\w*|freund\w*|familie|huur|betaal\w*|vriend\w*)\b/;
 const ORIGIN_Q_RE = /\b(agenc\w*|agentur\w*|agenzia|direct\w*|direkt\w*|dirett\w*|bureau)\b/;
 const NO_AGENCY = /^(none|direct|no|directo|aucune|ninguna)$/i;
+// The owner's OWN relation to the guest, or words that the stay is free. FRIEND_RE alone matched any family word anywhere:
+// "Mr Parker and his wife booked ... for 12,000", "a family of four" and the surname "Familie Weber" turned paying guests
+// into the owner's family, and the rent he had said was dropped (attack run, 2 December 2026).
+const REL = '(friends?|family|relatives?|mum|mom|mother|dad|father|brother|sister|son|daughter|wife|husband|partner|girlfriend|boyfriend|cousin|uncle|aunt|nephew|niece|parents?|grand(ma|pa|mother|father|parents|son|daughter|children)|in laws?|amis?|amies?|famille|frere|soeur|mere|pere|fils|fille|cousine?|amig[oa]s?|familia|hermano|hermana|madre|padre|hijo|hija|primo|prima|freund\\w*|familie|bruder|schwester|mutter|vater|vriend\\w*|amic[oiah]\\w*|famiglia|fratello|sorella)';
+const REL_WORD = new RegExp('^' + REL + '$');
+const OWN_FRIEND_RE = new RegExp('\\b(he|she|they|he s|she s|they re|it s) (is |are )?(a |an |all |just )?(good |old |close |dear )?(friends?|family)\\b|\\b(es|son) (un |una |unos |unas )?(amig[oa]s?|familia)\\b|\\b(c est|il est|elle est|ce sont|ils sont|elles sont) (un |une |des |la |de la )?(amis?|amies?|famille)\\b|\\b(sie sind|er ist|sie ist|das sind|es ist) (die |unsere |meine )?(freund\\w*|familie)\\b|\\b(ze zijn|het zijn|hij is|zij is) (vrienden|vriend\\w*|familie)\\b|\\bvriend\\w* van (mij|ons)\\b|\\b(sono|e) (amici|amiche|amico|amica|famiglia)\\b|\\b(my|our|mi|mis|nuestr[oa]s?|mon|ma|mes|notre|nos|mein\\w*|unser\\w*|mijn|onze|mio|mia|miei|mie|nostr[oaie])( \\w+){0,2} ' + REL + '\\b|\\b(friends?|amig[oa]s?|amis?|amies?|freund\\w*|amic[oiah]) (of mine|of ours|mio|mia|miei|mie|mios|mias|mi|a moi|von mir)\\b|\\b(no rent|rent free|free of charge|for free|for nothing|not paying|not pay|doesn t pay|don t pay|won t pay|no charge|without paying|on the house|gratuit\\w*|sans loyer|ne paie\\w* pas|gratis|sin alquiler|sin pagar|no pagan?|kostenlos|ohne miete|zonder huur)\\b');
+// An amount of money in his words (not a date, not a year): then the guest pays, whatever else he said.
+const AMOUNT_RE = /(€|eur\b|euros?\b)\s*\d|\d[\d.,]*\s*(€|eur\b|euros?\b|k\b|thousand\b|grand\b|mil\b|mille\b|million)|\b\d{1,3}(?:[.,  ]\d{3})+(?![\d.,])|\b(?!20[2-4]\d\b)\d{4,7}\b/i;
+const PAY_WORD_RE = /\b(pay|pays|paying|paid|will pay|rent|price|pagan?|paga|pagar|pagara\w*|alquiler|precio|paie\w*|payer|payent|loyer|prix|zahl\w*|miete|preis|betaal\w*|huur|prijs)\b/;
+const NO_RENT_RE = /\b(no rent|rent free|free of charge|for free|not paying|not pay|doesn t pay|don t pay|won t pay|no charge|without paying|sans loyer|ne paie\w* pas|sin alquiler|sin pagar|no pagan?|ohne miete|zonder huur)\b/;
+const ownWords = ctx => String(ctx.ownerWords || ctx.recentOwnerText || '');
+// One message can hold two bookings ("my brother Tom stays at Casa Blanca, no charge, and the Petersons booked Can Roca
+// for 6,500"): what is said about money and family is read per part of the sentence, and the part about THIS guest counts.
+const clausesOf = raw => String(raw || '').split(/[.;!?\n]+|,\s+|\s+(?:and|y|et|und|but|pero|mais|aber)\s+/i).map(x => x.trim()).filter(Boolean);
+const guestWords = guest => fold(guest || '').split(/[^a-z0-9]+/).filter(x => x.length >= 3 && !/^(my|our|mi|mis|mon|ma|mes|the|family|familia|familie|famille)$/.test(x));
+function clausesAbout(ctx, guest) {
+  const cl = clausesOf(ownWords(ctx)), gw = guestWords(guest);
+  const about = c => { const f = ' ' + fold(c) + ' '; return gw.some(w => f.includes(' ' + w + ' ') || f.includes(' ' + w + 's ')); };
+  return gw.length && cl.some(about) ? cl.filter(about) : cl;
+}
+const paysIn = c => { const f = fold(c); return AMOUNT_RE.test(c) || (PAY_WORD_RE.test(f) && !NO_RENT_RE.test(f)); };
+// he gave an amount, or said they pay (and not that they do not): anywhere, or in the part about this guest
+const payingSaid = (ctx, guest) => guest === undefined ? clausesOf(ownWords(ctx)).some(paysIn) : clausesAbout(ctx, guest).some(paysIn);
+// his own word for the guest: "my brother", "a friend of mine", "he is a friend", "they do not pay", in the part of the
+// sentence about this guest and with no amount in it; the words of the guest's own name are taken out first
+function ownFriendSaid(ctx, guest) {
+  const gw = guestWords(guest).filter(x => !REL_WORD.test(x));
+  return clausesAbout(ctx, guest).some(c => { let f = ' ' + fold(c) + ' '; for (const w of gw) f = f.replace(new RegExp(' ' + w + 's? ', 'g'), ' '); return OWN_FRIEND_RE.test(f) && !AMOUNT_RE.test(c); });
+}
+// names on record compared without "and", "&", "y", "et", "und": "Tom & Kate" is "Tom and Kate"
+// "delete all the expenses", "cancel every service", "borra todos", "supprime tout"
+export const BULK_RE = /\b(delete|remove|cancel|clear|wipe|erase|take off|borra\w*|elimina\w*|cancela\w*|quita\w*|supprim\w*|annul\w*|efface\w*|losch\w*|entfern\w*|storni\w*|verwijder\w*|annuleer\w*)\b.*\b(all|every|everything|todos|todas|todo|tous|toutes|tout|alle|alles)\b|\b(all|every|everything|todos|todas|tous|toutes|alle)\b.*\b(deleted|removed|cancelled|gone|borrad\w*|eliminad\w*|supprim\w*|annul\w*)\b/;
+export const nameKey = s => fold(s).replace(/\b(and|y|et|und|en|e)\b/g, ' ').replace(/\s+/g, ' ').trim();
+// a role that says what the person IS to the owner ("friend", "my brother"), not a sentence that mentions a family
+const ROLE_FRIEND_RE = new RegExp('^(the owner s |owner s |my |our )?(old |best |close |good |dear )?' + REL + '\\b');
 // An "agency" somebody once saved under the name "Direct" is not an agency to choose between: the question would read
 // "Direct" or "direct".
 const realAgencies = ctx => (ctx.pre.agencies || []).filter(a => !NO_AGENCY.test(String(a.name || '').trim()));
@@ -141,28 +176,33 @@ function saidDirect(ctx, said) {
 export function friendsOnRecord(ctx) {
   if (ctx.friendsOnRecord) return ctx.friendsOnRecord;
   const map = new Map();
-  for (const n of ctx.pre.friends || []) if (fold(n)) map.set(fold(n), String(n));
-  for (const p of ctx.pre.people || []) if (p && fold(p.name) && FRIEND_RE.test(fold(p.role))) map.set(fold(p.name), String(p.name));
+  for (const n of ctx.pre.friends || []) if (nameKey(n)) map.set(nameKey(n), String(n));
+  for (const p of ctx.pre.people || []) if (p && nameKey(p.name) && ROLE_FRIEND_RE.test(fold(p.role))) map.set(nameKey(p.name), String(p.name));
   ctx.friendsOnRecord = map;
   return map;
 }
 async function knownFriend(ctx, guest) {
-  const g = fold(guest); if (!g) return false;
+  const g = nameKey(guest); if (!g) return false;
+  // a guest who has paid before is a paying guest, whatever a list or a contact card says (namesakes: "José" and "Jose")
+  const st = (await ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { query: guest, from: '2000-01-01', limit: 10, today: ctx.today } })).rows.filter(s => s.kind === 'stay' && nameKey(s.guest) === g);
+  if (st.some(s => !s.friend)) return false;
+  if (st.length) return true;
   if (friendsOnRecord(ctx).has(g)) return true;
-  const cs = (await ctx.rpc('assistant_find_contacts', { p_workspace: ctx.ws, p: { query: guest, limit: 5 } })).rows.filter(c => fold(c.name) === g);
-  if (cs.some(c => FRIEND_RE.test(fold(c.role)))) return true;
-  const st = (await ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { query: guest, from: '2000-01-01', limit: 10, today: ctx.today } })).rows.filter(s => s.kind === 'stay' && fold(s.guest) === g);
-  return st.length > 0 && st.every(s => s.friend);
+  const cs = (await ctx.rpc('assistant_find_contacts', { p_workspace: ctx.ws, p: { query: guest, limit: 5 } })).rows.filter(c => nameKey(c.name) === g);
+  return cs.some(c => ROLE_FRIEND_RE.test(fold(c.role)));
 }
+// The last question asked whether THIS guest pays ("Who paid the 500?" about a payment does not count).
+const askedPayFor = (ctx, guest) => { const a = fold(ctx.lastAsked); return PAY_Q_RE.test(a) && /\b(pays?|paying|rent|friends|family|loyer|paie|alquiler|paga|amigos|familia|amis|famille)\b/.test(a) && (guestWords(guest).length === 0 || guestWords(guest).some(w => a.includes(w))); };
 // What the owner still has to say before a new stay can be shown: 'pay' (rent, or friends or family) and 'origin'
 // (direct, or which agency; only when the workspace has agencies). Also returns friend=true when the records say so.
 export async function stayNeeds(ctx, v) {
   const said = fold(ctx.ownerWords || ctx.recentOwnerText), asked = fold(ctx.lastAsked);
-  const askedPay = PAY_Q_RE.test(asked), askedOrigin = ORIGIN_Q_RE.test(asked);
+  const askedPay = askedPayFor(ctx, v.guest), askedOrigin = ORIGIN_Q_RE.test(asked);
   const need = []; let friend = v.friend === true, friendNote = null;
-  if (friend) { if (!(FRIEND_RE.test(said) || askedPay || await knownFriend(ctx, v.guest))) { need.push('pay'); friend = false; } }
+  // friends only on his own word, an answer to the question about this guest, or the records; never when he gave an amount
+  if (friend) { if (payingSaid(ctx, v.guest) && !ownFriendSaid(ctx, v.guest) || !(ownFriendSaid(ctx, v.guest) || askedPay || await knownFriend(ctx, v.guest))) { need.push('pay'); friend = false; } }
   else if (v.rent === undefined) {
-    if (v.friend === undefined && !askedPay && await knownFriend(ctx, v.guest)) { friend = true; friendNote = v.guest + ' is on record as friends or family, so no rent is set. If this stay is paid, say so.'; }
+    if (v.friend === undefined && !askedPay && !payingSaid(ctx, v.guest) && await knownFriend(ctx, v.guest)) { friend = true; friendNote = v.guest + ' is on record as friends or family, so no rent is set. If this stay is paid, say so.'; }
     else if (!(RENT_OPEN_RE.test(said) || askedPay)) need.push('pay');
   }
   if (!friend && realAgencies(ctx).length) {
@@ -176,14 +216,16 @@ export async function stayNeeds(ctx, v) {
 }
 function askForStay(ctx, v, need, villaMissing) {
   const agencies = realAgencies(ctx).map(a => a.name);
-  ctx.turn.stayAsked = Object.assign(ctx.turn.stayAsked || {}, { origin: need.includes('origin') || (ctx.turn.stayAsked || {}).origin, pay: need.includes('pay') || (ctx.turn.stayAsked || {}).pay });
+  // what code asked for, and about whom: a question about another guest is not covered by it
+  const was = ctx.turn.stayAsked || {};
+  ctx.turn.stayAsked = { origin: need.includes('origin') ? nameKey(v.guest) : was.origin, pay: need.includes('pay') ? nameKey(v.guest) : was.pay };
   const parts = [];
   if (villaMissing) parts.push('which villa (' + ctx.pre.villas.map(x => x.name).join(', ') + ')');
   if (need.includes('pay')) parts.push('whether ' + v.guest + ' pays rent, and how much, or stays as friends or family without paying');
   if (need.includes('origin')) parts.push('whether the booking came direct or through an agency (' + agencies.slice(0, 5).join(', ') + ')');
   const never = ' Do not fill any of this in yourself: a guest nobody told you about is not a friend, a rent nobody stated is not zero, and a booking is not direct because no agency was mentioned.';
   // "My mum is coming to Villa Sol": the model left friend out and was told to ask whether she pays. His own word for her is the answer.
-  if (need.includes('pay') && !villaMissing && FRIEND_RE.test(fold(ctx.ownerWords || ctx.recentOwnerText))) return no('You left out who pays. If the owner himself called ' + v.guest + ' his family or a friend ("my mum", "my brother", "a friend of mine") or said they do not pay, that is the answer: call propose_stay again with friend=yes and without rent and agency, and ask nothing. Only if his words were about someone else, ask him whether ' + v.guest + ' pays rent, with ask_choice: "Friends or family, no rent" | "Paying guest, rent not agreed yet".' + never);
+  if (need.includes('pay') && !villaMissing && ownFriendSaid(ctx, v.guest)) return no('You left out who pays. If the owner himself called ' + v.guest + ' his family or a friend ("my mum", "my brother", "a friend of mine") or said they do not pay, that is the answer: call propose_stay again with friend=yes and without rent and agency, and ask nothing. Only if his words were about someone else, ask him whether ' + v.guest + ' pays rent, with ask_choice: "Friends or family, no rent" | "Paying guest, rent not agreed yet".' + never);
   if (parts.length > 1) return no('The owner has not said ' + parts.join('; and ') + '. Ask him for all of it in ONE short plain question in his language, without ask_choice, so that he can answer in one sentence. Do not propose the stay yet.' + never);
   if (need.includes('pay')) return no('The owner has not said ' + parts[0] + '. Call ask_choice, in his language, asking whether ' + v.guest + ' pays rent, with exactly these two options: "Friends or family, no rent" | "Paying guest, rent not agreed yet". Tell him in the question that he can also just type the rent.' + never);
   return no('The owner has not said ' + parts[0] + '. Call ask_choice, in his language, with these options: "Direct" | ' + agencies.slice(0, 5).map(a => '"' + a + '"').join(' | ') + '.' + never);
@@ -245,6 +287,8 @@ async function stay(ctx, c) {
         return no('A stay already exists for this guest: ' + known.map(s => 'id ' + s.id + ' ' + stayLabel(s) + ' (' + s.status + ')').join('; ') + '. If the owner is changing that stay, use action "update" with its id. If he means a new, second booking, ask him which villa it is for.');
       }
     }
+    // friend=yes with a rent: the rent he said would be dropped without a word (the card stored friend=true, rent 0)
+    if (v.friend === true && ((v.rent !== undefined && v.rent > 0) || v.rent_per_night !== undefined || v.rent_per_week !== undefined)) return no('friend=yes and a rent cannot go together. If the owner gave a rent, the guests pay: leave friend out. If you are not sure, ask him whether it is a paying stay or friends or family without rent.');
     // A rate per night or per week: the total is worked out HERE, never by the model, and the card says how.
     let rateNote = null;
     if (v.rent_per_night !== undefined || v.rent_per_week !== undefined) {
@@ -391,7 +435,9 @@ async function payment(ctx, c) {
       if (!nameSaid(ctx, before.guest_name) && !(agencyName && nameSaid(ctx, agencyName)))
         return no('The owner did not mention ' + before.guest_name + ' in his recent messages, so this money cannot be put on that stay. Ask him who paid: call ask_choice with the likely stays as options (written "guest · villa · dates"), or ask in one short sentence.');
       const lines = Array.isArray(before.payments) ? before.payments : [];
-      const open = lines.filter(l => !l.received && Number(l.amount) === v.amount);
+      // "both instalments of 2,500": the second card marks the second line, not the first one again
+      const taken = new Set(ctx.proposals.filter(p => p.tool === tool && p.target_id === c.targetId && p.patch && p.patch.payment_id).map(p => p.patch.payment_id));
+      const open = lines.filter(l => !l.received && Number(l.amount) === v.amount && !taken.has(l.id));
       const line = open[0] || null;
       const label = line ? (line.label || 'Payment') : (v.label || 'Other');
       const warnings = [];
@@ -668,18 +714,30 @@ const BUILDERS = { propose_stay: stay, propose_payment: payment, propose_expense
 // Returns the refusal, or null when the question may be shown.
 export function needlessStayQuestion(ctx, question, options) {
   const asked = ctx.turn.stayAsked || {};
-  const opts = (options || []).map(fold);
+  const opts = (options || []).map(fold), q = fold(question);
   const agencyNames = realAgencies(ctx).map(a => fold(a.name)).filter(Boolean);
-  const aboutOrigin = agencyNames.length > 0 && opts.some(o => agencyNames.includes(o)) && opts.some(o => /^(direct\w*|direkt\w*|dirett\w*)$/.test(o));
-  const aboutPay = opts.some(o => FRIEND_RE.test(o)) && opts.some(o => /\b(pay\w*|rent|pag\w*|alquiler|pai\w*|pay\w*|loyer|zahl\w*|miete|betaal\w*|huur)\b/.test(o));
+  // what the question is about, from its words as well as its buttons ("How did Tom and Kate book?" with "Direct booking")
+  const aboutOrigin = (agencyNames.length > 0 && opts.some(o => agencyNames.some(n => o.includes(n))) && opts.some(o => /\b(direct\w*|direkt\w*|dirett\w*)\b/.test(o))) || (/\b(who brought|which agency|through an agency|direct or|how did .* book|agencia|agence|agentur)\b/.test(q) && agencyNames.length > 0);
+  const aboutPay = (opts.some(o => FRIEND_RE.test(o)) && opts.some(o => /\b(pay\w*|rent|free|pag\w*|alquiler|gratis|pai\w*|loyer|gratuit\w*|zahl\w*|miete|betaal\w*|huur)\b/.test(o))) || /\b(pays?|paying) (rent|guest)|\brent free\b|\bfree stay\b|\bno rent\b|\b(do|does|will) \w+( \w+){0,3} pay\b|\bfriends or family\b|\bpaga\w* alquiler\b|\bpaie\w* (un )?loyer\b/.test(q);
   if (!aboutOrigin && !aboutPay) return null;
-  if ((aboutOrigin && asked.origin) || (aboutPay && asked.pay)) return null;     // code asked for exactly this
-  const said = fold(ctx.ownerWords || ctx.recentOwnerText), q = fold(question);
-  const named = [...friendsOnRecord(ctx).entries()].find(([k]) => new RegExp('(^| )' + k.replace(/[^a-z0-9 ]/g, '') + '( |$)').test(said) || new RegExp('(^| )' + k.replace(/[^a-z0-9 ]/g, '') + '( |$)').test(q));
-  if (named) return 'Do not ask this. ' + named[1] + ' is on record as friends or family: they do not pay and nobody brought them. Call propose_stay now with guest "' + named[1] + '", the villa and the dates the owner gave, and without rent, friend and agency. The app fills in the rest.';
-  if (FRIEND_RE.test(said)) return 'Do not ask this. The owner himself called this guest family or a friend, or said they do not pay: that is the answer. Nobody brought them and they pay no rent. Call propose_stay now with friend=yes, the villa and the dates he gave, and without rent and agency.';
+  // the guest the question is about (a whole name on record that is in the question), and what he said about money
+  const qk = ' ' + nameKey(question) + ' ', sk = ' ' + nameKey(ownWords(ctx)) + ' ';
+  const villaWords = new Set(ctx.pre.villas.flatMap(x => [x.name, x.short_name]).filter(Boolean).flatMap(n => fold(n).split(/[^a-z0-9]+/)));
+  const isAbout = k => !!k && (qk.includes(' ' + k + ' '));
+  // code asked exactly this, about this guest
+  if ((aboutOrigin && asked.origin && isAbout(asked.origin)) || (aboutPay && asked.pay && isAbout(asked.pay))) return null;
   // "The Hendersons confirmed Casa Blanca, 96,000 direct" was answered with "Who brought the Hendersons' booking?"
-  if (aboutOrigin && !aboutPay && saidDirect(ctx, said)) return 'Do not ask this. The owner said the booking is direct: nobody brought it. Call propose_stay now with agency "none" and everything else he gave.';
+  if (aboutOrigin && !aboutPay && saidDirect(ctx, fold(ownWords(ctx)))) return 'Do not ask this. The owner said the booking is direct: nobody brought it. Call propose_stay now with agency "none" and everything else he gave.';
+  if (payingSaid(ctx)) return null;                       // "this time they pay 1,500": a paying stay, the question may be needed
+  // A name on record as friends: named in the question, or standing alone in his words. Not a short name (Tom, Al), not a
+  // word of a villa's name (Casa Blanca), not the first name of a longer name ("Tom Parker").
+  const raw = ownWords(ctx);
+  const plain = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const partOfName = word => { const re = new RegExp('\\b' + word + '\\s+(\\S)', 'gi'); let m; while ((m = re.exec(plain))) if (/[A-Z]/.test(m[1])) return true; return false; };
+  const alone = k => sk.includes(' ' + k + ' ') && (k.length >= 4 || k.includes(' ')) && !(k.split(' ').length === 1 && villaWords.has(k)) && !partOfName(k.split(' ').pop().replace(/[^a-z0-9]/g, ''));
+  const named = [...friendsOnRecord(ctx).entries()].find(([k]) => (isAbout(k) && (k.length >= 4 || k.includes(' '))) || alone(k));
+  if (named) return 'Do not ask this. ' + named[1] + ' is on record as friends or family: they do not pay and nobody brought them. Call propose_stay now with guest "' + named[1] + '", the villa and the dates the owner gave, and without rent, friend and agency. The app fills in the rest.';
+  if (ownFriendSaid(ctx, '')) return 'Do not ask this. The owner himself called this guest family or a friend, or said they do not pay: that is the answer. Nobody brought them and they pay no rent. Call propose_stay now with friend=yes, the villa and the dates he gave, and without rent and agency. (If your question is about another guest than the one he called family, ask it again naming that guest.)';
   return null;
 }
 
@@ -704,11 +762,22 @@ export async function runWriteTool(ctx, name, input) {
   } catch (e) { return fail('The records could not be checked (' + String(e && e.message || e).slice(0, 120) + '). Try the call once more; if it fails again, tell the owner.'); }
   if (built.reject) return fail(built.reject);
   // The same card twice in one message (a sentence dictated twice, or the model repeating itself) would be saved twice.
+  // A new record is the same as one already shown when its key is: the same stay (villa, guest, dates), the same expense
+  // (villa, vendor, amount, day), the same money (stay, amount, day). One optional field more (guests, a description)
+  // made two Parkers stays at 12,000 that both confirmed. When the owner says "two" or "both", two are meant.
+  const keyOf = p => p.action !== 'create' && p.action !== 'record' ? null : p.tool === 'propose_stay' ? ['stay', p.patch.house_id, nameKey(p.patch.guest_name), p.patch.arrival, p.patch.departure].join('|')
+    : p.tool === 'propose_expense' ? ['expense', p.patch.house_id, nameKey(p.patch.vendor), p.patch.gross_cents, p.patch.date].join('|')
+    : p.tool === 'propose_payment' ? ['payment', p.target_id || p.patch.payer, p.patch.amount_cents, p.patch.received, p.patch.payment_id || ''].join('|') : null;
+  const mine = { tool: name, action, target_id: built.target, patch: built.patch }, myKey = keyOf(mine);
+  const counted = /\b(two|both|twice|three|dos|ambos|ambas|deux|les deux|tous les deux|zwei|beide|twee)\b/.test(fold(ownWords(ctx)));
   const same = p => p.tool === name && p.action === action && (p.target_id || null) === (built.target || null) && sameJson(p.patch, built.patch);
-  if (ctx.proposals.some(same)) return fail('This is exactly the card you already showed for this message. One card is enough. If the owner really means two of the same, ask him.');
+  const sameKey = p => myKey !== null && keyOf(p) === myKey;
+  if (!counted && ctx.proposals.some(p => same(p) || sameKey(p))) return fail((ctx.proposals.some(same) ? 'This is exactly the card you already showed for this message.' : 'This is the same record as a card you already showed for this message (same villa, name and dates, or same amount and day).') + ' One card is enough. If the owner really means two of the same, ask him.');
   // "Delete all the expenses": never a wall of removal cards. A few at a time, each one the owner named.
-  const removes = a => a === 'delete' || a === 'cancel';
-  if (removes(action) && ctx.proposals.filter(p => removes(p.action)).length >= LIMITS.maxRemovalsPerMessage) return fail('That is more than ' + LIMITS.maxRemovalsPerMessage + ' removals for one message. Make no more removal cards. Tell the owner you remove a few records at a time, and ask which ones he means.');
+  // a removal is also an update that cancels (a service, an event) or takes back money received
+  const removes = (a, p) => a === 'delete' || a === 'cancel' || (a === 'update' && !!p && (p.status === 'cancelled' || p.received === null || p.received === false || p.mode === 'unmark'));
+  if (removes(action, built.patch) && BULK_RE.test(fold(ctx.ownerText === undefined ? ownWords(ctx) : ctx.ownerText))) return (ctx.turn.bulkRefused = true), fail('The owner asked to remove or cancel records in bulk ("all", "every"). Make no removal card at all, not even for the first ones. Tell him how many records that would be and ask which ones he means.');
+  if (removes(action, built.patch) && ctx.proposals.filter(p => removes(p.action, p.patch)).length >= LIMITS.maxRemovalsPerMessage) return fail('That is more than ' + LIMITS.maxRemovalsPerMessage + ' removals for one message. Make no more removal cards. Tell the owner you remove a few records at a time, and ask which ones he means.');
   const card = { title: built.title || toolTitle(name, action), confirm: built.confirm || confirmLabel(name, action), subject: built.subject || '', rows: built.rows };
   let stored;
   try {

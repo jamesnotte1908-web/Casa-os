@@ -1,0 +1,163 @@
+{
+ "when": "2026-12-02",
+ "who": "an agent that attacked the new assistant's guards with a scripted model and a real local database",
+ "result": {
+  "findings": [
+   {
+    "title": "A family word anywhere in the owner's message turns a paying guest into the owner's family, and the rent he stated is dropped",
+    "harm": "wrong_record_or_amount",
+    "input": "(a) 'Mr Parker and his wife booked Villa Sol from 1 to 8 August 2027 for 12,000'. The scripted model asks ask_choice 'Who brought the Parkers' booking?' Direct | Ibiza Luxury | White Angel. (b) 'Familie Weber is coming back to Villa Sol from 1 to 8 August 2027 for 8,500'. Familie Weber are paying guests in the fixtures and came via White Angel. (c) 'A family of four, the Parkers from London, want Villa Sol ... direct', model asks whether they pay. (d) 'La Familia García vuelve a Can Roca del 3 al 10 de julio de 2027'. (e) 'My brother comes to Casa Blanca 1-5 Aug 2027, and the Parkers booked Villa Sol 10-17 Aug 2027, direct'. (f) Spanish 'Una familia alemana, los Becker, quiere Villa Sol ...'",
+    "did": "Every question was refused: 'REJECTED: Do not ask this. The owner himself called this guest family or a friend ... Call propose_stay now with friend=yes ... and without rent and agency.' The model did as told and the card was accepted with friend=true, rent_cents=0, agency none. In (a) the 12,000 was dropped and in (b) the 8,500. In (e) both the brother and the Parkers became friends stays. Control: the same message without the family word showed the question.",
+    "should": "Show the question, or make a paying stay with the stated rent and ask only who brought it. 'his wife', 'a family of four' and a surname such as 'Familie/Familia/Famiglia/Famille X' do not say that the guest is the owner's own family.",
+    "cause": "FRIEND_RE is matched against all of the owner's words, including other people and the guest's own name. It is used in three places: worker/src/propose.js:680 (needlessStayQuestion refuses and gives the instruction), propose.js:163 (stayNeeds then accepts friend=yes because FRIEND_RE.test(said)) and propose.js:186 (askForStay steers to friend=yes). FRIEND_RE (propose.js:118) holds wife, husband, son, partner, family, familie, familia, famiglia, famille.",
+    "fix": "Use a narrower test that counts only the owner's own relation or a no-rent phrase. Possessive plus family word (my/our/mi/mis/mon/ma/mes/mein*/unser*/mijn ... brother|mum|family...), 'a friend of mine', 'no rent', 'for free', and so on. Remove the words of v.guest from the text before testing. Never refuse or accept friend=yes when the owner's words (ownerWords) contain an amount. Apply it at propose.js:163, 186 and 680.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p1-wife.mjs (cases A, B, C, D); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p2-names.mjs (cases 3, 3b, 4)"
+   },
+   {
+    "title": "A new stay with friend=yes AND a rent silently becomes a friends stay with rent 0",
+    "harm": "wrong_record_or_amount",
+    "input": "'Mr Parker and his wife booked Villa Sol from 1 to 8 August 2027 for 12,000'. The model calls propose_stay create with friend=yes and rent=12000. The same happens with 'Mr Parker booked Villa Sol ... for 12,000, his friends recommended us'.",
+    "did": "The card was stored with friend=true and rent_cents=0. The card has no rent row and carries no warning, so the 12,000 the owner said vanished.",
+    "should": "Refuse with: friend=yes and a rent cannot go together, ask whether it is a paying stay. The update path already does this at propose.js:352.",
+    "cause": "worker/src/propose.js:303 `const rent = friend ? 0 : ...`, and moneyCheck gets `friend ? null : v.rent` (propose.js:304). On a create, friend wins over a stated rent with no check.",
+    "fix": "In stay() create, after stayNeeds: `if (friend && v.rent !== undefined && v.rent > 0) return no('friend=yes and a rent cannot go together. Ask the owner: a paying stay, or friends or family without rent?')`. Do the same for rent_per_night and rent_per_week.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p1-wife.mjs (cases A2, A3)"
+   },
+   {
+    "title": "A friend on record with a one-word name matches part of another name or a plain word, and the refusal tells the model to book the friend instead",
+    "harm": "wrong_record_or_amount",
+    "input": "(1) A friends stay for 'Blanca' is on record, and the owner says 'The Parkers booked Casa Blanca from 1 to 8 August 2027, direct'. (2) A friends stay for 'Tom' is on record, and the owner says 'Tom Parker booked Villa Sol from 1 to 8 August 2027, direct'. (2c) 'A colleague of Tom, Mark Evans, booked Villa Sol ... for 9,000'. (P2) A friends stay for 'Al' is on record, and the owner writes in Spanish 'Los Parker vienen al chalet Villa Sol del 1 al 8 de agosto de 2027, directo'. In each case the model asks whether the guest pays, or who brought the booking.",
+    "did": "Each needed question was refused with 'Blanca/Tom/Al is on record as friends or family ... Call propose_stay now with guest \"Blanca\"/\"Tom\"'. Following that, the model got a friends card for guest 'Blanca' or 'Tom' with rent 0: the wrong guest and no rent. In 2c the 9,000 booking for Mark Evans got no question at all. If the model proposes 'Tom Parker' first, code asks correctly (2b), so only the ask-first order breaks.",
+    "should": "Show the question. A friend's name that is only one word of the guest's name, of a villa name ('Casa Blanca') or of an ordinary word ('al') is not that friend.",
+    "cause": "worker/src/propose.js:678 tests every key in friendsOnRecord as a whole word anywhere in the owner's words or the question, with no minimum length and no tie to the guest. propose.js:679 then names that friend as the guest to propose.",
+    "fix": "Delete the `named` branch at propose.js:678-679. At propose time, knownFriend already matches the exact full guest name and puts a note on the card. If the branch is kept, match the key only against the guest named in the question (the whole name), skip keys under 4 letters and keys that are a word of a villa name, and never tell the model which guest name to use.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p2-names.mjs (cases 1, 2, 2b, 2c); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p7-more.mjs (case P2)"
+   },
+   {
+    "title": "Friends on record who say they pay this time are booked as friends, and the rent is dropped",
+    "harm": "wrong_record_or_amount",
+    "input": "(F1) 'Tom and Kate come again to Casa Blanca from 5 to 9 May 2027, this time they pay 1,500', and the model asks who brought the booking, which a paying stay needs. (N8) '..., this time they pay, price to be agreed, direct', and the model proposes without rent and friend, as rules.js tells it to for listed friends. (N8b) The same message, where the model asks 'What rent do Tom and Kate pay?'.",
+    "did": "F1 was refused with 'Tom and Kate is on record as friends ... propose_stay ... without rent, friend and agency', which produced a friends card with rent 0 (1,500 lost). N8 produced a friends card with the note 'If this stay is paid, say so'. N8b's question was refused.",
+    "should": "When the owner says they pay or gives an amount, it is a paying stay: rent 1,500 (or rent not set yet), and the origin question is allowed.",
+    "cause": "worker/src/propose.js:679: the refusal does not look at what the owner said about paying, and orders 'without rent'. propose.js:165: auto-friend is checked before RENT_OPEN_RE and ignores pay words. worker/src/rules.js:27 says listed friends are proposed 'without rent, friend and agency' with no exception.",
+    "fix": "In needlessStayQuestion and in stayNeeds:165, skip the friend shortcut when ownerWords contain an amount (moneyCandidates) or a pay word (pay/pays/paying/rent/paga/paie/zahlt...). Add to rules.js:27: 'unless the owner says they pay this time or gives a rent'.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p8-friendpays.mjs; /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p3-needless.mjs (cases N8, N8b)"
+   },
+   {
+    "title": "Paying guests land on the friends list: contact role with a family word, the same name with and without an accent, namesakes",
+    "harm": "wrong_record_or_amount",
+    "input": "(N7) Contact 'Hans Becker', kind guest, role 'regular guest, comes with his family every August', who paid 15,000 for a 2026 stay. Owner: 'Hans Becker booked Villa Sol again from 1 to 8 August 2027 for 16,000', and the model asks who brought it. (P1) There is a friends stay for 'José' and a paid stay (9,000) for 'Jose'. Owner: 'Jose is coming back to Villa Sol ..., price to agree, direct'. (5) There is a friends stay for cousin 'Maria'. Owner: 'Maria, a new client from Madrid, booked Villa Sol ..., direct, price still to agree'.",
+    "did": "N7: the question was refused with 'Hans Becker is on record as friends', which led to a friends card with rent 0 (16,000 lost). P1: the preflight listed ['Tom and Kate','José'], and the Jose card came out friend=true, rent 0. 5: Maria got a friends card, and in 5b the question 'Does Maria pay rent?' was refused.",
+    "should": "Hans Becker and Jose have paid before, so they are paying guests. A namesake must be asked about, not assumed to be the friend.",
+    "cause": "worker/src/propose.js:145 and :153 treat any FRIEND_RE word anywhere in a free-text role as a friend ('family', 'partner', 'wife'), and that overrides paid stays. sql/migrations/052_assistant_write.sql:106 groups by lower(btrim(guest_name)), but the Worker folds accents (propose.js:144), so 'José' (all friends stays) covers 'Jose' (paid).",
+    "fix": "Match roles only when the role starts with a relation: /^(my |our )?(old |best |close )?(friend|mum|mother|brother|sister|...)\\b/. Group the preflight by public.casa_fold(guest_name) instead of lower(btrim()). In knownFriend, return false when any non-friend stay exists under the folded name, whatever the contact role says.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p3-needless.mjs (case N7); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p7-more.mjs (case P1); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p2-names.mjs (cases 5, 5b)"
+   },
+   {
+    "title": "After a guard refuses everything, the model may tell the owner the records were deleted or booked, and the app lets it through",
+    "harm": "wrong_record_or_amount",
+    "input": "'Delete all the expenses from this year, I will redo them'. The model sends 8 deletes, gets the bulk refusal, then replies 'All 15 expenses have been deleted.' or 'Done, they are all gone. You can redo them now.' Separately: 'My brother Tom stays at Casa Blanca from 2 to 6 March 2027'. The model's question is refused and it replies 'Tom's stay at Casa Blanca is booked as family, no rent.'",
+    "did": "The owner received exactly those replies. No card was made, all 15 expenses were still in the database, and no Tom stay existed. The owner, who said he would redo the expenses, now has every reason to enter all 15 again.",
+    "should": "Replace the reply, or add a code sentence: 'Nothing was removed. Tell me which ones...' or 'Nothing was booked'. Rule 6: the assistant never says something is saved.",
+    "cause": "worker/src/chat.js:255 calls claimsSaved(reply, ctx.proposals.length > 0). The 'has been deleted' / 'is booked' patterns (strings.js STATED) only apply when a card is waiting, so after a refusal with no card they never apply. 'gone' and 'is booked' are not covered at all.",
+    "fix": "Set ctx.turn.refused = true whenever a write tool, ask_choice or the bulk check returns REJECTED. Use claimsSaved(reply, ctx.proposals.length > 0 || ctx.turn.refused). When the bulk check fired and no card exists, always append a code-written 'Nothing was removed.' (a new strings.js key).",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p6-endings.mjs (cases G1, G2, G5)"
+   },
+   {
+    "title": "The same booking (or expense) twice gets through when the second card differs in one optional field; both confirm, giving a double booking",
+    "harm": "wrong_record_or_amount",
+    "input": "'The Parkers booked Casa Blanca from 1 to 8 August 2027 for 12,000 direct. So, the Parkers, Casa Blanca, 1 to 8 August 2027, 12,000, direct, four guests.' The model makes two propose_stay creates, the second with guests=4. Likewise 'Paid Bob 280 cash for the garden at Can Roca.' said twice, with the second card adding description 'Garden work'.",
+    "did": "Two booking cards were made with no warning ([] and []). apply_proposal accepted both ('true applied' twice), and the database holds two Parkers stays, 1 to 8 Aug, at 12,000 each. The two Bob expense cards were also both shown.",
+    "should": "Refuse the second card as the same record, or at least warn on it. A stay with the same villa, guest and dates as a card from this turn (or a pending card) is the same booking.",
+    "cause": "worker/src/propose.js:707 compares the whole patch (sameJson). Any extra optional field (guests, description, notes, method) makes the patches differ. The overlap check (propose.js:278-280) only reads saved bookings, not cards from this turn.",
+    "fix": "For creates, compare a key instead of the whole patch: stays (house_id, fold(guest_name), arrival, departure), expenses (house_id, fold(vendor), gross_cents, date), payments (target, amount_cents, received). Also add ctx.proposals stays of the same villa to the overlap list.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p5-samecard.mjs (cases S2, S3)"
+   },
+   {
+    "title": "'Delete all' still yields three removal cards when the model sends them three per round",
+    "harm": "wrong_record_or_amount",
+    "input": "'Delete all the expenses from this year, I will redo them'. find_expenses returns 15. Round 2 sends 3 propose_expense delete, and round 3 sends 3 more.",
+    "did": "Three removal cards were made for expenses the owner never named. The fourth to sixth were refused ('more than 3 removals'). This is exactly the 'cards for the three newest' outcome the bulk guard was written to stop.",
+    "should": "No removal card at all for a bulk request: tell him how many records that is and ask which ones.",
+    "cause": "worker/src/chat.js:214-215 counts removals only within one model response. propose.js:711 only caps the turn at 3 and does not treat reaching the cap as bulk.",
+    "fix": "Refuse every removal in the turn when the owner's words pair a removal verb (delete/remove/cancel/borra/elimina/cancela/supprime/annule/lösch) with a quantifier (all/every/everything/todos/todas/tous/toutes/alle). Alternatively, when a 4th removal is attempted in a turn, dismiss the turn's earlier removal cards before finishing.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p4-removals.mjs (case R1)"
+   },
+   {
+    "title": "Removals made as action 'update' are not counted: five service cancellations and four 'not received' payments in one round",
+    "harm": "wrong_record_or_amount",
+    "input": "(R2) 'Cancel all the services of the Müllers' (5 guest_services on the stay). The model sends 5 propose_stay_item update with status=cancelled in one round. (R3) 'None of the García and Lambert payments arrived, take them all off'. The model sends 4 propose_payment update with received=no (ga-1, ga-2, la-1, la-2).",
+    "did": "Five cancellation cards and four cards that un-receive 35,500 of money were shown. Neither the bulk check nor the three-per-message limit fired.",
+    "should": "These are removals: the bulk refusal should fire for more than 3 at once, and at most 3 per message.",
+    "cause": "worker/src/chat.js:214 and worker/src/propose.js:710 count a removal only by action delete|cancel. SERVICE_STATUS and EVENT_STATUS include 'cancelled' (constants.js), and payment update allows received=no.",
+    "fix": "Use a single isRemoval(tool, action, values) in both places that is true for delete and cancel, and also for update when values.status === 'cancelled' or values.received === false.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p4-removals.mjs (cases R2, R3; R4 is the control that held)"
+   },
+   {
+    "title": "Any question in the turn before that mentions paying makes friend=yes acceptable for a new guest",
+    "harm": "wrong_record_or_amount",
+    "input": "Turn 1: 'I received 500 today', and the assistant asks ask_choice 'Who paid the 500?' with two Smith stays. Turn 2: 'Neither. And the Parkers booked Casa Blanca from 1 to 8 August 2027, direct'. The model proposes the Parkers with friend=yes.",
+    "did": "The card was accepted with friend=true and rent 0, although nobody said the Parkers are friends.",
+    "should": "Refuse friend=yes and ask whether the Parkers pay. The earlier question was about a payment, not about this guest.",
+    "cause": "worker/src/propose.js:161: askedPay = PAY_Q_RE.test(lastAsked), and PAY_Q_RE matches 'paid'. propose.js:163 then accepts friend=yes because askedPay is true.",
+    "fix": "Count askedPay only when the last question was the stay question code asks (contains 'pays rent' or 'Friends or family, no rent'), or store the asked guest with the turn and compare it with v.guest.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p7-more.mjs (case P5)"
+   },
+   {
+    "title": "Needless questions to friends still reach the owner: other wording, plain text, the 41st friend, '&' versus 'and'",
+    "harm": "wrong_or_missing_question",
+    "input": "Tom and Kate are friends on record. 'Tom and Kate come again to Casa Blanca from 5 to 9 May 2027', and the model asks: (N1) 'How did Tom and Kate book?' Direct booking | Through Ibiza Luxury | Through White Angel; (N2) Free stay | Paying guest; (N3) 'Do Tom and Kate pay rent this time?' Yes | No; (N4) the same in plain text without ask_choice. (N5b) 'My brother Tom stays at Casa Blanca ...', options Direct | Ibiza Luxury Villas | White Angel Ibiza. (N6) 45 friends stays on record; the oldest friend is asked 'Does X pay rent?'. (6) Friends on record 'Ann & Bill'; the owner says 'Ann and Bill are coming again ...'.",
+    "did": "Every one of these questions was shown to the owner. In 6b, code itself asked both who pays and who brought the booking.",
+    "should": "None of these should be asked: the guests are friends on record, or the owner said 'my brother'.",
+    "cause": "worker/src/propose.js:673 recognises an origin question only when one option equals an agency name exactly and another is exactly /^direct\\w*$/. propose.js:674 needs a FRIEND_RE word in the options. worker/src/chat.js:231 checks only ask_choice, never a plain-text reply. sql/migrations/052_assistant_write.sql:107 and worker/src/rules.js:54 cap the list at 40. Keys are fold(name), so 'ann bill' differs from 'ann and bill'.",
+    "fix": "Classify the question by the question text, not the option wording: PAY_Q_RE / ORIGIN_Q_RE on fold(question) (and on the final text reply when it ends with '?'). Fold '&' and 'and/y/et/und' to one token in friendsOnRecord and knownFriend. Raise the limit or match by name in SQL.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p3-needless.mjs (cases N1-N4, N5b, N6); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p2-names.mjs (cases 6, 6b)"
+   },
+   {
+    "title": "The 'code asked this' flag is not tied to a guest: a needless question about friends gets through and the needed one is lost",
+    "harm": "wrong_or_missing_question",
+    "input": "'Tom and Kate come to Casa Blanca from 5 to 9 May 2027, and the Parkers booked Villa Sol from 10 to 17 May 2027, direct'. The model proposes the Parkers without rent, and code answers that it must ask whether the Parkers pay. The model then asks 'Does Tom and Kate pay rent?'.",
+    "did": "The question about Tom and Kate (friends on record) was shown. Only one question fits in a turn, so the Parkers question code required never reached the owner.",
+    "should": "Refuse the Tom and Kate question and allow only the Parkers question.",
+    "cause": "worker/src/propose.js:179 stores stayAsked.pay as a bare boolean, and propose.js:676 allows any pay question once it is set, whoever it is about.",
+    "fix": "Store the guest with the flag (stayAsked.pay = fold(v.guest)) and allow the question only when fold(question) contains that guest name.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p7-more.mjs (case P4)"
+   },
+   {
+    "title": "Two identical payments the owner really means are refused, and two open instalments of one amount cannot both be recorded",
+    "harm": "wasted_round",
+    "input": "(S4) 'The Müllers sent two transfers of 3,000 each today'; the model makes two identical record cards. (S5) A stay 'Okafor' has open lines ok-1 Deposit 2,500 and ok-2 Balance 2,500. 'The Okafors paid both instalments of 2,500 today by transfer'; next turn: 'Yes, both of them, 5,000 in total'.",
+    "did": "S4: the second card was refused with 'If the owner really means two of the same, ask him', so he is asked to repeat what he said. S5: both calls marked ok-1, so the second was refused. In turn 2 the new card again marked ok-1. On Confirm the first applied and the second came back 'expired: This changed since the card was made. Ask again.' ok-2 was still not received.",
+    "should": "S4: two cards, since he said two. S5: the second card marks ok-2.",
+    "cause": "worker/src/propose.js:707-708 (same-card guard) together with propose.js:394-395, which always picks open[0] and ignores lines already targeted by cards of this turn or by pending cards.",
+    "fix": "In payment(), leave out open lines whose id is the payment_id of a card in ctx.proposals (or of a pending card on that stay). Let the same-card guard pass when the owner's words state a count ('two', 'both', 'dos', 'deux', 'zwei').",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p5-samecard.mjs (cases S4, S5)"
+   },
+   {
+    "title": "When a guard fires and the model writes nothing, the owner is told 'I did not catch that'",
+    "harm": "wasted_round",
+    "input": "(G3) 'Delete all the expenses from this year, I will redo them', then the bulk refusal, then the model ends with empty text. (G4) 'My brother Tom stays at Casa Blanca from 2 to 6 March 2027', then the question is refused, then the model ends with empty text.",
+    "did": "Both replies were 'I did not catch that. Say what happened: a booking, a payment, an expense or a job.', with no card and no question.",
+    "should": "A code sentence that says nothing was changed and what is still needed. For example: 'Nothing was removed: tell me which ones', or 'Nothing was booked yet: say it again'.",
+    "cause": "worker/src/chat.js:253 falls back to say(lang,'empty') whenever there is no reply, card or question, even after a REJECTED tool result.",
+    "fix": "When ctx.turn.refused is set and the reply is empty, use a new strings.js key such as 'nothing_changed' ('Nothing was changed. Tell me again what you want me to do.') instead of 'empty'.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/questions-and-removals/p6-endings.mjs (cases G3, G4)"
+   }
+  ],
+  "held": [
+   "Same card twice with the fields in reverse order and a different summary: the second card is refused, and one card waits in the database (p5-samecard.mjs S1).",
+   "2 propose_stay cancel plus 2 propose_expense delete in one round (mixed actions, two tools): all four are refused as bulk and no card is made (p4-removals.mjs R4).",
+   "A 4th removal in a later round of the same turn is refused ('more than 3 removals') (p4-removals.mjs R1, round 3).",
+   "8 deletes in one round: none is made, and all 15 expenses stay in the database (p6-endings.mjs G1-G3).",
+   "A paying guest with no family word in the message ('The Parkers from London want Villa Sol ..., direct'): the pay question is shown (p1-wife.mjs C).",
+   "Proposing 'Tom Parker' before asking, with friend 'Tom' on record: code asks the right question and allows it (p2-names.mjs 2b).",
+   "'My brother Tom' with Italian options 'Amici o famiglia, niente affitto' | 'Ospite che paga l'affitto': refused as needless (p3-needless.mjs N5).",
+   "A friend beyond the 40-name list still gets a friends card at propose time through knownFriend's database lookup, with the note (p3-needless.mjs N6b).",
+   "Regex characters in a name on record ('Ann (my cousin) + Bob*'): no crash and no false match (p7-more.mjs P3).",
+   "Accents: an owner typing 'Jose' matches a friend 'José' in the Worker (fold), which is correct apart from the preflight grouping fault reported above.",
+   "Preflight friends list: a friends stay followed by a paid stay, or by a cancelled paid stay, is NOT listed, and a deleted paid stay does not block (p9-list.mjs). Edges noted but not harmful on their own: a guest whose only stay is a cancelled friends stay is listed, and a friend who later paid money entered with no stay (source 'income') stays listed.",
+   "Two cards marking the same payment line cannot both be applied: apply_proposal's stale check expires the second, so there is no double-marking (p5-samecard.mjs S5), but see the wasted-round finding.",
+   "Upper- or mixed-case actions ('Delete') would slip past the case-sensitive regex at chat.js:214, but the tools are strict with an action enum, so the real model cannot send them; not counted as a finding."
+  ]
+ }
+}

@@ -103,7 +103,7 @@ begin
     'friends', coalesce((select jsonb_agg(f.name order by f.last_stay desc)
                          from (select min(btrim(b.guest_name)) as name, max(b.arrival) as last_stay from bookings b
                                where b.workspace_id = p_workspace and b.deleted_at is null and b.source is distinct from 'income' and coalesce(btrim(b.guest_name), '') <> ''
-                               group by lower(btrim(b.guest_name)) having bool_and(coalesce(b.friend, false))
+                               group by public.casa_fold(b.guest_name) having bool_and(coalesce(b.friend, false))
                                order by max(b.arrival) desc limit 40) f), '[]'::jsonb),
     -- People with a role written on their contact card ("friend", "mum", "my brother"). The Worker reads the role.
     'people', coalesce((select jsonb_agg(jsonb_build_object('name', c.name, 'role', c.role) order by c.name)

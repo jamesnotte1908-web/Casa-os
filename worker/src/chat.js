@@ -129,6 +129,8 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     // earlier, finished matter must not count ("my brother" yesterday does not make today's guest a friend), and where
     // the question itself would contain the answer ("friends or family?").
     ownerWords: exchangeWords(turns).concat([text]).filter(Boolean).join('\n'),
+    // this message alone ("delete all" in an earlier message is not repeated by "remove the two Endesa bills")
+    ownerText: text,
     // What the assistant asked him last, if its last turn was a question and showed no card.
     lastAsked: last && !(last.cards || []).length ? [last.question && last.question.text, /\?/.test(last.reply || '') ? last.reply : ''].filter(Boolean).join('\n') : ''
   };
@@ -200,6 +202,8 @@ export async function handleChat(env, req, user, body, ectx, emit) {
           mine.push({ role: 'user', content: '[App check, not from the owner] Your reply states ' + bad.map(b => b.text).join(', ') + ', which no lookup in this turn returned and the owner did not say. Every amount must be copied from a tool result. Call get_totals or the right find tool and use its figures, or answer without that amount. Reply to the owner again.' });
           continue;
         }
+        const needless = !bad.length && /\?\s*$/.test(said) ? needlessStayQuestion(ctx, said.split(/(?<=[.!])\s+/).pop(), []) : null;
+        if (needless && !corrected && rounds < LIMITS.maxRounds) { corrected = true; ctx.turn.refused = true; mine.push({ role: 'user', content: '[App check, not from the owner] ' + needless }); continue; }
         reply = bad.length ? say(lang, 'unverified_figure') : said;
         break;
       }
@@ -211,7 +215,9 @@ export async function handleChat(env, req, user, body, ectx, emit) {
       // earlier one). Every result goes back in the model's order.
       // "Delete all the expenses": more removals in one answer than fit in a message means the owner asked for a bulk
       // removal. None of them is made (not the first three either: he did not name those), and the model is told to ask.
-      const removals = calls.filter(c => PROPOSE_TOOL_NAMES.includes(toolOf(c)) && /^(delete|cancel)$/.test(String((c.input && c.input.action) || '')));
+      // removals also as updates: a status "cancelled" or money taken back ("received": "no")
+      const setOf = c => { const o = {}; for (const x of (c.input && Array.isArray(c.input.set) ? c.input.set : [])) if (x && x.field) o[String(x.field)] = fold(String(x.value)); return o; };
+      const removals = calls.filter(c => { if (!PROPOSE_TOOL_NAMES.includes(toolOf(c))) return false; const a = String((c.input && c.input.action) || '').toLowerCase(); if (a === 'delete' || a === 'cancel') return true; const v = setOf(c); return a === 'update' && (v.status === 'cancelled' || v.received === 'no' || v.received === 'false'); });
       const bulk = removals.length > LIMITS.maxRemovalsPerMessage;
       const reads = new Map();
       for (const call of calls) {
@@ -228,16 +234,18 @@ export async function handleChat(env, req, user, body, ectx, emit) {
           const unique = [...new Set(options)];
           if (!q || unique.length < LIMITS.askOptionsMin || unique.length > LIMITS.askOptionsMax) out = { text: 'REJECTED: ask_choice needs one question and ' + LIMITS.askOptionsMin + ' to ' + LIMITS.askOptionsMax + ' different options. With a single possible answer, or an open question such as an amount or a name, ask in plain text instead.', isError: true };
           else if (question) out = { text: 'REJECTED: only one question per turn. The first one was shown.', isError: true };
-          else if (needlessStayQuestion(ctx, q, unique)) out = { text: 'REJECTED: ' + needlessStayQuestion(ctx, q, unique), isError: true };
+          else if (needlessStayQuestion(ctx, q, unique)) { ctx.turn.refused = true; out = { text: 'REJECTED: ' + needlessStayQuestion(ctx, q, unique), isError: true }; }
           else { question = { text: q, options: unique }; ended = true; out = { text: 'The question is shown to the owner with buttons. Your turn is over; wait for his answer.' }; }
         } else if (READ_TOOL_NAMES.includes(tool)) {
           const r = await reads.get(call.id); if (r.error) throw r.error; out = r.out;
         } else if (bulk && removals.includes(call)) {
+          ctx.turn.refused = true; ctx.turn.bulkRefused = true;
           out = { text: 'REJECTED: ' + removals.length + ' removals at once. None of them was made. Never remove or cancel records in bulk: tell the owner how many records that would be, and ask which ones he means (a vendor, a month, a villa, or one by one). At most ' + LIMITS.maxRemovalsPerMessage + ' removals fit in one message.', isError: true };
         } else if (PROPOSE_TOOL_NAMES.includes(tool)) {
           emit({ type: 'status', text: say(lang, 'status_card') });
           const had = ctx.proposals.length;
           out = await runWriteTool(ctx, tool, call.input);
+          if (out.isError) ctx.turn.refused = true;
           // The card is stored: the owner sees it now, while the assistant is still writing its closing words.
           for (const p of ctx.proposals.slice(had)) { if (timing.first_card_ms === null) timing.first_card_ms = Date.now() - t0; emit({ type: 'proposal', proposal: publicProposal(p) }); }
         } else out = { text: 'REJECTED: there is no tool named "' + name + '". Tools: ' + claudeTools().map(t => t.name).join(', ') + '.', isError: true };
@@ -250,9 +258,12 @@ export async function handleChat(env, req, user, body, ectx, emit) {
       if (ended) { reply = said; break; }
       if (stop === 'max_tokens') { reply = say(lang, 'too_long'); break; }
     }
-    if (!reply && !question) reply = ctx.proposals.length ? say(lang, ctx.proposals.length === 1 ? 'card_ready_one' : 'cards_ready') : (rounds >= LIMITS.maxRounds ? say(lang, 'too_long') : say(lang, 'empty'));
-    // only the app may say "Saved", and only after the write succeeded
-    if (claimsSaved(reply, ctx.proposals.length > 0)) reply = ctx.proposals.length ? say(lang, ctx.proposals.length === 1 ? 'card_ready_one' : 'cards_ready') : say(lang, 'empty');
+    // after a refusal and no card, nothing changed: the owner is told so (it said "I did not catch that")
+    const nothing = ctx.turn.refused && !ctx.proposals.length ? say(lang, ctx.turn.bulkRefused ? 'nothing_removed' : 'nothing_changed') : null;
+    if (!reply && !question) reply = ctx.proposals.length ? say(lang, ctx.proposals.length === 1 ? 'card_ready_one' : 'cards_ready') : (nothing || (rounds >= LIMITS.maxRounds ? say(lang, 'too_long') : say(lang, 'empty')));
+    // only the app may say "Saved", and only after the write succeeded; after a refusal "they are all gone" is never true
+    if (claimsSaved(reply, ctx.proposals.length > 0 || !!ctx.turn.refused)) reply = ctx.proposals.length ? say(lang, ctx.proposals.length === 1 ? 'card_ready_one' : 'cards_ready') : (nothing || say(lang, 'empty'));
+    else if (ctx.turn.bulkRefused && !ctx.proposals.length && reply && !/\?\s*$/.test(reply)) reply = say(lang, 'nothing_removed');
     if (question && reply && fold(reply) === fold(question.text)) reply = '';
 
     await Promise.all([rpc('assistant_finish_turn', { p_turn: turnId, p: { reply: reply || (question ? question.text : ''), question, api_messages: mine, rounds, model, status: 'done', attachment_text: attachmentText, attachment_reading: attachmentPath && ctx.turn.attachment ? ctx.turn.attachment.reading : null } }).catch(() => {}), settle()]);

@@ -13,6 +13,8 @@ const T = {
     too_long: 'That took more steps than I am allowed. Please say it again in smaller parts.',
     unverified_figure: 'I could not check that figure against your records, so I will not state it. Please ask again.',
     empty: 'I did not catch that. Say what happened: a booking, a payment, an expense or a job.',
+    nothing_changed: 'Nothing was changed. Tell me again what you want me to do.',
+    nothing_removed: 'Nothing was removed. I remove a few records at a time: tell me which ones you mean (a vendor, a month, a villa).',
     duplicate_invoice: 'You already have this invoice: {vendor} {number}, {amount}, dated {date}. I have not added it again.',
     photo_unreadable: 'I could not read that as an invoice. Try a sharper photo, or type the amount and who it was paid to.',
     photo_only_expense: 'This message is an invoice photo, so only an expense can be proposed from it.',
@@ -33,6 +35,8 @@ const T = {
     too_long: 'Eso ha necesitado más pasos de los que tengo permitidos. Dímelo otra vez en partes más pequeñas.',
     unverified_figure: 'No he podido comprobar esa cifra con tus registros, así que no la digo. Pregúntamelo otra vez.',
     empty: 'No lo he entendido. Dime qué ha pasado: una reserva, un pago, un gasto o una tarea.',
+    nothing_changed: 'No se ha cambiado nada. Dime otra vez qué quieres que haga.',
+    nothing_removed: 'No se ha eliminado nada. Elimino pocos registros a la vez: dime cuáles (un proveedor, un mes, una villa).',
     duplicate_invoice: 'Ya tienes esta factura: {vendor} {number}, {amount}, con fecha {date}. No la he añadido otra vez.',
     photo_unreadable: 'No he podido leer eso como una factura. Prueba con una foto más nítida, o escribe el importe y a quién se pagó.',
     photo_only_expense: 'Este mensaje es la foto de una factura, así que solo se puede proponer un gasto.',
@@ -53,6 +57,8 @@ const T = {
     too_long: 'Cela a demandé plus d\'étapes que je n\'en ai le droit. Redites-le en plus petites parties.',
     unverified_figure: 'Je n\'ai pas pu vérifier ce chiffre dans vos données, je ne le donne donc pas. Reposez la question.',
     empty: 'Je n\'ai pas compris. Dites ce qui s\'est passé : une réservation, un paiement, une dépense ou une tâche.',
+    nothing_changed: 'Rien n\'a été modifié. Redites-moi ce que vous voulez que je fasse.',
+    nothing_removed: 'Rien n\'a été supprimé. Je supprime peu d\'éléments à la fois : dites-moi lesquels (un fournisseur, un mois, une villa).',
     duplicate_invoice: 'Vous avez déjà cette facture : {vendor} {number}, {amount}, datée du {date}. Je ne l\'ai pas ajoutée à nouveau.',
     photo_unreadable: 'Je n\'ai pas pu lire cela comme une facture. Essayez une photo plus nette, ou tapez le montant et le bénéficiaire.',
     photo_only_expense: 'Ce message est la photo d\'une facture : seule une dépense peut être proposée.',
@@ -75,7 +81,7 @@ export function say(lang, key, vars) {
 // Two strengths. A first-person claim ("I've recorded the payment") is never allowed. A statement of fact
 // ("the booking has been updated") is only wrong while cards from this turn are still waiting; without cards it can
 // be a true answer about the records ("the Dupont booking was already cancelled").
-const DONE_EN = '(saved|recorded|booked|added|logged|stored|registered|updated|changed|cancell?ed|removed|deleted|sent|filed|created|marked)';
+const DONE_EN = '(saved|recorded|booked|added|logged|stored|registered|updated|changed|cancell?ed|removed|deleted|sent|filed|created|marked|gone|cleared|wiped)';
 const DONE_ES = '(guardad[oa]s?|registrad[oa]s?|añadid[oa]s?|anotad[oa]s?|reservad[oa]s?|actualizad[oa]s?|cambiad[oa]s?|cancelad[oa]s?|eliminad[oa]s?|enviad[oa]s?|cread[oa]s?|hech[oa]s?)';
 const DONE_FR = '(enregistr[ée]e?s?|ajout[ée]e?s?|not[ée]e?s?|réserv[ée]e?s?|sauvegard[ée]e?s?|mis[e]? à jour|modifi[ée]e?s?|annul[ée]e?s?|supprim[ée]e?s?|envoy[ée]e?s?|cré[ée]e?s?)';
 const FIRST_PERSON = [
@@ -84,7 +90,7 @@ const FIRST_PERSON = [
   new RegExp("\\bj['’]ai\\s+(bien\\s+|déjà\\s+)?" + DONE_FR + '(?![a-zàâçéèêëîïôûùüÿ])', 'i')
 ];
 const STATED = [
-  new RegExp("\\b(it['’]?s|it is|that['’]?s|is now|are now|has been|have been|all)\\s+(now\\s+|just\\s+|already\\s+|successfully\\s+)?" + DONE_EN + '\\b', 'i'),
+  new RegExp("\\b(it['’]?s|it is|that['’]?s|is now|are now|is|are|has been|have been|all|they are|they['’]re)\\s+(now\\s+|just\\s+|already\\s+|successfully\\s+|all\\s+)?" + DONE_EN + '\\b', 'i'),
   /(^|[.!?]\s+)(saved|recorded|logged|done|booked|added)\s*[.!✓✔]?\s*$/i,
   new RegExp('\\b(ha sido|han sido|queda|quedan|quedó|ya está|ya están)\\s+(ya\\s+)?' + DONE_ES + '(?![a-záéíóúñ])', 'i'),
   new RegExp("\\b(c['’]est|a été|ont été|est maintenant|est bien)\\s+(bien\\s+|déjà\\s+)?" + DONE_FR + '(?![a-zàâçéèêëîïôûùüÿ])', 'i')

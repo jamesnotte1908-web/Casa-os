@@ -80,16 +80,12 @@ test('a guest who pays is still asked who brought him, straight away, and so is 
   assert.deepEqual(a.question && a.question.options, ['Direct', 'Ibiza Luxury', 'White Angel'], 'no friend anywhere: the question goes out as it is');
   assert.equal(a.proposals.length, 0);
   await fresh();
-  // friends of friends who pay: the name of friends on record is in his words, so the first question is stopped, the
-  // model proposes, code says the agency is missing, and then the question is the right one
-  let seen = [];
+  // friends of friends who pay: the friends on record are named, but he gave an amount, so the Petersons pay and the
+  // question about them goes out at once (it used to be stopped first, because "Tom and Kate" were in his words)
   const b = await t.say('Tom and Kate sent us the Petersons, they booked Can Roca from 10 to 17 April 2027 for 6,500', [
-    () => calls([whoBrought('the Petersons')]),
-    body => { seen.push(results(body)[0]); return calls([stay({ villa: f.villa.roca, guest: 'Petersons', arrival: '2027-04-10', departure: '2027-04-17', rent: '6500' })]); },
-    body => { seen.push(results(body)[0]); return calls([whoBrought('the Petersons')]); }]);
-  assert.match(seen[0], /^REJECTED: Do not ask this/);
-  assert.match(seen[1], /^REJECTED: The owner has not said whether the booking came direct or through an agency/);
-  assert.deepEqual(b.question && b.question.options, ['Direct', 'Ibiza Luxury', 'White Angel'], 'asked for by code, so shown');
+    () => calls([whoBrought('the Petersons')])]);
+  assert.deepEqual(b.question && b.question.options, ['Direct', 'Ibiza Luxury', 'White Angel'], 'shown straight away');
+  assert.equal(b.proposals.length, 0);
   assert.equal(b.proposals.length, 0);
 });
 

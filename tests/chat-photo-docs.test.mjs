@@ -35,7 +35,7 @@ test('a photographed booking confirmation gives a booking card and a card for th
   assert.ok(sent.image && sent.image.data, 'the photo');
   const said = sent.messages[sent.messages.length - 1].text;
   assert.match(said, /photo or PDF of a document/);
-  assert.match(said, /an invoice or receipt, a booking confirmation or contract, or proof of a payment/);
+  assert.match(said, /an invoice or receipt, a booking confirmation or contract, proof of a payment I received, or something else/);
   assert.doesNotMatch(said, /^Here is an invoice/);
   // two cards, nothing written
   await cardOf(/Received €48\.000 · Henderson family/);

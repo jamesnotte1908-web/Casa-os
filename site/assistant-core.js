@@ -314,12 +314,22 @@ export function finalize(parsed, state, ctx, thread, opts) {
   // a person named as friend in people → friend
   if (kind === 'create_booking' && merged.guest_name && merged.friend == null) { const r = resolve(merged.guest_name, 'person', ctx); const p = r.id ? ctx.people.find(x => x.id === r.id) : null; if (p && /friend|family|ami|famille|amigo|cousin|brother|sister|cousine|frere|soeur|hermano|primo/i.test(p.role || '')) { merged.friend = true; merged.rent = 0; } }
   // a rent that was given says who pays: a stay of 96,000 is not asked "Friends, or paying guests?"
+  // money received on a stay that was identified: the stay says who paid and where. A transfer advice matched to the
+  // Rossi stay was asked "Who paid you?" and "Which villa is this for?" (stand-in reading run, 2 December 2026).
+  if (kind === 'record_payment' && merged.booking_id) { const st = ctx.stays.find(s => s.id === merged.booking_id); if (st) { if (!has(merged.guest_name)) merged.guest_name = st.label; if (!has(merged.house_id)) merged.house_id = st.house_id; } }
   if (kind === 'create_booking' && merged.friend == null && Number(merged.rent) > 0) merged.friend = false;
   if (merged.assignee && ctx.people.some(p => p.id === merged.assignee)) merged.assignee = ctx.people.find(p => p.id === merged.assignee).label;
   if (merged.vendor && ctx.people.some(p => p.id === merged.vendor)) merged.vendor = ctx.people.find(p => p.id === merged.vendor).label;
   const v = validate(kind, merged, ctx, opts);
   kind = v.kind;
   const nextState = { mode: 'gathering', kind, draft: v.fields, asked: (state.asked || []).slice(), skipped: (state.skipped || []).slice(), field: null, questions: state.questions || 0 };
+  // "Through an agency, or direct?" is answered by a contract between the owner and the guest (a document, source
+  // direct and no agency printed), or by the owner's own word "direct". A spoken booking is NOT direct because he named
+  // no agency: then the question stays.
+  if (kind === 'create_booking' && !has(v.fields.agency_name) && v.fields.friend !== true && ['direct', 'referral', 'returning'].includes(v.fields.source_channel)) {
+    const said = fold((thread || []).filter(m => m.role === 'user').slice(-2).map(m => m.text || '').join(' '));
+    if (opts.document || /\b(direct\w*|directo|directa|no agency|without (an? )?agency|sin agencia|sans agence|privately|referr\w+|returning)\b/.test(said)) { if (!nextState.asked.includes('agency_name')) nextState.asked.push('agency_name'); }
+  }
   let question = parsed.__ask || v.ask || null;
   if (!question) {
     const modelQ = parsed.question && parsed.question.field && !has(v.fields[parsed.question.field]) && !nextState.asked.includes(parsed.question.field) ? parsed.question : null;
@@ -331,7 +341,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
   else nextState.mode = 'confirming';
   // never claim to have saved
   let reply = String(parsed.reply || '').replace(/\b(I['’]?ve|I have|have) (sent|saved|added|created|recorded|booked)\b/i, 'I am preparing');
-  if (question && (!reply || /\?\s*$/.test(reply))) reply = question.text;
+  // the question goes to the end; what came before it stays ("The total is under a stain, I cannot read it." used to be
+  // replaced by "How much was it?" alone, so he did not learn why he was asked)
+  if (question && (!reply || /\?\s*$/.test(reply))) { const before = reply.replace(/[^.!?]*\?\s*$/, '').trim(); reply = before && before !== reply ? before + ' ' + question.text : question.text; }
   const proposal = { kind, reply, summary: parsed.summary || '', done, confidence: parsed.confidence == null ? 0.8 : parsed.confidence, question: question ? { text: question.text, field: question.field, options: (question.options || []).slice(0, 3) } : null, fields: v.fields, field_sources: Array.isArray(parsed.field_sources) ? parsed.field_sources : [], unresolved: v.unresolved };
   return { proposal, state: nextState };
 }

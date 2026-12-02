@@ -1,13 +1,13 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vmtpiglgwt';
+import { html } from './h.js?vz1rt0bxrz';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vmtpiglgwt';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vmtpiglgwt';
-import { clashesFor, ClashSheet } from './forms.js?vmtpiglgwt';
-import * as db from './db.js?vmtpiglgwt';
-import * as ai from './ai.js?vmtpiglgwt';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vmtpiglgwt';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vmtpiglgwt';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vz1rt0bxrz';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vz1rt0bxrz';
+import { clashesFor, ClashSheet } from './forms.js?vz1rt0bxrz';
+import * as db from './db.js?vz1rt0bxrz';
+import * as ai from './ai.js?vz1rt0bxrz';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vz1rt0bxrz';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vz1rt0bxrz';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;
@@ -330,7 +330,7 @@ export function Chat({ S, open, toast }) {
       // path into the session before the upload had finished, so it was always empty and no expense kept its receipt.
       receiptUploads.current.set(m.id, upload);
       upload.then(p => { if (p) patch(m.id, { body: { path: p } }).catch(() => {}); });
-      const sess = { messages: [{ role: 'user', text: 'Here is a photo or PDF of a document. It may be an invoice or receipt, a booking confirmation or contract, or proof of a payment I received. Work out which it is and read every field. Villa, when the document does not name one: ' + (houseCtx ? 'the active one' : 'ask me') + '.' }], image: { mime: img.mime, data: img.data }, asked: 0, proposal: null, photoMsgId: m.id };
+      const sess = { messages: [{ role: 'user', text: 'Here is a photo or PDF of a document. It may be an invoice or receipt, a booking confirmation or contract, proof of a payment I received, or something else. Work out which it is and read every field. Villa, when the document does not name one: ' + (houseCtx ? 'the active one' : 'ask me') + '.' }], image: { mime: img.mime, data: img.data }, asked: 0, proposal: null, photoMsgId: m.id };
       await run(sess);
     } catch (e) { toast(e.message); setBusy(false); }
   }

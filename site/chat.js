@@ -1,14 +1,14 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vbc2lrjiol';
+import { html } from './h.js?v1jec5ck9d';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vbc2lrjiol';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vbc2lrjiol';
-import { clashesFor, ClashSheet } from './forms.js?vbc2lrjiol';
-import * as db from './db.js?vbc2lrjiol';
-import * as ai from './ai.js?vbc2lrjiol';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vbc2lrjiol';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vbc2lrjiol';
-import { depositsOn, depositOf, depositReceived, depositSettled } from './deposits.js?vbc2lrjiol';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?v1jec5ck9d';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v1jec5ck9d';
+import { clashesFor, ClashSheet } from './forms.js?v1jec5ck9d';
+import * as db from './db.js?v1jec5ck9d';
+import * as ai from './ai.js?v1jec5ck9d';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v1jec5ck9d';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v1jec5ck9d';
+import { depositsOn, depositOf, depositReceived, depositSettled } from './deposits.js?v1jec5ck9d';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;
@@ -525,17 +525,17 @@ export function Chat({ S, open, toast }) {
         if (!Object.keys(patchB).length) { toast(t('There is nothing on this card that I can change. Tell me again what should change.')); return; }
         if ((patchB.arrival || patchB.departure) && clashesFor(S.bookings, patchB.house_id || b.house_id, patchB.arrival || b.arrival, patchB.departure || b.departure, b.id).length) { toast(t('Those new dates clash with another stay')); return; }
         await db.update('bookings', b.id, patchB);
-        ref = { type: 'booking', id: b.id, undo: Object.fromEntries(Object.keys(patchB).map(k => [k, b[k] === undefined ? null : b[k]])) }; chip = 'Changed · ' + b.guest_name;
+        ref = { type: 'booking', id: b.id, undo: Object.fromEntries(Object.keys(patchB).map(k => [k, b[k] === undefined ? null : b[k]])), redo: patchB }; chip = 'Changed · ' + b.guest_name;
       } else if (p.kind === 'update_task') {
         const task = S.tasks.find(x => x.id === f.task_id); if (!task) { toast(t('I could not find that job')); return; }
         const patchT = {}; if (f.title) patchT.title = f.title; if (f.due) patchT.due = f.due; if (f.assignee) patchT.assignee = f.assignee; if (f.task_category) patchT.category = f.task_category; if (f.house_id) patchT.house_id = f.house_id;
         await db.update('tasks', task.id, patchT);
-        ref = { type: 'task', id: task.id, undo: Object.fromEntries(Object.keys(patchT).map(k => [k, task[k]])) }; chip = 'Changed · ' + (patchT.title || task.title);
+        ref = { type: 'task', id: task.id, undo: Object.fromEntries(Object.keys(patchT).map(k => [k, task[k]])), redo: patchT }; chip = 'Changed · ' + (patchT.title || task.title);
       } else if (p.kind === 'update_expense') {
         const e = S.expenses.find(x => x.id === f.expense_id); if (!e) { toast(t('I could not find that expense')); return; }
         const patchE = {}; if (f.amount != null) patchE.gross_cents = Math.round(f.amount * 100); if (f.vendor) patchE.vendor = f.vendor; if (f.category) patchE.category = f.category; if (f.date) patchE.date = f.date; if (f.method) patchE.method = f.method; if (f.house_id) patchE.house_id = f.house_id; if (f.description) patchE.description = f.description;
         await db.update('expenses', e.id, patchE);
-        ref = { type: 'expense', id: e.id, undo: Object.fromEntries(Object.keys(patchE).map(k => [k, e[k]])) }; chip = 'Changed · ' + (e.vendor || 'expense') + ' · ' + fmt(patchE.gross_cents || e.gross_cents);
+        ref = { type: 'expense', id: e.id, undo: Object.fromEntries(Object.keys(patchE).map(k => [k, e[k]])), redo: patchE }; chip = 'Changed · ' + (e.vendor || 'expense') + ' · ' + fmt(patchE.gross_cents || e.gross_cents);
       } else if (p.kind === 'delete_booking' || p.kind === 'delete_task' || p.kind === 'delete_expense') {
         const table = p.kind === 'delete_booking' ? 'bookings' : p.kind === 'delete_task' ? 'tasks' : 'expenses';
         const id = f.booking_id || f.task_id || f.expense_id; const rec = (S[table] || []).find(x => x.id === id); if (!rec) { toast(t('I could not find that one')); return; }
@@ -621,6 +621,13 @@ export function Chat({ S, open, toast }) {
   }
   async function putBackInner(msg) {
     const ref = msg.body.ref; if (!ref) return;
+    // a change that was taken back: put the change on again. (It said "Put back" and changed nothing: the stay, job or
+    // expense kept its old values.) A change saved before this carries no copy of itself and cannot be put back.
+    if (ref.undo) {
+      if (!ref.redo) { toast(t('This change cannot be put back. Tell me again what should change.')); return; }
+      await db.update(ref.type === 'booking' ? 'bookings' : ref.type === 'task' ? 'tasks' : 'expenses', ref.id, ref.redo);
+      await patch(msg.id, { body: Object.assign({}, msg.body, { voided: false }) }); toast(t('Put back')); return;
+    }
     if (ref.type === 'expense') await db.restore('expenses', ref.id);
     if (ref.type === 'booking') { await db.restore('bookings', ref.id); for (const u of ref.uncancel || []) await db.update('bookings', u.id, { status: 'cancelled' }); }
     if (ref.type === 'task') await db.restore('tasks', ref.id);

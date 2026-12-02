@@ -1,0 +1,215 @@
+{
+ "when": "2026-12-02",
+ "who": "an agent that used the chat screens as a first-time owner, with the Worker answers played",
+ "result": {
+  "findings": [
+   {
+    "title": "A short expense typed while the booking question \"Through an agency, or direct?\" is open becomes the booking's agency; no expense is filed",
+    "severity": "wrong_record",
+    "steps": "1. Chat, All villas (old assistant, schema 0). Type \"The Johnsons booked Can Blau for a week from the 20th for 8000\" and send.\n2. The app asks \"Through an agency, or direct?\". The owner thinks the booking is done and types his expense: \"Gardener 120 cash\".\n3. The app asks \"What commission does Gardener 120 cash take?\". He taps 15, then Confirm booking.",
+    "expected": "A card for a €120 cash garden expense, or a question asking whether this is a new expense. The booking keeps \"Direct\" or asks again.",
+    "actual": "The words become the agency name. The model is never asked. After 15 and Confirm, the booking is saved with agency \"Gardener 120 cash\" and 15% commission (€1.200). A new agency row \"Gardener 120 cash\" is created. No expense is saved. This matches the owner's report: after a booking, an expense said in chat \"didn't work\".",
+    "evidence": "Real Worker code (worker/worker.js through tests/helpers/worker.mjs); only Claude is played, and it was never called for this message. Reproduced twice from a fresh boot (SE1, SE2): `sent: state=gathering/agency_name typedWhileOpen=agency_name | model called for it: false`, `asked: \"What commission does Gardener 120 cash take?\"`, `confirmed: booking agency_id=…010 agencies=[\"Gardener 120 cash\"] expenses=0`. Screenshot: /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/shots/SE-Gardener_120_cash1.png",
+    "cause": "site/assistant-core.js:202. interpret() takes any reply of 4 words or fewer as the answer to the open field, unless parseAnswer rejects it. site/assistant-core.js:167. parseAnswer('agency_name') returns the raw text for anything that is not \"direct\", so it never rejects. The app makes it worse: it labels every typed message as the answer to the open question (site/chat.js:283-286, `Answer to \"…\" (agency_name): …`, typedWhileOpen).",
+    "fix": "In site/assistant-core.js:167, return a value only when resolve() finds a known agency or the text is \"direct\". Return undefined for an unknown name, so interpret() hands the message to the model, which can tell an agency from a new expense. Optional extra guard in interpret(): send to the model any reply that contains an amount when the open field is not a number field.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s14-short-expense-open-q.mjs (uses bridge.mjs and kit.mjs in the same folder)"
+   },
+   {
+    "title": "Words the owner already used in this chat are left out of the request; Retry after any error always fails again",
+    "severity": "blocks_use",
+    "steps": "A. Same words again: type \"Paid Pedro 120 cash for the garden\", Confirm expense. Make a booking by chat and Confirm it. Next week type exactly \"Paid Pedro 120 cash for the garden\" again.\nB. Retry: type an expense, and the Worker fails once (busy/500/429). The app says \"… Say it again or tap Retry.\" Tap Retry, or type the same words again.\nC. With a booking card waiting, type an expense in words used earlier in the chat.",
+    "expected": "His newest words are always the last owner message the app sends. Retry resends them.",
+    "actual": "The app drops his new message whenever the same text appears anywhere in the last 30 messages of the chat. A Retry always repeats words already in the thread. So the request ends with the app's own line (\"(saved: Option €8.000 …)\" or \"… Say it again or tap Retry.\"). The old assistant runs on claude-sonnet-4-6 (wrangler.jsonc note), and that model refuses a conversation that ends with an assistant message (no prefill on 4.6+ models). Every Retry and every identical retype then fails, in a loop. Even when it is not refused, the model never sees the expense. In case C, the last owner message sent is the earlier booking answer, so the app asks the booking question again.",
+    "evidence": "Reproduced twice each (R1a/R2a, R1b/R2b, R1c/R2c, R1d/R2d; and with plain scripted answers in S1/S2). What the app sent (app.intakes): A `last 2 msgs=[{user:\"Direct\"},{assistant:\"(saved: Option €8.000 · Blau · 22 Dec to 29 Dec)\"}]`, with the new expense absent. B `[{user:\"Paid Pedro…\"},{assistant:\"The assistant is busy right now … Say it again or tap Retry.\"}]`. S1: the retry request ends with two assistant error lines. With the real Worker and the model's no-prefill refusal played: `\"This model does not support assistant message prefill… Say it again or tap Retry.\"` after every Retry and after the identical retype. C: `last user msg sent=\"Answer to \\\"Through an agency, or direct?\\\" (agency_name): Direct\"`, and the app showed \"Through an agency, or direct?\" under the expense (shots/R1d.png).",
+    "cause": "site/chat.js:240, `messages: thread.concat(sess.messages.filter(m => !thread.some(t2 => t2.text === m.text)))`. This removes duplicates by text. `thread` (site/chat.js:239) is built from the `visible` of the render before the push, so the new message is only in sess.messages, and the filter drops it when the same text was said before. On Retry the owner's message is in the thread, followed by the error line.",
+    "fix": "Always end the list with the session's newest owner message. Compare by position, not by text. For example: `const newest = sess.messages.filter(m => m.role === 'user').slice(-1); messages: thread.concat(sess.messages.filter(m => m.role !== 'user' && !thread.some(t2 => t2.text === m.text)), newest).slice(-40)`. Do not send error lines (kind 'error') in the thread at all.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s4-real-worker.mjs, s4c-card-waiting-repeat.mjs, s6-questions-errors.mjs (same folder; bridge.mjs plays only Claude)"
+   },
+   {
+    "title": "In a villa's chat, a card or a question about another villa never appears",
+    "severity": "blocks_use",
+    "steps": "1. Tap the villa button Blau, then the Chat tab.\n2. Type \"I paid Pedro 120 cash for the garden at Can Roca\" (or \"Electricity at Can Roca 85 euros, Endesa\").\n3. The Worker answers correctly: an expense card for Can Roca (or the question \"How did you pay Endesa?\").",
+    "expected": "The card or question appears under his message in the chat where he said it.",
+    "actual": "The typing dots stop and nothing appears. For the question, the strip \"Waiting on you — one question open\" and the placeholder \"Type your answer\" show, but no question is on screen. The card or question is only visible after switching to the Roca chat.",
+    "evidence": "D1/D2: `cards on screen []`, `thread [\"U: I paid Pedro 120 cash for the garden at Can Roca\"]`. The messages in the db show the card stored with house c2 while the user's message has c1. After tapping Roca: the card is there. E1/E2: `strip: Waiting on you — one question open placeholder: Type your answer`, with only his message in the thread. Screenshot: shots/E1-blau-chat.png",
+    "cause": "site/chat.js:218. push() builds the row with `house_id: houseCtx` and then `Object.assign(…, m)` lets the `house_id: hid` passed by run() (site/chat.js:249, 252, 255, 259, 263) overwrite it. Line 219 meant to keep the record's villa in body.record_house, but it never runs because both values are now equal. site/chat.js:206 shows only messages whose house_id equals the open villa.",
+    "fix": "In push(), keep the message in the chat it was said in: `Object.assign({…}, m, { house_id: houseCtx })`. The record's villa then goes to body.record_house through the existing line 219. Cards already save with fields.house_id, so records are unaffected.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s2-other-villa.mjs"
+   },
+   {
+    "title": "An open question or card from one villa's chat follows him into the other villas' chats, and what he types there is sent as the answer",
+    "severity": "confusing",
+    "steps": "1. Blau chat: type \"The Johnsons booked Can Blau for a week from the 20th, paying\". The app asks \"How many guests?\".\n2. Tap the villa button Roca. That chat is empty.\n3. Type \"Endesa 85 transfer\".",
+    "expected": "One conversation per villa: the Roca chat has no open question, and his message there is a fresh message.",
+    "actual": "The Roca chat shows \"Waiting on you — one question open\" and \"Type your answer\" with no question visible. His Roca message is sent with the Can Blau booking draft (state gathering, field guest_count). With a card waiting in Blau instead, the Roca chat shows \"Type a change\" and sends the Blau booking as the open card.",
+    "evidence": "F1/F2: `[Can Roca chat] strips=[\"Waiting on you — one question open\"] placeholder=Type your answer thread=[]`. Then `intake 2: house=…c2 state={\"mode\":\"gathering\",\"kind\":\"create_booking\",\"draft\":{…\"house_id\":\"…c1\"…},\"field\":\"guest_count\"}`. G1/G2: `[Can Roca chat] placeholder=Type a change`, `intake 2: house=…c2 state.mode=confirming draftKind=create_booking draft.guest=The Johnsons`. Screenshot: shots/F1-roca.png",
+    "cause": "site/chat.js:171-176. One session per workspace (`sessKey = 'casa.session.' + S.ws.id + '.general'`) held in component state. The Chat component is not remounted when the villa button changes, so the same session serves every villa's chat.",
+    "fix": "Key the session by chat: `sessKey = 'casa.session.' + S.ws.id + '.' + (S.activeHouse || 'all')`. Reload it from localStorage when S.activeHouse changes (a useEffect that calls setSessionRaw with the stored value for the new key).",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s3-switch-villa.mjs"
+   },
+   {
+    "title": "Undo of a booking that replaced a clashing stay leaves the other guests' stay cancelled",
+    "severity": "wrong_record",
+    "steps": "1. The Smiths are booked at Can Blau from the 20th to the 27th.\n2. In chat, a card for the Johnsons on the same nights. Tap Confirm booking, then \"Cancel The Smiths and take these dates\", then \"Yes, cancel it and take the dates\".\n3. Tap \"Undo this\" under the saved booking.",
+    "expected": "Both changes are taken back: the Johnsons are removed and the Smiths are confirmed again.",
+    "actual": "The Johnsons are removed, but the Smiths stay cancelled. The toast says \"Taken back — the accountant’s row shows VOID\".",
+    "evidence": "Z1/Z2: `after Replace: [[\"The Smiths\",\"cancelled\"],[\"The Johnsons\",\"confirmed\"]]`, then `after Undo: [[\"The Smiths\",\"cancelled\",null],[\"The Johnsons\",\"confirmed\",\"removed\"]]`",
+    "cause": "site/chat.js:405-406. The cancelled ids (msg.body.cancelIds) are used, but the ref saved for Undo is only `{ type: 'booking', id: row.id }`. undo() (site/chat.js:554+) only soft-deletes the new booking.",
+    "fix": "Store the cancelled stays and their previous status in ref, for example `ref = { type: 'booking', id: row.id, uncancel: cancelled.map(b => ({ id: b.id, status: b.status })) }`. In undo(), set each back to its old status. In putBack(), cancel them again.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s8-doubletap-maxq-undo.mjs (run with ONLY=Z)"
+   },
+   {
+    "title": "Undo of \"job done\" keeps its cost in the accounts",
+    "severity": "wrong_number",
+    "steps": "1. Open job \"Fix the pool pump\" (Antonio).\n2. Chat: \"Antonio fixed the pool pump, it cost 180\". On the card \"Pool pump fixed, €180\", tap Confirm.\n3. Tap \"Undo this\".",
+    "expected": "The job is open again and the €180 expense is withdrawn, as the toast says.",
+    "actual": "The job is open again, but the €180 expense from Antonio stays in Accounts. The toast says \"Taken back — the accountant’s row shows VOID\".",
+    "evidence": "Z1/Z2: `after Undo of job: task=open expenses=[[\"Antonio\",18000,null]] toast=Taken back — the accountant’s row shows VOID`",
+    "cause": "site/chat.js:470-471. complete_task inserts an expense when f.amount is set, but ref is `{ type: 'task_done', id: task.id }`, without the expense. undo() (site/chat.js:554+) only reopens the job.",
+    "fix": "Keep the inserted row: `const exp = f.amount ? await db.insert('expenses', …) : null; ref = { type: 'task_done', id: task.id, expense: exp && exp.id }`. In undo(), `if (ref.expense) await db.softDelete('expenses', ref.expense)`. In putBack(), restore it.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s8-doubletap-maxq-undo.mjs (run with ONLY=Z)"
+   },
+   {
+    "title": "An invoice in pounds is saved as the same number of euros",
+    "severity": "wrong_number",
+    "steps": "1. Chat: \"Bought linen at Harrods, 500 pounds on the card\".\n2. The card shows Total \"GBP 500 — not converted\" and the note \"Amount is in GBP — not converted\". Tap Confirm expense.",
+    "expected": "Nothing saved until he gives the amount in euros, or the amount is kept in pounds.",
+    "actual": "Saved as gross_cents 50000 (€500) with no currency. The toast says \"Expense €500 saved\" and Accounts shows \"Harrods · €500\".",
+    "evidence": "CU1/CU2: `card: …TotalGBP 500 — not converted…`, then `saved: gross_cents=50000 currency field=undefined needs_review=true | toast=\"Expense €500 saved\"`, `Accounts: \"Harrods · €500…\"`",
+    "cause": "site/chat.js:389. `gross = Math.round(f.amount * 100)` ignores f.currency. The payment branch at site/chat.js:414 does the same.",
+    "fix": "In confirmCardOnce, for create_expense and record_payment: `if (f.currency && f.currency !== 'EUR') { toast(t('Type the amount in euros first — tap Total on the card')); return; }`. In setField (site/chat.js:547), clear p.fields.currency when he types a new amount. This touches how money is calculated, so ask James first.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s11-currency.mjs"
+   },
+   {
+    "title": "A booking saved as Confirmed or Enquiry is announced as \"Saved as an option\"",
+    "severity": "untrue_message",
+    "steps": "1. Chat: \"The Johnsons booked Can Blau from the 20th for a week, 8000, contract signed\". The card shows Status Confirmed.\n2. Tap Confirm booking.",
+    "expected": "The app says what was saved: confirmed (or enquiry).",
+    "actual": "The record is saved with status confirmed (or enquiry). The chat says \"Saved as an option. Confirm it when the contract is signed.\", the chip says \"Option €8.000 …\" and the toast says \"Option €8.000 saved\".",
+    "evidence": "BS1/BS2: `card said Status Confirmed | saved status=confirmed | toast=\"Option €8.000 saved\" | chat says=\"Saved as an option. Confirm it when the contract is signed.Option €8.000 · Blau…\"`. The same for Enquiry. Also seen after \"Put both in at the same time\" on the clash sheet.",
+    "cause": "site/chat.js:406, `chip = (f.friend ? 'Friends' : 'Option ' + fmt(rent))`. site/chat.js:526: the text is 'Saved as an option…' for every non-friend booking, whatever row.status is.",
+    "fix": "Build both from row.status: 'Confirmed ' / 'Enquiry ' / 'Option ' + fmt(rent). Text: 'Saved as confirmed.' / 'Saved as an enquiry.' / 'Saved as an option. Confirm it when the contract is signed.'",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s8c-status-words.mjs"
+   },
+   {
+    "title": "After six questions the card appears, but the app still says a question is open, and his next message is sent as the answer to the sixth question",
+    "severity": "untrue_message",
+    "steps": "1. Chat: \"Noah is coming\". The assistant asks six questions in a row, and he answers each by tapping a button.\n2. The seventh comes as a booking card \"Some details are still missing — it will be flagged for review\".\n3. He types an expense: \"Paid Pedro 120 cash for the garden\".",
+    "expected": "With a card on screen and no question, no \"question open\" strip. His message is a new message.",
+    "actual": "The strip says \"Waiting on you — one question open\", the placeholder says \"Type your answer\", and no answer buttons are shown. His expense is sent as `Answer to \"Question number 6?\" (f6): Paid Pedro 120 cash for the garden` with typedWhileOpen=f6, so the Worker reads it as a booking answer.",
+    "evidence": "Y1/Y2: `cards=[\"BookingWill be flagged for review…\"] | strip=Waiting on you — one question open | placeholder=Type your answer | answer buttons=0`. Then `next message sent as: [{\"role\":\"user\",\"text\":\"Answer to \\\"Question number 6?\\\" (f6): Paid Pedro 120 cash for the garden\"}] typedWhileOpen=f6`. Screenshot: shots/Y1.png",
+    "cause": "site/chat.js:254-260. When MAX_Q is reached the card is pushed, but the session keeps the proposal with done=false. site/chat.js:628 (strip) and site/chat.js:283-286 (isAnswer and labelling) test session.proposal.done instead of whether a question is actually live.",
+    "fix": "At site/chat.js:258, after pushing the card, store it in the session as a card: `next.proposal = Object.assign({}, p, { done: true })`. The flag stays visible through unresolved. Or base the strip and isAnswer on liveQ, the question message that is actually live.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s8-doubletap-maxq-undo.mjs"
+   },
+   {
+    "title": "Retry after a failed invoice photo sends no photo",
+    "severity": "confusing",
+    "steps": "1. Tap the camera button and choose an invoice photo.\n2. The Worker fails once (\"The assistant is busy right now …\").\n3. Tap Retry.",
+    "expected": "The same photo is sent again and the invoice card appears.",
+    "actual": "The retry carries the text \"Here is a photo or PDF of a document…\" but no image. The assistant answers without the document (in the check: \"I do not see a photo\"), or, with a real model, guesses.",
+    "evidence": "PR1/PR2: `first: image sent=true`, then `Retry: image sent=false last msg=[\"Here is a photo or PDF of a document. It may be an invoice o\"] | shown=[\"A: I do not see a photo. Could you send it again?\"] cards=0`",
+    "cause": "site/chat.js:269 stores the failed session with setSession(). setSession runs plain() (site/chat.js:174-175), which removes every key named 'image'. Retry (site/chat.js:644) runs that stripped session.",
+    "fix": "Keep the image out of localStorage but in memory. Put sess.image in a ref (for example `retryImage.current = sess.image`) before setSession at line 269. In the Retry handler, call `run(Object.assign({}, session, { pendingRetry: false, image: retryImage.current }))`.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s13-photo-retry.mjs"
+   },
+   {
+    "title": "After 40 seconds the app says \"That took too long — try again\" while the request is still running; trying again gives two cards for the same expense",
+    "severity": "untrue_message",
+    "steps": "1. Type \"Paid Pedro 120 cash for the garden\". The Worker is slow (it can take up to about 80 s: two Claude attempts of 40 s each).\n2. After 40 s the toast says \"That took too long — try again\". He says it again.",
+    "expected": "Either the first request is really stopped, or the app says it is still working. One card per expense.",
+    "actual": "The first request carries on. When it answers, its card appears next to the card of the second try: two identical expense cards, each with Confirm.",
+    "evidence": "T1/T2: `after 41 s: toast=\"That took too long — try again\" typing=0 send disabled=false`, then `cards after both answered: [\"ExpensePedro €120 (second)…\",\"ExpensePedro €120 (late)…\"]`",
+    "cause": "site/chat.js:161. The busy watchdog only calls setBusy(false) and shows the toast. ai.intake (site/ai.js post) is not aborted and its answer is still pushed by run().",
+    "fix": "Give run() a run id. When the watchdog fires, mark that run as abandoned and drop its late answer, or abort the fetch with an AbortController passed to ai.post. Or keep it running and show \"Still working…\" instead of telling him to try again.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s6-questions-errors.mjs (scenario T)"
+   },
+   {
+    "title": "\"Undo this\" does nothing and says nothing when the database refuses (or the phone is offline); the page throws an error",
+    "severity": "confusing",
+    "steps": "1. Confirm an expense card.\n2. With the connection lost (or the database refusing), tap \"Undo this\".",
+    "expected": "A message such as \"No connection … try again\"; the button stays usable.",
+    "actual": "Nothing happens: no message, the expense stays, the button looks the same. The page reports an unhandled error.",
+    "evidence": "N1/N2 (PATCH to expenses answered 403): `toast=\"\" | deleted_at=undefined | thread end=[\"…Expense €120 · Garden · BlauUndo thisCorrect it\"] | new page errors=[\"Object\"]`",
+    "cause": "site/chat.js:554-583. undo() and putBack() have no try/catch, and site/chat.js:651 calls them directly from onClick.",
+    "fix": "Wrap the body of undo() and putBack() in `try { … } catch (e) { toast(plainErr(e)); }`.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s5-card-actions.mjs (scenario N)"
+   },
+   {
+    "title": "New assistant: switching villa while the assistant is still working puts that turn and its card into the other villa's chat",
+    "severity": "confusing",
+    "steps": "Schema 60. 1. Blau chat: type \"Paid Pedro 120 for the garden at Can Blau\".\n2. While the dots are showing, tap Roca.\n3. The answer arrives.",
+    "expected": "The Can Blau turn stays in the Can Blau chat. The Roca chat stays as it was.",
+    "actual": "The Roca chat shows his Can Blau message, the reply and the Can Blau expense card with Confirm. Its strip says \"One card is waiting for you\". While waiting, Send is disabled in Roca.",
+    "evidence": "NF1/NF2: `the message was sent for chat [\"…c1\"]`, then `Can Roca chat after the Blau turn ended: cards=[\"Pedro, garden at Can Blau, €120\"] … strip=One card is waiting for you.` Screenshot: shots/NF1.png",
+    "cause": "site/chat2.js:66-77. run() appends the answer with setTurns(ts => …concat(…)) to whatever chat is shown when it ends. The chat-change effect (site/chat2.js:44) resets the view but not the run in flight.",
+    "fix": "Capture chatId when sending (`const forChat = chatId`) and keep the current chat in a ref. When the answer arrives, `if (forChat !== chatRef.current) { setBusy(false); return; }`. The turn is in the database and appears when he goes back to that villa.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s10-new-more.mjs (scenario NF)"
+   },
+   {
+    "title": "New assistant: after a broken answer, Retry and \"Change it\" remove cards that were already on screen, including one he already saved",
+    "severity": "confusing",
+    "steps": "Schema 60. 1. Send \"Paid Pedro 120 for the garden\". A card arrives, then the stream breaks: \"The assistant stopped before it answered…\" with Retry and Change it.\n2. Tap Confirm expense on that card (it shows Saved and Undo this).\n3. Tap Retry (it breaks again), then Change it.",
+    "expected": "Cards already shown stay: the saved one keeps \"Saved\" and \"Undo this\"; a waiting one can still be confirmed.",
+    "actual": "After Retry the saved card disappears with its Undo button. After Change it, every card of that message disappears, including a card still waiting, which can then no longer be confirmed until a reload. He may think the save was lost and say it again, which gives a second card for the same expense.",
+    "evidence": "ND1/ND2: `broken: … cards=[\"pending:Confirm expense/Dismiss\"]`, confirmed (`apply calls=1`), then `after Retry (breaks again): cards=[]`, then `after Change it: box=\"Paid Pedro 120 for the garden\" cards=0`",
+    "cause": "site/chat2.js:67. run() starts with setEarly([]). site/chat2.js:176: Change it calls setSending(null). Early cards are only drawn inside the `sending` block.",
+    "fix": "On Retry, keep earlyRef's cards (do not clear them in run when msg.id is the same). On Change it, move the shown early cards into `turns` as a turn with status 'error', so they stay on screen with their buttons.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s9-new-assistant.mjs (scenario ND)"
+   },
+   {
+    "title": "After changing Total on a card, its headline still shows the old amount",
+    "severity": "minor",
+    "steps": "1. A card \"Endesa €350,50\". Tap Total and type 360.\n2. Read the card before Confirm.",
+    "expected": "The card agrees with itself.",
+    "actual": "The bold headline still says \"Endesa €350,50\" while Total says €360,00. €360 is saved.",
+    "evidence": "V1/V2: `cards=[\"ExpenseEndesa €350,50Total€360,00…\"]`, then `saved gross=36000`",
+    "cause": "site/chat.js:691 shows p.summary, the model's text. setField (site/chat.js:547-552) changes the fields but not the summary.",
+    "fix": "In setField, set p.summary_edited = true. In Card, hide the summary when it is set, or rebuild it from the fields.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s7-photo-tabs-reload.mjs (scenario V)"
+   },
+   {
+    "title": "An unreadable answer from the Worker is shown to the owner as raw JSON",
+    "severity": "minor",
+    "steps": "Send any message while the Worker returns a body without a proposal.",
+    "expected": "A plain sentence such as \"The answer could not be read. Say it again.\"",
+    "actual": "\"The assistant sent back something I could not read: {\"usage\":{\"model\":\"test\",…},\"hello\":\"world\"} Say it again or tap Retry.\"",
+    "evidence": "S1/S2: `nonsense -> [\"A: The assistant sent back something I could not read: {\\\"usage\\\":…,\\\"hello\\\":\\\"world\\\"} Say it again or tap Retry.Retry\"]`",
+    "cause": "site/chat.js:245 puts JSON.stringify(res) into the error the owner sees.",
+    "fix": "Show a plain sentence and log the raw text with console.error only.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/use/assistant/s6-questions-errors.mjs (scenario S)"
+   }
+  ],
+  "covered": [
+   "Old assistant (schema 0), reported bug: booking card confirmed and then an expense (All villas and a villa chat). The expense card appears and saves when the Worker answers correctly. What is sent: state null, the new words last.",
+   "Old: booking card still waiting, then an expense. A new expense card appears beside the booking card; both confirm, in either order. revises_open_card false never touches the old card. Sent: state confirming with the booking draft.",
+   "Old: booking question open, then a long expense message. The expense card appears (scripted, and through the real Worker code with a correct model). Sent: the expense labelled 'Answer to …' with typedWhileOpen (see findings 1 and 9).",
+   "Old, through the real worker/worker.js /ai/intake (only Claude played): booking then expense, open question then expense, failure then Retry or the same words again, short expense while 'agency or direct' is open.",
+   "Old: nothing written to records before Confirm (app.writes checked: messages and ai_log only) for typed cards and the photo card. 'Saved' and the toast come only after the write.",
+   "Old: changing Total (1.234,56), Villa, Paid by, Date and Paid to on the card before Confirm. All saved as edited, in cents.",
+   "Old: Discard writes nothing, replaces the card with a line and clears the session (the next message is sent fresh). Undo and Put it back of an expense change deleted_at and say so.",
+   "Old: database refuses the save (RLS 403) and offline. The card stays, a plain message is shown, and once back online it saves once.",
+   "Old: answer buttons (tap sends answerField/answerValue; the buttons go when the card comes) and a typed answer (labelled with typedWhileOpen).",
+   "Old: double tap on Send, and Enter pressed twice, send once.",
+   "Old: Worker 500 and 429 give an error line with Retry; nonsense gives an error line; the Worker never answering trips the 40 s watchdog (see findings).",
+   "Old: invoice photo through the file input. The image is sent, the card is confirmed, receipt_path is the uploaded file, source 'photo', invoice number kept.",
+   "Old: leaving the Chat tab and coming back, and reloading, with a card waiting (and an edited Total). The card is still there and saves the edited amount.",
+   "Old: 'Shall I remember' lines from memories (active false, confirmed false). Shown in place with Yes/No; Yes makes the memory active and confirmed; No removes it and writes a suppression; the lines go away.",
+   "Old: clash sheet from a chat booking ('Put both in', 'Cancel … and take these dates' with its confirm step).",
+   "New assistant (schema 60): three cards from one message; confirm, dismiss and undo through apply/dismiss/undo_proposal only. The app writes no table. The outcome texts and the waiting strip count are correct.",
+   "New: apply_proposal fails (400 'x'). The toast shows 'x' and the card stays pending with Confirm. A double tap on Confirm makes one call.",
+   "New: a card that arrives while the assistant is still working, confirmed before the turn ends. It stays Saved with Undo after the final line; one apply call.",
+   "New: the stream breaks. Error line with Retry (same clientTurnId) and Change it (the words go back into the box). See finding 14 for cards lost.",
+   "New: a question together with cards. Chips plus a card; tapping a chip sends its text; the strip counts the cards.",
+   "New: apply_proposal answers expired (the card shows 'Not saved: this changed…'); undo refused (the toast shows the reason, the card stays Saved)."
+  ],
+  "not_covered": [
+   "What the real model answers. Claude was played every time. The no-prefill refusal in finding 2 is the documented behaviour of claude-sonnet-4-6 (the model the wrangler.jsonc note gives for the old assistant), played in bridge.mjs, not observed live.",
+   "Voice (microphone and transcription), PDF upload, the HEIC path.",
+   "Viewer role, French and Spanish, long-press delete of a message.",
+   "Card kinds other than expense, booking, job done and memory: payment-with-booking pairs, message/WhatsApp, export, contact, note, stay-ops cards.",
+   "New assistant: 'This was wrong' report, 'Earlier messages', photo upload failure, a Retry that succeeds with an echo of a stored turn (depends on assistant_begin_turn in the database).",
+   "Whether finding 4 leads to wrong values with the real Worker. Only what the app sends was checked; for guest_count, an amount under 60 would be taken as the guest count by the same shortcut as finding 1."
+  ]
+ }
+}

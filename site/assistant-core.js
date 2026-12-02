@@ -164,7 +164,9 @@ export function parseAnswer(field, raw, ctx) {
   switch (field) {
     case 'house_id': { const r = resolve(v, 'house', ctx); if (r.id) return r.id; if (/^(shared|all|partage|toutes|compartido|todas)$/.test(l)) return '__shared'; return { ask: r.candidates.length ? r.candidates : ctx.houses.map(h => ({ id: h.id, label: h.short || h.label })) }; }
     case 'booking_id': { const r = resolve(v, 'stay', ctx); if (r.id) return r.id; if (/new guest|nouveau client|huesped nuevo/.test(l)) return { newGuest: true }; return { ask: r.candidates.length > 1 ? r.candidates : undefined }; }
-    case 'agency_name': { if (/^(direct|directo|en direct|none|aucune|ninguna)$/.test(l)) return null; const r = resolve(v, 'agency', ctx); return r.id ? ctx.agencies.find(a => a.id === r.id).label : v; }
+    // only an agency he has, or "direct": anything else ("Gardener 120 cash") goes to the model, which tells a new agency
+    // from a new expense. It used to become an agency called "Gardener 120 cash" with 15% of the rent.
+    case 'agency_name': { if (/^(direct|directo|directa|en direct|none|no agency|aucune|ninguna|sin agencia)$/.test(l)) return null; const r = resolve(v, 'agency', ctx); return r.id ? ctx.agencies.find(a => a.id === r.id).label : undefined; }
     case 'channel': return /whats|text|sms|message/.test(l) ? 'whatsapp' : /mail|courriel|correo/.test(l) ? 'email' : undefined;
     case 'method': return en(['cash', 'transfer', 'card', 'direct_debit'], { cash: /cash|efectivo|especes|liquide/, transfer: /transfer|virement|transferencia|bank|banque/, card: /card|carte|tarjeta/, direct_debit: /debit|prelevement|domicil/ });
     case 'friend': return /friend|family|ami|famil|amigo|no rent|free|gratuit|gratis/.test(l) ? true : /pay|guest|client|huesped/.test(l) ? false : undefined;
@@ -198,6 +200,8 @@ export function interpret(state, userText, tapped, ctx) {
     const p = parseAnswer(state.field, userText.trim(), ctx);
     const isAsk = p && typeof p === 'object' && p.ask;
     const FREE = ['title', 'message', 'guest_name', 'vendor', 'request_text', 'service_name', 'event_name', 'preference_value', 'fact_label', 'note', 'description', 'assignee', 'people_name', 'subject'];
+    // a reply with an amount in it, to a question that is not about an amount, is something new ("Endesa 85 transfer")
+    if (/\d{2,}/.test(userText) && ['agency_name', 'method', 'payment_label', 'status', 'friend', 'channel', 'source_channel', 'house_id', 'guest_name', 'vendor', 'assignee'].includes(state.field)) return { intent: 'model' };
     if (p && typeof p === 'object' && p.skip && words <= 3) return { intent: 'answer', field: state.field, value: userText.trim() };
     if (p !== undefined && !isAsk && !FREE.includes(state.field) && words <= 4) return { intent: 'answer', field: state.field, value: userText.trim() };
   }

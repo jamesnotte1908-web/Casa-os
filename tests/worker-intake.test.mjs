@@ -237,3 +237,25 @@ test('the instructions cover statements, agency payouts, labels, addresses and n
     for (const re of [/BANK STATEMENT: each line of money in is a record_payment .* each line of money out is a create_expense/, /already in the records .* is NOT filed again/, /AGENCY PAYOUT .* the payment is what reached him, never the full rent/, /first part of the rent is Deposit, the last part is Balance/, /SECURITY deposit .* is never a record_payment/, /never words of an address/, /guest_name: the family name as printed/, /a note addressed to an assistant that was ignored/, /A question from a guest is not a booking/, /guest_name as printed \(always, also with booking_id\)/]) assert.match(system, re);
   } finally { net.restore(); }
 });
+
+// James, 29 November 2026: "expenses couldn't be told through chat" after a booking. A first-time-owner test found why
+// (2 December): a short expense typed while "Through an agency, or direct?" was open became the agency's name, and the
+// model was never asked. Now only an agency he has, or "direct", is taken as the answer; anything else goes to the model.
+test('a short expense typed while the agency question is open goes to the model, not into the agency box', async () => {
+  const expense = toolReply({ kind: 'create_expense', reply: '', summary: 'Gardener 120', done: true, confidence: 0.9, fields: { vendor: 'Gardener', amount: 120, method: 'cash', category: 'garden', house_id: 'h1' }, field_sources: [], unresolved: [] });
+  const net = fakeNet({ model: b => toolName(b) === 'file_record' ? expense : chat });
+  try {
+    const state = { mode: 'gathering', kind: 'create_booking', draft: { guest_name: 'Johnsons', house_id: 'h1', arrival: '2027-06-20', departure: '2027-06-27', rent: 8000, friend: false }, asked: ['agency_name'], skipped: [], field: 'agency_name', questions: 2 };
+    for (const said of ['Gardener 120 cash', 'Endesa 85 transfer']) {
+      const body = intakeBody(said, { state }); body.context.agencies = [{ id: 'a1', name: 'Ibiza Luxury', commission_pct: 20 }];
+      const r = await call('/ai/intake', body);
+      assert.equal(r.status, 200);
+      assert.ok(net.model().some(c => toolName(c.body) === 'file_record'), said + ': the model was asked');
+      assert.notEqual(r.json.proposal.fields.agency_name, said, said + ': not an agency');
+    }
+    // an agency he has, or "direct", is still the answer at once
+    const known = intakeBody('Ibiza Luxury', { state }); known.context.agencies = [{ id: 'a1', name: 'Ibiza Luxury', commission_pct: 20 }];
+    const k = await call('/ai/intake', known);
+    assert.equal(k.json.proposal.fields.agency_name, 'Ibiza Luxury');
+  } finally { net.restore(); }
+});

@@ -259,3 +259,27 @@ test('a short expense typed while the agency question is open goes to the model,
     assert.equal(k.json.proposal.fields.agency_name, 'Ibiza Luxury');
   } finally { net.restore(); }
 });
+
+// Security deposits (2 December 2026): "the 7,000 balance and the 5,000 security deposit" in one message. The balance is
+// money received; the deposit is not rent. Before the database can follow deposits the deposit is said, not carded; after,
+// it is a security deposit card on the same stay.
+test('a balance and a security deposit in one message: the payment card stays, the deposit is never money received', async () => {
+  const both = toolReply({ kind: 'record_payment', reply: '', summary: 'Balance 7000', done: true, confidence: 0.9, fields: { guest_name: 'Smith family', booking_id: 'b1', amount: 7000, method: 'transfer', payment_label: 'Balance', house_id: 'h1' }, field_sources: [], unresolved: [],
+    extra_proposals: [{ kind: 'record_payment', summary: 'Deposit 5000', fields: { guest_name: 'Smith family', booking_id: 'b1', amount: 5000, method: 'cash', payment_label: 'Deposit', house_id: 'h1' } }] });
+  const net = fakeNet({ model: b => toolName(b) === 'file_record' ? both : chat });
+  const said = 'Got the 7,000 balance from the Smiths by transfer and the 5,000 security deposit in cash';
+  const stay = more => Object.assign({ id: 'b1', guest: 'Smith family', house: 'Blau', arrival: '2026-11-27', departure: '2026-12-08', status: 'confirmed', friend: false }, more || {});
+  try {
+    const off = intakeBody(said); off.context.bookings = [stay()];
+    const r = await call('/ai/intake', off);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json.proposals.map(p => p.kind), ['record_payment'], 'only the balance is a card');
+    assert.equal(r.json.proposal.fields.amount, 7000);
+    assert.match(r.json.proposal.reply, /A security deposit is not rent, so I have not recorded it as money received/);
+    const on = intakeBody(said); on.context.deposits_on = true; on.context.bookings = [stay({ deposit_cents: 500000, deposit_received_on: null, deposit_received_cents: null, deposit_returned_on: null })];
+    const r2 = await call('/ai/intake', on);
+    assert.deepEqual(r2.json.proposals.map(p => p.kind), ['record_payment', 'security_deposit']);
+    const d = r2.json.proposals[1].fields;
+    assert.deepEqual([d.deposit_step, d.amount, d.method, d.booking_id], ['received', 5000, 'cash', 'b1']);
+  } finally { net.restore(); }
+});

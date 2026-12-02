@@ -1,13 +1,14 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vl87pmhwer';
+import { html } from './h.js?vbc2lrjiol';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vl87pmhwer';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vl87pmhwer';
-import { clashesFor, ClashSheet } from './forms.js?vl87pmhwer';
-import * as db from './db.js?vl87pmhwer';
-import * as ai from './ai.js?vl87pmhwer';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vl87pmhwer';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vl87pmhwer';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vbc2lrjiol';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vbc2lrjiol';
+import { clashesFor, ClashSheet } from './forms.js?vbc2lrjiol';
+import * as db from './db.js?vbc2lrjiol';
+import * as ai from './ai.js?vbc2lrjiol';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vbc2lrjiol';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vbc2lrjiol';
+import { depositsOn, depositOf, depositReceived, depositSettled } from './deposits.js?vbc2lrjiol';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;
@@ -25,7 +26,8 @@ function context(S) {
     stays: S.bookings.filter(b => !b.deleted_at && b.status !== 'cancelled' && b.departure >= today()).slice(0, 20).map(b => ({ guest: b.guest_name, house: (S.houses.find(h => h.id === b.house_id) || {}).short_name, arrival: b.arrival, departure: b.departure, friend: !!b.friend, status: b.status })),
     facts: S.facts.filter(f => f.active && !(f.value && f.value.people_name)).map(f => f.label),
     people: S.facts.filter(f => f.active && f.value && f.value.people_name).map(f => ({ name: f.value.people_name, is: f.value.people_role })),
-    bookings: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && b.departure >= today()).map(b => ({ id: b.id, guest: b.guest_name, house: (S.houses.find(h => h.id === b.house_id) || {}).short_name, villa: (S.houses.find(h => h.id === b.house_id) || {}).short_name, arrival: b.arrival, departure: b.departure, check_in: b.check_in_time || '15:00', check_out: b.check_out_time || '11:00', friend: b.friend, ops_status: opsStatusOf(b, today()), source: b.source_channel || 'direct' })),
+    deposits_on: depositsOn(S.bookings),
+    bookings: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && (b.departure >= today() || depositOf(b).state === 'held')).map(b => ({ id: b.id, ...('deposit_received_on' in b ? { deposit_cents: b.deposit_cents || 0, deposit_received_on: b.deposit_received_on || null, deposit_received_cents: b.deposit_received_cents == null ? null : b.deposit_received_cents, deposit_returned_on: b.deposit_returned_on || null } : {}), guest: b.guest_name, house: (S.houses.find(h => h.id === b.house_id) || {}).short_name, villa: (S.houses.find(h => h.id === b.house_id) || {}).short_name, arrival: b.arrival, departure: b.departure, check_in: b.check_in_time || '15:00', check_out: b.check_out_time || '11:00', friend: b.friend, ops_status: opsStatusOf(b, today()), source: b.source_channel || 'direct' })),
     guests: (S.guests || []).map(g => ({ name: g.name, vip: g.vip, preferences: (g.preferences || []).map(p => p.key + ': ' + p.value) })),
     ops: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && b.departure >= today()).slice(0, 12).map(b => { const bd = stayBundle(S, b); const tv = turnoverFor(S, b); return { booking_id: b.id, guest: b.guest_name, checkin_pending: bd.checkin.filter(x => x.status !== 'completed').map(x => x.title), checkout_pending: bd.checkout.filter(x => x.status !== 'completed').map(x => x.title), problems: bd.tasks.filter(x => x.status === 'problem').map(x => x.title), services: bd.services.map(s => ({ id: s.id, name: s.name, date: s.date, time: s.time, status: s.status })), events: bd.events.map(e => ({ id: e.id, name: e.name, date: e.date, time: e.start_time })), open_requests: bd.requests.filter(r => r.status !== 'completed').map(r => ({ id: r.id, text: r.text, status: r.status })), turnover_hours: tv && tv.hours !== null ? tv.hours : null }; }),
     expenses: S.expenses.filter(e => !e.deleted_at).slice(-10).map(e => ({ id: e.id, vendor: e.vendor, amount: e.gross_cents / 100, date: e.date })),
@@ -93,6 +95,21 @@ function fieldRows(S, p) {
     add('method', 'Paid by', f.method ? f.method.replace('_', ' ') : 'Not set', 'choice', [['cash', 'Cash'], ['transfer', 'Transfer'], ['card', 'Card']].map(([value, label]) => ({ value, label })));
     const bk = S.bookings.find(b => b.id === f.booking_id);
     add('booking_view', 'Goes to', bk ? bk.guest_name + ' · ' + fmtDay(bk.arrival) : 'Recorded as income for the villa', 'readonly');
+  } else if (p.kind === 'security_deposit') {
+    const bk = S.bookings.find(b => b.id === f.booking_id && !b.deleted_at); const d = bk ? depositOf(bk) : null;
+    add('booking_view', 'Stay', bk ? bk.guest_name + ' · ' + fmtDay(bk.arrival) + ' to ' + fmtDay(bk.departure) : 'Not set', 'readonly');
+    if (f.deposit_step === 'returned') {
+      const kept = f.kept != null ? Math.round(f.kept * 100) : f.amount != null && d ? d.got - Math.round(f.amount * 100) : null;
+      add('amount', 'Given back', f.amount != null ? fmt(Math.round(f.amount * 100)) : kept != null && d && d.got ? fmt(d.got - kept) : 'Not set', 'money');
+      add('kept', 'Kept', kept != null ? fmt(kept) : 'Not set', 'money');
+      if (kept) add('kept_note', 'Why kept', f.kept_note || 'Not set', 'text');
+      add('date', 'Given back on', fmtFull(f.date || today()), 'date');
+    } else {
+      add('amount', 'Arrived', f.amount != null ? fmt(Math.round(f.amount * 100)) : d && d.agreed ? fmt(d.agreed) : 'Not set', 'money');
+      add('date', 'Arrived on', fmtFull(f.date || today()), 'date');
+      add('method', 'Paid by', f.method ? (f.method === 'card_hold' ? 'Card hold' : f.method.replace('_', ' ')) : 'Not set', 'choice', [['cash', 'Cash'], ['transfer', 'Transfer'], ['card', 'Card'], ['card_hold', 'Card hold']].map(([value, label]) => ({ value, label })));
+      add('counts_view', 'Accounts', 'Not rent: held for the guest, not counted as income', 'readonly');
+    }
   } else if (p.kind === 'send_message') {
     add('channel', 'Send by', f.channel === 'whatsapp' ? 'WhatsApp' : f.channel === 'email' ? 'Email' : 'Not set', 'choice', [{ value: 'email', label: 'Email' }, { value: 'whatsapp', label: 'WhatsApp' }]);
     add('to', f.channel === 'whatsapp' ? 'Number' : 'To', f.to || 'Not set', 'text');
@@ -150,8 +167,8 @@ function fieldRows(S, p) {
   }
   return rows;
 }
-const TITLES = { remember_contact: 'Contact', add_service: 'Guest service', add_event: 'Event', add_request: 'Guest request', remember_preference: 'Guest preference', set_status: 'Stay status', set_source: 'Booking source', update_service: 'Service update', update_request: 'Request update', update_stay_task: 'Prep task', add_extra: 'Extra for a guest', send_message: 'Message to send', record_payment: 'Money received', create_booking: 'Booking', create_expense: 'Expense', create_task: 'Job', complete_task: 'Job done', remember_fact: 'Remember this', export_csv: 'For your accountant', add_note: 'Note', update_booking: 'Change a booking', update_task: 'Change a job', update_expense: 'Change an expense', delete_booking: 'Remove a booking', delete_task: 'Remove a job', delete_expense: 'Remove an expense' };
-const SAVE = { remember_contact: 'Save contact', add_service: 'Confirm service', add_event: 'Confirm event', add_request: 'Confirm request', remember_preference: 'Yes, remember it', set_status: 'Confirm status', set_source: 'Confirm source', update_service: 'Confirm', update_request: 'Confirm', update_stay_task: 'Confirm', add_extra: 'Add the extra', send_message: 'Open and send', record_payment: 'Confirm payment received', create_booking: 'Confirm booking', create_expense: 'Confirm expense', create_task: 'Confirm job', complete_task: 'Confirm', remember_fact: 'Yes, remember it', export_csv: 'Make the file', add_note: 'Keep the note', update_booking: 'Apply the change', update_task: 'Apply the change', update_expense: 'Apply the change', delete_booking: 'Yes, remove it', delete_task: 'Yes, remove it', delete_expense: 'Yes, remove it' };
+const TITLES = { remember_contact: 'Contact', add_service: 'Guest service', add_event: 'Event', add_request: 'Guest request', remember_preference: 'Guest preference', set_status: 'Stay status', set_source: 'Booking source', update_service: 'Service update', update_request: 'Request update', update_stay_task: 'Prep task', add_extra: 'Extra for a guest', send_message: 'Message to send', record_payment: 'Money received', security_deposit: 'Security deposit', create_booking: 'Booking', create_expense: 'Expense', create_task: 'Job', complete_task: 'Job done', remember_fact: 'Remember this', export_csv: 'For your accountant', add_note: 'Note', update_booking: 'Change a booking', update_task: 'Change a job', update_expense: 'Change an expense', delete_booking: 'Remove a booking', delete_task: 'Remove a job', delete_expense: 'Remove an expense' };
+const SAVE = { remember_contact: 'Save contact', add_service: 'Confirm service', add_event: 'Confirm event', add_request: 'Confirm request', remember_preference: 'Yes, remember it', set_status: 'Confirm status', set_source: 'Confirm source', update_service: 'Confirm', update_request: 'Confirm', update_stay_task: 'Confirm', add_extra: 'Add the extra', send_message: 'Open and send', record_payment: 'Confirm payment received', security_deposit: 'Confirm deposit', create_booking: 'Confirm booking', create_expense: 'Confirm expense', create_task: 'Confirm job', complete_task: 'Confirm', remember_fact: 'Yes, remember it', export_csv: 'Make the file', add_note: 'Keep the note', update_booking: 'Apply the change', update_task: 'Apply the change', update_expense: 'Apply the change', delete_booking: 'Yes, remove it', delete_task: 'Yes, remove it', delete_expense: 'Yes, remove it' };
 
 export function Chat({ S, open, toast }) {
   const T = today();
@@ -424,6 +441,19 @@ export function Chat({ S, open, toast }) {
         const extra = { id: crypto.randomUUID(), label: f.extra_label || 'Extra', vendor: f.vendor || '', cost: f.extra_cost != null ? Math.round(f.extra_cost * 100) : 0, price: f.extra_price != null ? Math.round(f.extra_price * 100) : 0, status: 'booked' };
         await db.update('bookings', bk.id, { extras: (bk.extras || []).concat([extra]) });
         ref = { type: 'extra', id: bk.id, xid: extra.id }; chip = extra.label + ' · ' + bk.guest_name + ' · ' + fmt(extra.price) + (extra.cost ? ' (costs ' + fmt(extra.cost) + ')' : '');
+      } else if (p.kind === 'security_deposit') {
+        const b = S.bookings.find(x => x.id === f.booking_id && !x.deleted_at); if (!b) { toast(t('I could not find that booking')); return; }
+        if (!depositsOn(S.bookings)) { toast(t('Security deposits can be followed once the database has been updated.')); return; }
+        let r;
+        if (f.deposit_step === 'returned') {
+          const got = depositOf(b).got; const keptCents = f.kept != null ? Math.round(f.kept * 100) : f.amount != null ? got - Math.round(f.amount * 100) : 0;
+          if (keptCents < 0) { toast(t('That is more than the deposit that arrived.')); return; }
+          r = depositSettled(b, { on: f.date || T, keptCents, note: f.kept_note });
+        } else r = depositReceived(b, { on: f.date || T, cents: f.amount != null ? Math.round(Math.abs(f.amount) * 100) : null, method: f.method || null });
+        if (r.error) { toast(t(r.error)); return; }
+        await db.update('bookings', b.id, r.patch);
+        ref = { type: 'booking', id: b.id, undo: Object.fromEntries(Object.keys(r.patch).map(k => [k, k === 'deposit_kept_cents' ? (b[k] || 0) : b[k] === undefined ? null : b[k]])), redo: r.patch };
+        chip = (f.deposit_step === 'returned' ? 'Security deposit settled' + (r.patch.deposit_kept_cents ? ', kept ' + fmt(r.patch.deposit_kept_cents) : ', all given back') : 'Security deposit received ' + fmt(r.patch.deposit_received_cents)) + ' · ' + b.guest_name + ' → not income';
       } else if (p.kind === 'record_payment') {
         const amt = f.amount != null ? Math.round(Math.abs(f.amount) * 100) : null;
         if (!amt) { toast(t('Add an amount first')); return; }

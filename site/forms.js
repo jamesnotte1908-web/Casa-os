@@ -1,18 +1,18 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?vl87pmhwer';
-import { DefaultTasksSettings } from './ops.js?vl87pmhwer';
+import { html } from './h.js?vbc2lrjiol';
+import { DefaultTasksSettings } from './ops.js?vbc2lrjiol';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vl87pmhwer';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vl87pmhwer';
-import { t, getLang, setLang } from './i18n.js?vl87pmhwer';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vl87pmhwer';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vbc2lrjiol';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vbc2lrjiol';
+import { t, getLang, setLang } from './i18n.js?vbc2lrjiol';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vbc2lrjiol';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?vl87pmhwer';
-import * as db from './db.js?vl87pmhwer';
-import { DepositSection } from './deposit-ui.js?vl87pmhwer';
-import { depositsOn } from './deposits.js?vl87pmhwer';
-import { runningVersion } from './update.js?vl87pmhwer';
-import { shrinkImage } from './ai.js?vl87pmhwer';
+import { applyTheme } from './theme.js?vbc2lrjiol';
+import * as db from './db.js?vbc2lrjiol';
+import { DepositSection } from './deposit-ui.js?vbc2lrjiol';
+import { depositsOn } from './deposits.js?vbc2lrjiol';
+import { runningVersion } from './update.js?vbc2lrjiol';
+import { shrinkImage } from './ai.js?vbc2lrjiol';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 

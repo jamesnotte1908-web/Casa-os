@@ -1,13 +1,13 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?vt88gl0m4t';
+import { html } from './h.js?vmtpiglgwt';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vt88gl0m4t';
-import { Chips, KpiRows, DateField, fitText } from './ui.js?vt88gl0m4t';
-import { clashesFor } from './forms.js?vt88gl0m4t';
-import * as db from './db.js?vt88gl0m4t';
-import { turnoverFor, stayBundle } from './ops.js?vt88gl0m4t';
-import { t, tr } from './i18n.js?vt88gl0m4t';
-import { DepositsCard, DepositAlerts } from './deposit-ui.js?vt88gl0m4t';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vmtpiglgwt';
+import { Chips, KpiRows, DateField, fitText } from './ui.js?vmtpiglgwt';
+import { clashesFor } from './forms.js?vmtpiglgwt';
+import * as db from './db.js?vmtpiglgwt';
+import { turnoverFor, stayBundle } from './ops.js?vmtpiglgwt';
+import { t, tr } from './i18n.js?vmtpiglgwt';
+import { DepositsCard, DepositAlerts } from './deposit-ui.js?vmtpiglgwt';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 
 const live = list => list.filter(x => !x.deleted_at);

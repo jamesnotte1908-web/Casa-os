@@ -197,5 +197,8 @@ test('a photographed document may be a booking or payments: the instructions say
     assert.equal(extras[0].kind, 'record_payment');
     assert.deepEqual([extras[0].fields.guest_name, extras[0].fields.amount, extras[0].fields.date, extras[0].fields.method], ['Henderson family', 48000, '2026-11-20', 'transfer']);
     assert.ok(!extras[0].fields.booking_id, 'no stay yet: the booking has to be confirmed first');
+    // nothing is asked that the document answers: a rent of 96,000 is a paying guest, and the payment is for the same villa
+    assert.deepEqual([p.done, p.question, p.fields.friend], [true, null, false], 'no "Friends, or paying guests?" for a stay with a rent');
+    assert.deepEqual([extras[0].fields.house_id, extras[0].reply || '', extras[0].question], ['h1', '', null], 'no "Which villa is this for?" on the payment');
   } finally { net.restore(); }
 });

@@ -597,7 +597,17 @@ async function handleIntake(env, req, user, ectx, body, early) {
   const fin = finalize(parsed, startState, ctx, thread, { intent: intent.intent, tapped });
   if (!fin.proposal.summary) fin.proposal.summary = summarize(fin.proposal.kind, fin.proposal.fields, ctx);
   fin.proposal.revises_open_card = revises; // the site replaces the waiting card only when this is true
-  const extras = (Array.isArray(parsed.extra_proposals) ? parsed.extra_proposals : []).filter(x => x && x.kind && x.fields).map(x => { const f2 = finalize(Object.assign({ reply: '', field_sources: [] }, x), idleState(), ctx, thread, { intent: 'new' }); const p2 = f2.proposal; p2.done = true; p2.question = null; if (!p2.summary) p2.summary = summarize(p2.kind, p2.fields, ctx); return p2; });
+  const extras = (Array.isArray(parsed.extra_proposals) ? parsed.extra_proposals : []).filter(x => x && x.kind && x.fields).map(x => { const f2 = finalize(Object.assign({ reply: '', field_sources: [] }, x), idleState(), ctx, thread, { intent: 'new' }); const p2 = f2.proposal; p2.done = true; p2.question = null;
+    // A payment read off the same document as a new booking is for that guest and that villa: nothing to ask. Its stay
+    // does not exist yet, so it carries the guest's name; the site puts it onto the stay once the booking is confirmed.
+    const main = fin.proposal;
+    if (p2.kind === 'record_payment' && !p2.fields.booking_id && main.kind === 'create_booking' && main.fields.guest_name) {
+      const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+      if (!p2.fields.guest_name || same(p2.fields.guest_name, main.fields.guest_name) || String(main.fields.guest_name).toLowerCase().includes(String(p2.fields.guest_name).trim().toLowerCase())) {
+        p2.fields.guest_name = main.fields.guest_name; if (!p2.fields.house_id && main.fields.house_id) p2.fields.house_id = main.fields.house_id; p2.reply = ''; p2.unresolved = [];
+      }
+    }
+    if (!p2.summary || p2.kind === 'record_payment') p2.summary = summarize(p2.kind, p2.fields, ctx); return p2; });
   // contact given for a known guest → propose saving it too
   const dc = detectContact(lastText, ctx); if (dc && fin.proposal.kind !== 'remember_contact') extras.push({ kind: 'remember_contact', reply: '', summary: summarize('remember_contact', dc.fields, ctx), done: true, confidence: 1, question: null, fields: dc.fields, field_sources: [], unresolved: [] });
   return respond(fin.proposal, fin.state, usage, extras);

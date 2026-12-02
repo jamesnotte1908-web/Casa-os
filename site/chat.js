@@ -1,13 +1,13 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vt88gl0m4t';
+import { html } from './h.js?vmtpiglgwt';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vt88gl0m4t';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vt88gl0m4t';
-import { clashesFor, ClashSheet } from './forms.js?vt88gl0m4t';
-import * as db from './db.js?vt88gl0m4t';
-import * as ai from './ai.js?vt88gl0m4t';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vt88gl0m4t';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vt88gl0m4t';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vmtpiglgwt';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vmtpiglgwt';
+import { clashesFor, ClashSheet } from './forms.js?vmtpiglgwt';
+import * as db from './db.js?vmtpiglgwt';
+import * as ai from './ai.js?vmtpiglgwt';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vmtpiglgwt';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vmtpiglgwt';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;

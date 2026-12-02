@@ -313,6 +313,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
   if (merged.agency_name) { const r = resolve(merged.agency_name, 'agency', ctx); if (r.id) merged.agency_name = ctx.agencies.find(a => a.id === r.id).label; }
   // a person named as friend in people → friend
   if (kind === 'create_booking' && merged.guest_name && merged.friend == null) { const r = resolve(merged.guest_name, 'person', ctx); const p = r.id ? ctx.people.find(x => x.id === r.id) : null; if (p && /friend|family|ami|famille|amigo|cousin|brother|sister|cousine|frere|soeur|hermano|primo/i.test(p.role || '')) { merged.friend = true; merged.rent = 0; } }
+  // a rent that was given says who pays: a stay of 96,000 is not asked "Friends, or paying guests?"
+  if (kind === 'create_booking' && merged.friend == null && Number(merged.rent) > 0) merged.friend = false;
   if (merged.assignee && ctx.people.some(p => p.id === merged.assignee)) merged.assignee = ctx.people.find(p => p.id === merged.assignee).label;
   if (merged.vendor && ctx.people.some(p => p.id === merged.vendor)) merged.vendor = ctx.people.find(p => p.id === merged.vendor).label;
   const v = validate(kind, merged, ctx, opts);

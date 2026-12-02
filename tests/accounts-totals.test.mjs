@@ -20,7 +20,7 @@ const kpis = () => app.$$('.kpi').map(k => k.textContent.replace(/\s+/g, ' ').tr
 
 test('Accounts shows the database\'s figures, extras included, for the period and villa on screen', async () => {
   await app.until(() => kpis().some(k => /Net€8\.150/.test(k)), 'the Net from the database');
-  assert.deepEqual(kpis(), ['Income booked€10.000', 'Money received€9.900', 'Commission−€1.500', 'Extras charged to guests€450', 'Extras cost−€300', 'Expenses−€500', 'Net€8.150']);
+  assert.deepEqual(kpis(), ['Income booked€10.000', 'Money received€9.900', 'Agency commission−€1.500', 'Extras charged to guests€450', 'Extras cost−€300', 'Expenses−€500', 'Net€8.150']);
   const last = new Date(Date.UTC(Number(y), Number(m.slice(5)), 0)).toISOString().slice(0, 10);
   assert.deepEqual(totalsCalls()[0], { p_workspace: WS, p_from: m + '-01', p_to: last, p_house: null, p_group: 'none' });
   const before = totalsCalls().length;
@@ -34,9 +34,10 @@ test('Accounts shows the database\'s figures, extras included, for the period an
 test('Today shows the same function\'s figures for this month', async () => {
   app.click(app.byText('.pill', /^All villas$/));
   app.click(app.byText('.nav button', /^Today$/));
-  await app.until(() => /Agency commission/.test(app.text()) && kpis().some(k => /Net€8\.150/.test(k)), 'the Net on Today');
+  // "Agency commission" is now the label on Accounts too: wait for Today itself (its greeting) and for this month's call
+  await app.until(() => app.$('.hero-sub') && totalsCalls().slice(-1)[0].p_from === m + '-01' && kpis().some(k => /Net€8\.150/.test(k)), 'the Net on Today');
   assert.doesNotMatch(app.text(), /€8\.000/, 'the browser\'s own sum (without extras) is never shown once the database is the source');
-  assert.deepEqual(kpis().filter(k => /€/.test(k)), ['Income booked€10.000', 'Money received€9.900', 'Agency commission−€1.500', 'Extras charged to guests€450', 'Extras cost−€300', 'Expenses logged−€500', 'Net€8.150']);
+  assert.deepEqual(kpis().filter(k => /€/.test(k)), ['Income booked€10.000', 'Money received€9.900', 'Agency commission−€1.500', 'Extras charged to guests€450', 'Extras cost−€300', 'Expenses−€500', 'Net€8.150']);
   assert.equal(totalsCalls().slice(-1)[0].p_from, m + '-01');
   assert.deepEqual(app.log.writes, []);
 });

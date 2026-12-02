@@ -25,14 +25,14 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
 await check('Today on a changeover morning: the line under the greeting names who leaves and who is in, inside the picture, and nothing scrolls sideways', { tab: 'today', tables: { houses: HOUSES,
   bookings: [stay('a', 1, 'Familie von Hohenlohe-Langenburg', -7, 0), stay('b', 1, 'Mr and Mrs Fitzwilliam-Darcy', 0, 7), stay('c', 2, 'Lord Ashcombe of Pemberley', -3, 0, { status: 'in_stay' }), stay('d', 3, 'Famille de Villeneuve', -2, 4)] } }, async page => {
   const line = await page.evaluate(() => document.querySelector('.hero-sub').innerText);
-  assert.equal(line, 'Familie von Hohenlohe-Langenburg leaves today · Santa Gertrudis · Lord Ashcombe of Pemberley leaves today · Cala Jondal · Mr and Mrs Fitzwilliam-Darcy · Santa Gertrudis · Famille de Villeneuve · Sa Talaia');
+  assert.equal(line, 'Familie von Hohenlohe-Langenburg leaves Santa Gertrudis today; Lord Ashcombe of Pemberley leaves Cala Jondal today; Mr and Mrs Fitzwilliam-Darcy at Santa Gertrudis; Famille de Villeneuve at Sa Talaia');
   const hero = await box(page, '.hero'), sub = await box(page, '.hero-sub'), title = await box(page, '.hero-title');
   assert.ok(sub.l >= hero.l && sub.r <= hero.r + 0.5, 'the line is not wider than the picture: ' + JSON.stringify([sub, hero]));
   assert.ok(sub.b <= hero.b + 0.5 && title.t >= hero.t - 0.5, 'the greeting and the whole line are inside the picture: ' + JSON.stringify([title, sub, hero]));
   assert.ok(sub.t >= title.b - 1, 'the line starts under the greeting');
   assert.ok(await sideways(page) <= 0, 'the page does not scroll sideways');
   const dep = await page.evaluate(() => [...document.querySelectorAll('.main .pair .card')][1].innerText.replace(/\s*\n\s*/g, ' | '));
-  assert.match(dep, /^NEXT DEPARTURE \| .+ · today \| (Familie von Hohenlohe-Langenburg · Santa Gertrudis|Lord Ashcombe of Pemberley · Cala Jondal)$/i);
+  assert.match(dep, /^NEXT DEPARTURE \| .+ · today \| (Familie von Hohenlohe-Langenburg \| Santa Gertrudis|Lord Ashcombe of Pemberley \| Cala Jondal)$/i);
   const cards = await page.evaluate(() => [...document.querySelectorAll('.main .pair .card')].map(c => { const r = c.getBoundingClientRect(); return { l: r.left, r: r.right, sw: c.scrollWidth, cw: c.clientWidth }; }));
   cards.forEach(c => assert.ok(c.r <= 390 && c.sw <= c.cw + 1, 'the two small cards keep their text inside: ' + JSON.stringify(c)));
 });

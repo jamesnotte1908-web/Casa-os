@@ -27,6 +27,6 @@ test('the stays of an agency that is no longer in the list are in the one line "
   ], 'there were two lines called "Direct bookings"');
   // the lines add up to "Income booked" on the same screen, in cents
   assert.equal(lines().reduce((n, l) => n + cents(l[2]), 0), 2400000);
-  assert.match(app.$$('.kpi').map(k => k.textContent).join('|'), /Income booked€24\.000\|.*Commission−€2\.160/);
+  assert.match(app.$$('.kpi').map(k => k.textContent).join('|'), /Income booked€24\.000\|.*Agency commission−€2\.160/);
   assert.deepEqual(app.log.writes, []);
 });

@@ -29,6 +29,7 @@ test('fault 0: a new stay on taken nights, "Cancel that guest and take these dat
   app.click(app.$('button[aria-label="Next month"]')); await sleep(60);
   await h.tap(/^Add a booking$/, app.doc);
   await app.until(() => h.title() === 'New booking', 'the form');
+  await h.chip('Uno');                                     // with "All villas" chosen the form opens with no villa lit
   await h.typeDate('First night', typed(day(4))); await h.typeDate('Leaves', typed(day(5)));
   await h.type(h.field('Name'), 'Second Guest'); await h.type(h.field('Rent for the stay'), '5000'); await h.chip('Confirmed');
   await h.tap(/^Save booking$/);

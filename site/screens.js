@@ -1,13 +1,13 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?vz1rt0bxrz';
+import { html } from './h.js?vzo2yaw9wi';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vz1rt0bxrz';
-import { Chips, KpiRows, DateField, fitText } from './ui.js?vz1rt0bxrz';
-import { clashesFor } from './forms.js?vz1rt0bxrz';
-import * as db from './db.js?vz1rt0bxrz';
-import { turnoverFor, stayBundle } from './ops.js?vz1rt0bxrz';
-import { t, tr } from './i18n.js?vz1rt0bxrz';
-import { DepositsCard, DepositAlerts } from './deposit-ui.js?vz1rt0bxrz';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vzo2yaw9wi';
+import { Chips, KpiRows, DateField, fitText } from './ui.js?vzo2yaw9wi';
+import { clashesFor, statusWord } from './forms.js?vzo2yaw9wi';
+import * as db from './db.js?vzo2yaw9wi';
+import { turnoverFor, stayBundle } from './ops.js?vzo2yaw9wi';
+import { t, tr } from './i18n.js?vzo2yaw9wi';
+import { DepositsCard, DepositAlerts } from './deposit-ui.js?vzo2yaw9wi';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 
 const live = list => list.filter(x => !x.deleted_at);
@@ -55,7 +55,8 @@ export function Today({ S, open, setTab, toast }) {
   // A guest who leaves today is still there in the morning. Today used to say "empty today" and "No departures ahead"
   // on the morning of a check-out, and it named an option nobody had confirmed as the next departure.
   const leaving = bk.filter(b => b.departure === T && ['confirmed', 'in_stay'].includes(b.status));
-  const dep = leaving.concat(inStay).sort((a, b) => a.departure < b.departure ? -1 : 1)[0];
+  // nobody in: the departure of the next confirmed stay ("Next arrival 5 Dec · Petrov family" stood beside "Nothing booked")
+  const dep = leaving.concat(inStay).sort((a, b) => a.departure < b.departure ? -1 : 1)[0] || bk.filter(b => b.status === 'confirmed' && b.arrival > T).sort((a, b) => a.departure < b.departure ? -1 : 1)[0];
   const r = periodRange('this_month', T);
   const rev = bk.filter(b => INCOME_STATUS.includes(b.status) && !b.friend && b.arrival >= r.from && b.arrival <= r.to);
   const revenue = rev.reduce((n, b) => n + b.rent_cents, 0), comm = rev.reduce((n, b) => n + b.commission_cents, 0);
@@ -77,26 +78,25 @@ export function Today({ S, open, setTab, toast }) {
     <section class="hero" style=${'background-color:' + ((hero && hero.accent) || '#1C1A17') + ';' + (heroUrl ? 'background-image:url(' + heroUrl + ');' : '')}>
       ${heroUrl ? html`<div class="hero-shade"></div>` : null}
       <div class="hero-body">
-        <div class="hero-kicker">${fmtFull(T)}</div>
         <div class="hero-title">${hi}, ${first}</div>
-        <div class="hero-sub">${leaving.length || inStay.length ? leaving.map(b => b.guest_name + ' ' + t('leaves today') + ' · ' + (houseOf(S, b.house_id) || {}).short_name).concat(inStay.map(b => b.guest_name + ' · ' + (houseOf(S, b.house_id) || {}).short_name)).join(' · ') : (S.activeHouse === 'all' ? t('All villas are empty today') : name + ' ' + t('is empty today'))}</div>
+        <div class="hero-sub">${leaving.length || inStay.length ? leaving.map(b => b.guest_name + ' ' + t('leaves') + ' ' + (houseOf(S, b.house_id) || {}).short_name + ' ' + t('today')).concat(inStay.map(b => b.guest_name + ' ' + t('at') + ' ' + (houseOf(S, b.house_id) || {}).short_name)).join('; ') : (S.activeHouse === 'all' ? t('All villas are empty today') : name + ' ' + t('is empty today'))}</div>
       </div>
     </section>
-    ${inStay.length ? html`<section class="card"><h2 class="eyebrow">In the villas now</h2>
+    ${inStay.length ? html`<section class="card"><h2 class="eyebrow">${S.activeHouse === 'all' ? t('In the villas now') : t('In the villa now')}</h2>
       ${inStay.map(b => { const h = houseOf(S, b.house_id) || {}; return html`<div key=${b.id} style="display:flex;gap:12px;align-items:flex-start;cursor:pointer;padding:6px 0;" onClick=${() => open({ kind: 'booking', id: b.id })}>
         <span class="dot" style=${'margin-top:6px;background:' + h.accent}></span>
-        <div class="grow" style="flex:1;min-width:0;"><div style="font-size:17px;font-weight:700;">${b.guest_name}${b.friend ? ' · friends' : ''}</div><div class="muted">${h.name} · ${b.guest_count || '?'} guests · leaves ${fmtDay(b.departure)}</div></div>
+        <div class="grow" style="flex:1;min-width:0;"><div style="font-size:17px;font-weight:700;">${b.guest_name}${b.friend ? ' · friends' : ''}</div><div class="muted">${h.short_name || h.name} · ${b.guest_count || '?'} guests · <span style="white-space:nowrap;">leaves ${fmtDay(b.departure)}</span></div></div>
         <div style="text-align:right;"><div style="font-family:'Instrument Serif',serif;font-size:21px;">Day ${diff(b.arrival, T) + 1}</div><div style="font-size:12px;color:#8A8177;">of ${diff(b.arrival, b.departure)}</div></div>
       </div>`; })}
     </section>` : null}
     <div class="pair">
-      <div class="card" style="padding:14px;"><div class="eyebrow" style="font-size:12px;margin-bottom:6px;">Next arrival</div><div style="font-size:17px;font-weight:700;">${next ? fmtDay(next.arrival) + ' · in ' + diff(T, next.arrival) + ' days' : 'Nothing booked'}</div><div class="muted" style="font-size:14px;">${next ? next.guest_name + ' · ' + (houseOf(S, next.house_id) || {}).short_name + (next.status === 'option' ? ' (option)' : '') : 'No arrivals ahead'}</div></div>
-      <div class="card" style="padding:14px;"><div class="eyebrow" style="font-size:12px;margin-bottom:6px;">Next departure</div><div style="font-size:17px;font-weight:700;">${dep ? fmtDay(dep.departure) + ' · ' + (dep.departure === T ? t('today') : 'in ' + diff(T, dep.departure) + ' days') : 'Nothing booked'}</div><div class="muted" style="font-size:14px;">${dep ? dep.guest_name + ' · ' + (houseOf(S, dep.house_id) || {}).short_name : 'No departures ahead'}</div></div>
+      <div class="card" style="padding:14px;"><div class="eyebrow" style="font-size:12px;margin-bottom:6px;">Next arrival</div><div style="font-size:17px;font-weight:700;">${next ? fmtDay(next.arrival) + ' · in ' + diff(T, next.arrival) + ' days' : 'Nothing booked'}</div><div class="muted" style="font-size:14px;">${next ? html`${next.guest_name}${next.status === 'option' ? ' (option)' : ''}<br />${(houseOf(S, next.house_id) || {}).short_name}` : 'No arrivals ahead'}</div></div>
+      <div class="card" style="padding:14px;"><div class="eyebrow" style="font-size:12px;margin-bottom:6px;">Next departure</div><div style="font-size:17px;font-weight:700;">${dep ? fmtDay(dep.departure) + ' · ' + (dep.departure === T ? t('today') : 'in ' + diff(T, dep.departure) + ' days') : 'Nothing booked'}</div><div class="muted" style="font-size:14px;">${dep ? html`${dep.guest_name}<br />${(houseOf(S, dep.house_id) || {}).short_name}` : 'No departures ahead'}</div></div>
     </div>
     ${/* Operations for the stays of today and the next two days: below the greeting and the next arrival, not on top */ null}
-    ${(() => { const opsB = live(S.bookings).filter(b => scopeH(S, b) && b.status !== 'cancelled' && b.source !== 'income' && b.arrival <= addDays(T, 2) && b.departure >= T).map(b => { const bd = stayBundle(S, b); const tv = turnoverFor(S, b); return { b, pend: bd.checkin.filter(x => x.status !== 'completed').length + bd.checkout.filter(x => x.status !== 'completed').length, req: bd.requests.filter(r => r.status !== 'completed').length, tv }; }).filter(x => x.pend || x.req || (x.tv && x.tv.hours !== null && x.tv.hours <= 5)); return opsB.length ? html`<section class="card" style="cursor:pointer;" onClick=${() => setTab('ops')}><h2 class="eyebrow">${t('Operations today')}</h2>${opsB.slice(0, 4).map(x => html`<div key=${x.b.id} class="row" style="padding:8px 0;"><span class="dot" style=${'margin-top:6px;background:' + ((houseOf(S, x.b.house_id) || {}).accent || '#2F5D74')}></span><div class="grow"><div style="font-size:16px;font-weight:700;">${x.b.guest_name}</div><div class="muted">${x.pend} ${t('prep tasks open')}${x.req ? ' · ' + x.req + ' ' + t('requests') : ''}${x.tv && x.tv.hours !== null && x.tv.hours <= 5 ? ' · ⚠ ' + x.tv.hours + 'h ' + t('turnover') : ''}</div></div></div>`)}<p style="margin:8px 0 0;font-size:14px;font-weight:700;color:#5F5850;">${t('Open Operations')}</p></section>` : null; })()}
+    ${(() => { const opsB = live(S.bookings).filter(b => scopeH(S, b) && b.status !== 'cancelled' && b.source !== 'income' && b.arrival <= addDays(T, 2) && b.departure >= T).map(b => { const bd = stayBundle(S, b); const tv = turnoverFor(S, b); const cin = b.arrival >= T ? bd.checkin.filter(x => x.status !== 'completed').length : 0, cout = b.departure <= addDays(T, 1) ? bd.checkout.filter(x => x.status !== 'completed').length : 0; return { b, cin, cout, pend: cin + cout, req: bd.requests.filter(r => r.status !== 'completed').length, tv }; }).filter(x => x.pend || x.req || (x.tv && x.tv.hours !== null && x.tv.hours <= 5)); return opsB.length ? html`<section class="card" style="cursor:pointer;" onClick=${() => setTab('ops')}><h2 class="eyebrow">${t('Operations today')}</h2>${opsB.slice(0, 4).map(x => html`<div key=${x.b.id} class="row" style="padding:8px 0;"><span class="dot" style=${'margin-top:6px;background:' + ((houseOf(S, x.b.house_id) || {}).accent || '#2F5D74')}></span><div class="grow"><div style="font-size:16px;font-weight:700;">${x.b.guest_name}</div><div class="muted">${[x.cin ? x.cin + ' ' + t(x.cin === 1 ? 'check-in task open' : 'check-in tasks open') : '', x.cout ? x.cout + ' ' + t(x.cout === 1 ? 'check-out task open' : 'check-out tasks open') : '', x.req ? x.req + ' ' + t(x.req === 1 ? 'request open' : 'requests open') : ''].filter(Boolean).join(' · ')}${x.tv && x.tv.hours !== null && x.tv.hours <= 5 ? ' · ⚠ ' + x.tv.hours + 'h ' + t('turnover') : ''}</div></div></div>`)}<p style="margin:8px 0 0;font-size:14px;font-weight:700;color:#5F5850;">${t('Open Operations')}</p></section>` : null; })()}
     <section class="card"><h2 class="eyebrow" style="margin-bottom:4px;">This month</h2><p class="muted" style="margin:0 0 14px;font-size:13px;">${r.label} · ${name}</p>
-      <${KpiRows} rows=${moneyRows(k, { income: 'Income booked', comm: 'Agency commission', exp: 'Expenses logged' })} />
+      <${KpiRows} rows=${moneyRows(k, { income: 'Income booked', comm: 'Agency commission', exp: 'Expenses' })} />
     </section>
     <section class="card"><h2 class="eyebrow">Due today and overdue</h2>
       ${tasks.length ? tasks.map(t => html`<${TaskRow} key=${t.id} S=${S} t=${t} toast=${toast} compact />`) : html`<p class="muted" style="margin:0;">Nothing due today. Tap To do to add something.</p>`}
@@ -123,6 +123,11 @@ function villaMonth(S, houseId, month) {
   const rev = monthBk.filter(b => INCOME_STATUS.includes(b.status) && !b.friend && b.arrival >= first).reduce((n, b) => n + b.rent_cents, 0);
   return { y, mo, first, after, daysIn, bk, monthBk, occ, rev };
 }
+// the look of a stay in its villa's colour: the same shades as its days on the grid
+const stayShade = (b, acc, T) => b.status === 'in_stay' || (b.status === 'confirmed' && b.arrival <= T && b.departure > T) ? 'background:' + acc + ';'
+  : b.status === 'confirmed' ? 'background:' + tint(acc, 0.24) + ';border:1px solid ' + tint(acc, 0.45) + ';'
+  : b.status === 'option' ? 'background:' + tint(acc, 0.08) + ';border:1.5px dashed ' + acc + ';'
+  : b.status === 'completed' ? 'background:' + tint(acc, 0.13) + ';' : 'background:#F2EEE7;border:1px dotted #8A8177;';
 function VillaMonth({ S, house, month, sel, setSel, open, named, legend }) {
   const T = today();
   const { y, mo, first, after, daysIn, bk, monthBk, occ, rev } = villaMonth(S, house.id, month);
@@ -177,12 +182,12 @@ function VillaMonth({ S, house, month, sel, setSel, open, named, legend }) {
   }
   return html`
     ${named && html`<div class="villa-head"><i class="dot" style=${'background:' + (house.accent || '#2F5D74')}></i><h2>${house.name}</h2></div>`}
-    <p class="muted" style=${'margin:2px 0 14px;' + (named ? '' : 'text-align:center;')}>${occ} of ${daysIn} nights booked · ${fmt(rev)} booked</p>
+    <p class="muted" style=${'margin:2px 0 14px;' + (named ? '' : 'text-align:center;')}>${occ} of ${daysIn} nights booked<br />${fmt(rev)} ${t('in stays that start this month')}</p>
     ${mine && html`<div class="strip ink"><span>First night ${fmtDay(mine.start)} — now tap the last night</span><button class="small" style="margin-left:auto;background:none;color:#FBF8F2;border-color:#4A443C;" onClick=${() => setSel(null)}>Cancel</button></div>`}
     <div class="wk">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => html`<span class="dh">${d}</span>`)}</div>
     ${rows}
     ${legend || null}
-    ${monthBk.length ? html`<div class="legend stays" style="flex-direction:column;flex-wrap:nowrap;gap:8px;">${monthBk.map(b => html`<span style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><i class="sq" style=${'margin:0;width:12px;height:12px;background:' + guestColor(b, false)}></i><b style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${b.guest_name}</b>${b.friend ? html`<span style="color:#6E665C;">Friend</span>` : null}<span style="margin-left:auto;color:#5F5850;white-space:nowrap;flex-shrink:0;">${fmtDay(b.arrival)} – ${fmtDay(b.departure)}</span></span>`)}</div>` : null}`;
+    ${monthBk.length ? html`<div class="legend stays" style="flex-direction:column;flex-wrap:nowrap;gap:8px;">${monthBk.map(b => html`<span style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><i class="sq" style=${'margin:0;width:12px;height:12px;flex:none;border-radius:3px;' + stayShade(b, house.accent || '#2F5D74', T)}></i><b style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${b.guest_name}</b>${b.friend ? html`<span style="color:#6E665C;">Friend</span>` : null}<span style="margin-left:auto;color:#5F5850;white-space:nowrap;flex-shrink:0;">${fmtDay(b.arrival)} – ${fmtDay(b.departure)}</span></span>`)}</div>` : null}`;
 }
 export function Calendar({ S, open, toast }) {
   const T = today();
@@ -197,22 +202,23 @@ export function Calendar({ S, open, toast }) {
   const figs = houses.map(h => villaMonth(S, h.id, month));
   const monthBk = figs.reduce((list, f) => list.concat(f.monthBk), []).sort((a, b) => a.arrival < b.arrival ? -1 : 1);
   const occ = figs.reduce((n, f) => n + f.occ, 0), cap = figs.reduce((n, f) => n + f.daysIn, 0), rev = figs.reduce((n, f) => n + f.rev, 0);
-  const houseFor = all ? (S.houses[0] || {}).id : S.activeHouse;
+  const houseFor = all ? null : S.activeHouse;   // All villas: no villa lit in the form (it was the first villa, silently)
   const shift = n => { let m2 = mo + n, y2 = y; if (m2 < 1) { m2 = 12; y2--; } if (m2 > 12) { m2 = 1; y2++; } setMonth(y2 + '-' + pad(m2)); };
   const head = html`<div class="cal-head"><button class="arr" aria-label="Previous month" onClick=${() => shift(-1)}>‹</button><button class="mon" onClick=${() => setMonth(T.slice(0, 7))}>${monName(mo)} ${y}</button><button class="arr" aria-label="Next month" onClick=${() => shift(1)}>›</button></div>`;
-  const legend = plain => html`<div class="legend" style=${plain ? 'border:none;padding-top:0;margin-top:10px;' : ''}><span><i class="swatch" style="background:#2F5D74;"></i>In stay</span><span><i class="swatch" style="background:rgba(47,93,116,0.24);border:1px solid rgba(47,93,116,0.45);"></i>Confirmed</span><span><i class="swatch" style="border:1.5px dashed #2F5D74;"></i>Option</span><span><i class="swatch" style="background:rgba(47,93,116,0.13);"></i>Finished</span></div>`;
+  // the key in the colour of the villa on screen (it was always Xumeu's blue); with all villas, in a neutral ink
+  const legend = (plain, acc) => { const c = acc || '#5F5850'; return html`<div class="legend" style=${plain ? 'border:none;padding-top:0;margin-top:10px;' : ''}><span><i class="swatch" style=${'background:' + c}></i>${t('In stay')}</span><span><i class="swatch" style=${'background:' + tint(c, 0.24) + ';border:1px solid ' + tint(c, 0.45)}></i>${t('Confirmed')}</span><span><i class="swatch" style=${'border:1.5px dashed ' + c}></i>${t('Option')}</span><span><i class="swatch" style=${'background:' + tint(c, 0.13)}></i>${t('Finished')}</span></div>`; };
   const hint = S.canWrite ? 'Tap the first night, then the last night, to add a stay. Tap a booked day to open it.' : 'Tap a booked day to open it.';
   return html`
     ${all ? html`
       <div class="calbar">${head}</div>
-      <section class="card calsum"><p class="muted" style="margin:0;text-align:center;">${t('All villas')} · ${occ} of ${cap} nights booked · ${fmt(rev)} booked</p>${legend(true)}</section>
+      <section class="card calsum"><p class="muted" style="margin:0;text-align:center;">${t('All villas')} · ${occ} of ${cap} nights booked<br />${fmt(rev)} ${t('in stays that start this month')}</p>${legend(true)}</section>
       ${houses.map(h => html`<section class="card" key=${h.id}><${VillaMonth} S=${S} house=${h} month=${month} sel=${sel} setSel=${setSel} open=${open} named /></section>`)}
       <p class="muted" style="margin:0;">${hint}</p>`
-    : houses.map(h => html`<section class="card" key=${h.id}>${head}<${VillaMonth} S=${S} house=${h} month=${month} sel=${sel} setSel=${setSel} open=${open} legend=${legend(false)} />
+    : houses.map(h => html`<section class="card" key=${h.id}>${head}<${VillaMonth} S=${S} house=${h} month=${month} sel=${sel} setSel=${setSel} open=${open} legend=${legend(false, h.accent)} />
       <p class="muted" style="margin:12px 0 0;">${hint}</p></section>`)}
     ${S.canWrite && html`<button class="btn primary" onClick=${() => open({ kind: 'booking_form', initial: { house_id: houseFor } })}>Add a booking</button>`}
     <section class="card"><h2 class="eyebrow">Stays this month</h2>
-      ${monthBk.length ? monthBk.map(b => { const h = houseOf(S, b.house_id) || {}; return html`<div class="row" key=${b.id}><div class="grow" style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><div class="t">${b.guest_name}</div><div class="m">${h.short_name} · ${fmtDay(b.arrival)} to ${fmtDay(b.departure)} · ${diff(b.arrival, b.departure)} nights${b.friend ? ' · friend, not a paying guest' : ''}</div><span style=${'display:inline-block;margin-top:5px;font-size:14px;font-weight:800;padding:4px 9px;border-radius:6px;background:' + tint(h.accent || '#2F5D74', 0.16)}>${b.status === 'in_stay' ? 'In stay' : b.status}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;"><span class="amt">${b.friend ? 'Friends' : fmt(b.rent_cents)}</span>${S.canWrite && html`<button class="small" onClick=${() => open({ kind: 'booking_form', initial: { id: b.id } })}>Edit</button>`}</div></div>`; }) : html`<p class="muted" style="margin:0;">No stays this month. Tap two days on the grid to add one.</p>`}
+      ${monthBk.length ? monthBk.map(b => { const h = houseOf(S, b.house_id) || {}; return html`<div class="row" key=${b.id}><div class="grow" style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><div class="t">${b.guest_name}</div><div class="m">${h.short_name} · ${fmtDay(b.arrival)} to ${fmtDay(b.departure)} · ${diff(b.arrival, b.departure)} nights${b.friend ? ' · friend, not a paying guest' : ''}</div><span style=${'display:inline-block;margin-top:5px;font-size:14px;font-weight:800;padding:4px 9px;border-radius:6px;background:' + tint(h.accent || '#2F5D74', 0.16)}>${statusWord(b.status)}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;"><span class="amt">${b.friend ? 'Friends' : fmt(b.rent_cents)}</span>${S.canWrite && html`<button class="small" onClick=${() => open({ kind: 'booking_form', initial: { id: b.id } })}>Edit</button>`}</div></div>`; }) : html`<p class="muted" style="margin:0;">No stays this month. Tap two days on the grid to add one.</p>`}
     </section>`;
 }
 
@@ -340,12 +346,12 @@ export function Accounts({ S, open, toast, initialFilter }) {
   return html`
     <${Chips} options=${[{ value: 'this_month', label: 'This month' }, { value: 'year', label: 'This year' }, { value: 'all', label: 'All time' }]} value=${period} onChange=${setPeriod} />
     <section class="card"><p class="eyebrow">${r.label}${hs ? ' · ' + houseOf(S, hs).name : ' · all villas'}</p>
-      <${KpiRows} rows=${moneyRows(k, { income: t('Income booked'), comm: t('Commission'), exp: t('Expenses') })} />
+      <${KpiRows} rows=${moneyRows(k, { income: t('Income booked'), comm: t('Agency commission'), exp: t('Expenses') })} />
       ${notYet.map(x => html`<div key=${x.b.id} class="strip amber notyet" style="margin:12px 0 0;cursor:pointer;align-items:flex-start;" onClick=${() => open({ kind: 'booking', id: x.b.id })}><span style="flex:1;min-width:0;font-weight:600;">${fmt(x.got)} ${t('received from')} ${x.b.guest_name}. ${t('That stay is still tentative, so its rent is not in Income booked or Net yet. Open it and confirm it to count it.')}</span></div>`)}
     </section>
     ${S.canWrite && html`<button class="btn primary" onClick=${() => open({ kind: 'expense_form', initial: {} })}>Add an expense</button><p class="muted" style="margin:-8px 0 0;">Income comes from bookings — add or edit a stay on the calendar.</p>`}
-    ${!hs && html`<section class="card"><h2 class="eyebrow">Income by villa</h2><div class="form" style="gap:14px;">${S.houses.map(h => { const inc = incomeOf(h); return html`<div key=${h.id}><div style="display:flex;align-items:center;gap:8px;"><span class="dot" style=${'background:' + h.accent}></span><span style="font-size:16px;font-weight:700;">${h.name}</span><span class="amt" style="margin-left:auto;font-size:17px;">${fmt(inc)}</span></div><div class="bar"><div style=${'background:' + h.accent + ';width:' + barPct(inc, maxH, 3) + '%'}></div></div></div>`; })}</div></section>`}
-    ${agIds.length ? html`<section class="card"><h2 class="eyebrow">Who brought the business</h2>${agIds.map(id => { const rows = bk.filter(b => agOf(b) === id); const g = rows.reduce((n, b) => n + b.rent_cents, 0), c = rows.reduce((n, b) => n + b.commission_cents, 0); const ag = S.agencies.find(a => a.id === id); return html`<div class="row" key=${id || 'direct'}><div class="grow"><div class="t">${ag ? ag.name : 'Direct bookings'}</div><div class="m">${rows.length} ${rows.length === 1 ? 'stay' : 'stays'} · commission ${c ? html`<span style="white-space:nowrap;">−${fmt(c)}</span>` : 'nothing'} · you keep ${fmt(g - c)}</div></div><span class="amt">${fmt(g)}</span></div>`; })}</section>` : null}
+    ${!hs && html`<section class="card"><h2 class="eyebrow">Income by villa</h2><div class="form" style="gap:14px;">${S.houses.map(h => { const inc = incomeOf(h); return html`<div key=${h.id}><div style="display:flex;align-items:center;gap:8px;"><span class="dot" style=${'background:' + h.accent}></span><span style="font-size:16px;font-weight:700;">${h.name}</span><span class="amt" style="margin-left:auto;font-size:17px;">${fmt(inc)}</span></div><div class="bar"><div style=${'background:' + h.accent + ';width:' + barPct(inc, maxH, 3) + '%'}></div></div></div>`; })}</div><p class="muted" style="margin:12px 0 0;font-size:14px;">${t('A stay counts in the month it starts.')}</p></section>`}
+    ${agIds.length ? html`<section class="card"><h2 class="eyebrow">Who brought the business</h2>${agIds.map(id => { const rows = bk.filter(b => agOf(b) === id); const g = rows.reduce((n, b) => n + b.rent_cents, 0), c = rows.reduce((n, b) => n + b.commission_cents, 0); const ag = S.agencies.find(a => a.id === id); return html`<div class="row" key=${id || 'direct'}><div class="grow"><div class="t">${ag ? ag.name : 'Direct bookings'}</div><div class="m">${rows.length} ${rows.length === 1 ? 'stay' : 'stays'} · ${c ? html`commission <span style="white-space:nowrap;">−${fmt(c)}</span>` : t('no commission')} · you keep ${fmt(g - c)}</div></div><span class="amt">${fmt(g)}</span></div>`; })}</section>` : null}
     ${Object.keys(byCat).length ? html`<section class="card"><h2 class="eyebrow">Where it went</h2><div class="form" style="gap:10px;">${Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]).map(k => html`<div key=${k} style="cursor:pointer;" onClick=${() => setFilter(k)}><div style="display:flex;justify-content:space-between;gap:8px;"><span>${cat(k).l}</span><span class="amt" style="font-size:15px;">${fmt(byCat[k])}</span></div><div class="bar"><div style=${'height:8px;background:' + cat(k).c + ';width:' + barPct(byCat[k], maxCat, 6) + '%'}></div></div></div>`)}</div></section>` : null}
     <section class="card"><h2 class="eyebrow" style="margin-bottom:10px;">Expenses</h2>
       <${Chips} scroll options=${[{ value: 'all', label: 'All expenses' }, { value: 'review', label: 'Needs review' }].concat(Object.keys(byCat).map(k => ({ value: k, label: cat(k).l })))} value=${filter} onChange=${setFilter} />
@@ -365,7 +371,7 @@ export function Accounts({ S, open, toast, initialFilter }) {
       ${review.length ? review.map(e => html`<div class="row" key=${e.id} style="cursor:pointer;" onClick=${() => open({ kind: 'expense', id: e.id })}><div class="grow"><div class="t">${e.vendor || 'No vendor'} · ${fmt(e.gross_cents)}</div><div class="m">${e.description}</div></div></div>`) : html`<p class="muted" style="margin:0;">Nothing to check. Everything here is ready for your accountant.</p>`}
     </section>
     <section class="card"><h2 class="eyebrow">For your accountant</h2>
-      <p class="muted" style="margin:0 0 12px;">A spreadsheet of these expenses, one line each, that opens straight in Excel. You can also just ask in Chat — “export the spreadsheet for Can Blau this year”.</p>
+      <p class="muted" style="margin:0 0 12px;">A spreadsheet of these expenses, one line each, that opens straight in Excel. You can also just ask in Chat — “export the spreadsheet for ${(S.houses[0] || {}).short_name || 'one villa'} this year”.</p>
       ${/* the file is for the accountant: it holds the whole period, whatever is picked in the list above. It used to say only "these expenses" */ null}
       ${filter !== 'all' && html`<p class="muted" style="margin:-4px 0 12px;font-weight:600;">${t('The file holds every expense of this period, not only the ones picked above.')}</p>`}
       <button class="btn block" onClick=${() => { const c = csvForExpenses(live(S.expenses).concat(S.expenses.filter(e => e.deleted_at)), S.houses, hs || 'all', period, T); download('casa-os-' + (hs ? houseOf(S, hs).short_name.toLowerCase() : 'all-villas') + '-' + r.label.toLowerCase().replace(/\s+/g, '-') + '.csv', c.text); toast((c.removed ? t('{n} lines for {period}, and {x} removed (marked VOID) — file ready') : t('{n} lines for {period} — file ready')).replace('{n}', c.count - c.removed).replace('{period}', r.label).replace('{x}', c.removed)); }}>Export for Excel</button>

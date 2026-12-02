@@ -1,20 +1,20 @@
 // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
-import { html } from './h.js?vz1rt0bxrz';
+import { html } from './h.js?vzo2yaw9wi';
 import { useState, useEffect } from 'preact/hooks';
-import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?vz1rt0bxrz';
-import { shrinkImage } from './ai.js?vz1rt0bxrz';
-import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vz1rt0bxrz';
+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?vzo2yaw9wi';
+import { shrinkImage } from './ai.js?vzo2yaw9wi';
+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vzo2yaw9wi';
 // the ONE test for "those nights are taken" and its question (forms.js uses this file too; each only calls the other from inside a function, so the order of loading does not matter)
-import { clashesFor, ClashSheet } from './forms.js?vz1rt0bxrz';
-import { t } from './i18n.js?vz1rt0bxrz';
-import * as db from './db.js?vz1rt0bxrz';
-import { DepositSection } from './deposit-ui.js?vz1rt0bxrz';
-import { depositsOn } from './deposits.js?vz1rt0bxrz';
+import { clashesFor, ClashSheet } from './forms.js?vzo2yaw9wi';
+import { t } from './i18n.js?vzo2yaw9wi';
+import * as db from './db.js?vzo2yaw9wi';
+import { DepositSection } from './deposit-ui.js?vzo2yaw9wi';
+import { depositsOn } from './deposits.js?vzo2yaw9wi';
 import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
 const plainErr = e => db.plainError(e);
 const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
 
-const OPS_STATUS = [['inquiry', 'Inquiry'], ['tentative', 'Tentative'], ['confirmed', 'Confirmed'], ['deposit_paid', 'Deposit paid'], ['preparing', 'Preparing'], ['checked_in', 'Checked in'], ['checked_out', 'Checked out'], ['completed', 'Completed'], ['cancelled', 'Cancelled']];
+const OPS_STATUS = [['inquiry', 'Enquiry'], ['tentative', 'Option'], ['confirmed', 'Confirmed'], ['deposit_paid', 'Deposit paid'], ['preparing', 'Preparing'], ['checked_in', 'Checked in'], ['checked_out', 'Checked out'], ['completed', 'Finished'], ['cancelled', 'Cancelled']];
 const SOURCES = [['direct', 'Direct'], ['airbnb', 'Airbnb'], ['booking_com', 'Booking.com'], ['agency', 'Agency'], ['referral', 'Referral'], ['returning', 'Returning guest'], ['other', 'Other']];
 const PREF_KEYS = [['allergy', 'Allergy'], ['diet', 'Food / diet'], ['children', 'Children / babies'], ['mobility', 'Mobility'], ['bedroom', 'Preferred bedroom'], ['drinks', 'Drinks'], ['temperature', 'Temperature'], ['privacy', 'Privacy'], ['birthday', 'Birthday'], ['anniversary', 'Anniversary'], ['vip', 'VIP'], ['other', 'Other']];
 export const opsLabel = s => (OPS_STATUS.find(x => x[0] === s) || ['', s || '—'])[1];
@@ -148,8 +148,8 @@ function StayCard({ S, b, T, showKind, open, toast }) {
     <div style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;" onClick=${() => open({ kind: 'stay_ops', id: b.id })}>
       <div class="grow" style="flex:1;min-width:0;">
         <div style="font-size:13px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:${h.accent || '#5F5850'};">${h.name}</div>
-        <div style="font-size:18px;font-weight:800;margin-top:2px;">${b.guest_name}${b.guest_count ? html`<span class="muted" style="font-weight:600;"> · ${b.guest_count}</span>` : null}</div>
-        <div class="muted" style="margin-top:2px;">${t('Check-in')} ${fmtDay(b.arrival)} ${tm(b.check_in_time || '15:00')} → ${t('Check-out')} ${fmtDay(b.departure)} ${tm(b.check_out_time || '11:00')}</div>
+        <div style="font-size:18px;font-weight:800;margin-top:2px;">${b.guest_name}</div>
+        <div class="muted" style="margin-top:2px;"><span style="white-space:nowrap;">${fmtDay(b.arrival)} ${tm(b.check_in_time || '15:00')}</span> → <span style="white-space:nowrap;">${fmtDay(b.departure)} ${tm(b.check_out_time || '11:00')}</span>${b.guest_count ? html` · <span style="white-space:nowrap;">${b.guest_count} ${t('guests')}</span>` : null}</div>
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;"><${StatusPill} s=${st} /><span class="muted" style="font-size:13px;white-space:nowrap;">${t(sourceLabel(b.source_channel))}</span></div>
     </div>

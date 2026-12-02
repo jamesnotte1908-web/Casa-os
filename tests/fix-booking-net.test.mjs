@@ -28,10 +28,10 @@ test('a stay with an extra and a service: the Calendar sheet counts both, and sh
   await app.until(() => h.button(/^Add a booking$/, app.doc), 'the calendar');
   app.click(app.$('button[aria-label="Next month"]')); await sleep(60);
   const cal = await openSheet('Smith');
-  assert.match(cal, /Extras charged to guest€1\.680/, 'boat 1.200 + transfer 480; the cancelled massage is left out');
-  assert.match(cal, /Extras cost to you−€1\.160/, '800 + 360');
+  assert.match(cal, /Extras & services charged€1\.680/, 'boat 1.200 + transfer 480; the cancelled massage is left out');
+  assert.match(cal, /Extras & services cost−€1\.160/, '800 + 360');
   assert.equal(net(cal), '€8.920', '8.400 + 1.680 - 1.160');
-  const listed = card('Extras and services');
+  const listed = card('Guest services and extras');
   assert.match(listed, /Boat day.*charged €1\.200 · cost €800.*Margin €400/);
   assert.match(listed, /Airport transfer.*charged €480 · cost €360.*Margin €120/, 'the service is listed with the extra, so the sum can be followed');
   assert.doesNotMatch(listed, /massage/, 'a cancelled service is not');
@@ -43,17 +43,17 @@ test('a stay with an extra and a service: the Calendar sheet counts both, and sh
 
 test('a stay with a service and no extra of its own shows the service; a service with no cost counts as costing nothing', async () => {
   const cal = await openSheet('Only Services');
-  assert.match(cal, /Extras charged to guest€250,50/);
-  assert.match(cal, /Extras cost to you−€0/);
+  assert.match(cal, /Extras & services charged€250,50/);
+  assert.doesNotMatch(cal, /Extras & services cost/, 'a line of nothing is left out, as on the Operations sheet');
   assert.equal(net(cal), '€3.250,50');
-  assert.match(card('Extras and services'), /Yoga on the terrace.*charged €250,50 · cost €0/);
+  assert.match(card('Guest services and extras'), /Yoga on the terrace.*charged €250,50 · cost €0/);
   await close();
 });
 
 test('a stay without services is shown as before', async () => {
   const cal = await openSheet('Plain Stay');
-  assert.match(cal, /Extras charged to guest€1\.400/);
+  assert.match(cal, /Extras & services charged€1\.400/);
   assert.equal(net(cal), '€5.450', '5.000 + 1.400 - 950');
-  assert.doesNotMatch(card('Extras and services'), /transfer|Yoga/);
+  assert.doesNotMatch(card('Guest services and extras'), /transfer|Yoga/);
   await close();
 });

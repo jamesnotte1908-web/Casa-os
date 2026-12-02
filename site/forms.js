@@ -1,18 +1,18 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?vz1rt0bxrz';
-import { DefaultTasksSettings } from './ops.js?vz1rt0bxrz';
+import { html } from './h.js?vzo2yaw9wi';
+import { DefaultTasksSettings } from './ops.js?vzo2yaw9wi';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vz1rt0bxrz';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vz1rt0bxrz';
-import { t, getLang, setLang } from './i18n.js?vz1rt0bxrz';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vz1rt0bxrz';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vzo2yaw9wi';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vzo2yaw9wi';
+import { t, getLang, setLang } from './i18n.js?vzo2yaw9wi';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vzo2yaw9wi';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?vz1rt0bxrz';
-import * as db from './db.js?vz1rt0bxrz';
-import { DepositSection } from './deposit-ui.js?vz1rt0bxrz';
-import { depositsOn } from './deposits.js?vz1rt0bxrz';
-import { runningVersion } from './update.js?vz1rt0bxrz';
-import { shrinkImage } from './ai.js?vz1rt0bxrz';
+import { applyTheme } from './theme.js?vzo2yaw9wi';
+import * as db from './db.js?vzo2yaw9wi';
+import { DepositSection } from './deposit-ui.js?vzo2yaw9wi';
+import { depositsOn } from './deposits.js?vzo2yaw9wi';
+import { runningVersion } from './update.js?vzo2yaw9wi';
+import { shrinkImage } from './ai.js?vzo2yaw9wi';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -39,7 +39,7 @@ export function BookingForm({ S, initial, onClose, onSaved, toast }) {
     notes: b.notes || '', check_in_time: b.check_in_time || '15:00', check_out_time: b.check_out_time || '11:00', source_channel: b.source_channel || 'direct', extras: (b.extras || []).map(x => ({ id: x.id, label: x.label, cost: x.cost ? String(x.cost / 100) : '', price: x.price ? String(x.price / 100) : '' })),
     allowOverlap: !!(initial && initial.allowOverlap), cancelIds: (initial && initial.cancelIds) || []
   } : {
-    id: null, house_id: (initial && initial.house_id) || (S.activeHouse !== 'all' ? S.activeHouse : (S.houses[0] || {}).id), guest_name: (initial && initial.guest_name) || '', guest_count: (initial && initial.guest_count) || '', friend: !!(initial && initial.friend),
+    id: null, house_id: (initial && initial.house_id) || (S.activeHouse !== 'all' ? S.activeHouse : S.houses.length === 1 ? S.houses[0].id : ''), guest_name: (initial && initial.guest_name) || '', guest_count: (initial && initial.guest_count) || '', friend: !!(initial && initial.friend),
     agency_id: (initial && initial.agency_id) || '', status: (initial && initial.status) || 'option', arrival: (initial && initial.arrival) || today(), departure: (initial && initial.departure) || addDays((initial && initial.arrival) || today(), 7),
     rent: (initial && initial.rent) || '', commission: (initial && initial.commission) || '', deposit: (initial && initial.deposit) || '', notes: (initial && initial.notes) || '', check_in_time: '15:00', check_out_time: '11:00', source_channel: (initial && initial.source_channel) || 'direct', extras: [],
     allowOverlap: !!(initial && initial.allowOverlap), cancelIds: (initial && initial.cancelIds) || []
@@ -265,7 +265,7 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
       <${Field} label="Villa"><${Chips} options=${[{ value: '', label: 'Shared' }].concat(S.houses.map(h => ({ value: h.id, label: h.short_name })))} value=${v.house_id} onChange=${x => set('house_id', x)} /><//>
       <${Field} label="Paid to"><input class="input" value=${v.vendor} onInput=${e => set('vendor', e.target.value)} placeholder="Antonio Torres" /><//>
       <${Field} label="What it was for"><input class="input" value=${v.description} onInput=${e => set('description', e.target.value)} placeholder="Hedge trimming" /><//>
-      <${Field} label="Category"><div style="max-height:150px;overflow-y:auto;"><${Chips} options=${catOptions} value=${v.category} onChange=${x => set('category', x)} /></div><//>
+      <${Field} label="Category"><${Chips} options=${catOptions} value=${v.category} onChange=${x => set('category', x)} /><//>
       <div class="pair">
         <${Field} label="Date on the invoice"><${DateField} past value=${v.date} onChange=${x => set('date', x)} /><//>
         <${Field} label="Invoice number"><input class="input" value=${v.invoice_number} onInput=${e => set('invoice_number', e.target.value)} placeholder="F-2026/0518" /><//>
@@ -278,6 +278,8 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
 }
 
 // ---------- detail sheets ----------
+// the word for where a stay stands, as the booking form and the Calendar's key say it
+export const statusWord = s => t({ enquiry: 'Enquiry', option: 'Option', confirmed: 'Confirmed', in_stay: 'In stay', completed: 'Finished', cancelled: 'Cancelled' }[s] || String(s || ''));
 export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
   const b = S.bookings.find(x => x.id === id);
   const [confirm, setConfirm] = useState(false);
@@ -285,6 +287,8 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
   // he saves it. `drop` is the line he asked to remove, while the question is open.
   const [pay, setPay] = useState(null);
   const [drop, setDrop] = useState(null);
+  // "Mark as received" asks for the day the money came in, as the tick in Operations does; it used to write today's date
+  const [got, setGot] = useState(null);
   if (!b) return null;
   const h = S.houses.find(x => x.id === b.house_id) || {};
   const ag = S.agencies.find(x => x.id === b.agency_id);
@@ -295,8 +299,11 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
   // so one stay showed two different "Net to you".
   const services = (S.guest_services || []).filter(x => x.booking_id === b.id && x.status !== 'cancelled');
   const exCost = (b.extras || []).reduce((n, x) => n + (x.cost || 0), 0) + services.reduce((n, x) => n + (x.cost_cents || 0), 0), exPrice = (b.extras || []).reduce((n, x) => n + (x.price || 0), 0) + services.reduce((n, x) => n + (x.price_cents || 0), 0);
-  const money = [['Rent', fmt(b.rent_cents)], ['Agency commission' + (b.commission_bps && applyBps(b.rent_cents, b.commission_bps) === b.commission_cents ? ' (' + b.commission_bps / 100 + '%)' : ''), '−' + fmt(b.commission_cents)], ['Extras charged to guest', fmt(exPrice)], ['Extras cost to you', '−' + fmt(exCost)], ['Net to you', fmt(b.rent_cents - b.commission_cents + exPrice - exCost)]];
-  const togglePay = async (p) => { const payments = b.payments.map(x => x.id === p.id ? Object.assign({}, x, { received: x.received ? null : today() }) : x); await db.update('bookings', b.id, { payments }); toast(t('Payment updated')); };
+  // the same lines and words as the sheet in Operations; a line of nothing ("Agency commission −€0") is left out
+  const money = [[t('Rent'), fmt(b.rent_cents)], b.commission_cents ? [t('Agency commission') + (b.commission_bps && applyBps(b.rent_cents, b.commission_bps) === b.commission_cents ? ' (' + b.commission_bps / 100 + '%)' : ''), '−' + fmt(b.commission_cents)] : null, exPrice ? [t('Extras & services charged'), fmt(exPrice)] : null, exCost ? [t('Extras & services cost'), '−' + fmt(exCost)] : null, [t('Net to you'), fmt(b.rent_cents - b.commission_cents + exPrice - exCost)]].filter(Boolean);
+  const owed = b.friend ? 0 : b.rent_cents - received;
+  const markReceived = async () => { if (!got || !got.on) { toast(t('Put in the day the money came in')); return; } if (got.on > today()) { toast(t('The day the money came in cannot be in the future.')); return; } const payments = b.payments.map(x => x.id === got.id ? Object.assign({}, x, { received: got.on }) : x); try { await db.update('bookings', b.id, { payments }); setGot(null); toast(t('Payment updated')); } catch (e) { toast(plainErr(e)); } };
+  const togglePay = async (p) => { if (!p.received) { setGot({ id: p.id, on: today() }); return; } const payments = b.payments.map(x => x.id === p.id ? Object.assign({}, x, { received: null }) : x); await db.update('bookings', b.id, { payments }); toast(t('Payment updated')); };
   // "Add a payment line" used to write a line at once: the whole rent, due today, and it could be neither changed nor taken
   // off, so a deposit and a balance with their dates could not be recorded. The line is now shown first, to set its amount
   // and its date. The amount offered is what no line covers yet; no due date is made up (a line "due today" was overdue
@@ -327,7 +334,7 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
   </div>`;
   return html`<${Sheet} title=${b.guest_name} onClose=${onClose}>
     <div style=${'margin:-6px 0 14px;padding:0 0 14px 14px;border-left:4px solid ' + (h.accent || '#2F5D74') + ';border-bottom:1px solid #E7E1D7;'}>
-      <span style=${'font-size:12px;font-weight:800;padding:4px 9px;border-radius:6px;background:' + (h.accent || '#2F5D74') + ';color:#FBF8F2;'}>${b.status === 'in_stay' ? 'In stay' : b.status}</span>
+      <span style=${'font-size:12px;font-weight:800;padding:4px 9px;border-radius:6px;background:' + (h.accent || '#2F5D74') + ';color:#FBF8F2;'}>${statusWord(b.status)}</span>
       <p style="margin:8px 0 0;font-size:16px;font-weight:600;">${h.name}${b.friend ? ' · friend or family' : ''}</p>
       <p class="muted" style="margin:4px 0 0;">${fmtFull(b.arrival)} to ${fmtFull(b.departure)} · ${diff(b.arrival, b.departure)} nights · ${b.guest_count || '?'} guests</p>
       <p class="muted" style="margin:2px 0 0;">${ag ? ag.name : 'Direct booking'}</p>
@@ -338,22 +345,22 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
       </div>`}
     </div>
     <div class="form" style="gap:14px;">
-      <section class="card"><h3 class="eyebrow" style="margin-bottom:8px;">The money</h3>
+      <section class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;"><h3 class="eyebrow" style="margin:0;">${t('Money')}</h3>${b.friend ? html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${t('Friends — no rent')}</span>` : owed > 0 ? html`<span class="warn" style="font-size:13px;">${fmt(owed)} ${t('still owed')}</span>` : b.rent_cents > 0 ? html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${t('Paid in full')}</span>` : null}</div>
         ${money.map(([k, val], i) => html`<div class="kpi" style="padding:7px 0;"><span class="muted">${k}</span><span class="amt" style=${i === money.length - 1 ? 'font-size:19px;font-weight:800;' : ''}>${val}</span></div>`)}
         <p class="muted" style="margin:10px 0 0;font-size:14px;">IVA is not set here — your accountant decides the rate.</p>
       </section>
-      <section class="card"><h3 class="eyebrow" style="margin-bottom:4px;">Payments</h3>
-        <p class="muted" style="margin:0 0 8px;">${fmt(received)} received of ${fmt(b.rent_cents)}</p>
-        ${(b.payments || []).map(p => html`<div key=${p.id}><div class="row"><div class="grow"><div class="t">${p.label}</div><div class=${'m' + (p.received ? '' : ' warn')}>${p.received ? 'Received ' + fmtDay(p.received) : 'Due ' + (p.due ? fmtDay(p.due) : 'no date')}</div>${S.canWrite && html`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"><button class="small" onClick=${() => togglePay(p)}>${p.received ? 'Mark as not received' : 'Mark as received'}</button><button class="small" onClick=${() => setPay(pay && pay.id === p.id ? null : { id: p.id, amount: String((p.amount || 0) / 100), due: p.due || '' })}>${t('Edit')}</button></div>`}</div><span class="amt">${fmt(p.amount)}</span></div>${pay && pay.id === p.id ? payBox() : null}</div>`)}
+      <section class="card"><h3 class="eyebrow" style="margin-bottom:4px;">${t('Payments')}</h3>
+        <p class="muted" style="margin:0 0 8px;">${fmt(received)} / ${fmt(b.rent_cents)} ${t('received')}</p>
+        ${(b.payments || []).map(p => html`<div key=${p.id}><div class="row"><div class="grow"><div class="t">${p.label}</div><div class=${'m' + (!p.received && p.due && p.due < today() ? ' bad' : '')} style=${!p.received && p.due && p.due < today() ? 'font-weight:700;' : ''}>${p.received ? t('Received') + ' ' + fmtDay(p.received) : t('Due') + ' ' + (p.due ? fmtDay(p.due) : '—') + (p.due && p.due < today() ? ' · ' + t('overdue') : '')}</div>${S.canWrite && html`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"><button class="small" onClick=${() => togglePay(p)}>${p.received ? 'Mark as not received' : 'Mark as received'}</button><button class="small" onClick=${() => setPay(pay && pay.id === p.id ? null : { id: p.id, amount: String((p.amount || 0) / 100), due: p.due || '' })}>${t('Edit')}</button></div>`}</div><span class="amt">${fmt(p.amount)}</span></div>${pay && pay.id === p.id ? payBox() : null}${got && got.id === p.id ? html`<div class="card" style="padding:12px;margin-top:10px;"><${Field} label=${t('Received on')}><${DateField} past value=${got.on} onChange=${x => setGot(y => Object.assign({}, y, { on: x }))} /><//><div style="display:flex;gap:8px;margin-top:10px;"><button class="btn primary" style="flex:1;min-height:46px;" onClick=${markReceived}>${t('Save')}</button><button class="btn soft" style="min-height:46px;" onClick=${() => setGot(null)}>${t('Cancel')}</button></div></div>` : null}</div>`)}
         ${pay && !pay.id ? payBox() : null}
         ${S.canWrite && !b.friend && !(pay && !pay.id) && html`<button class="small" style="margin-top:10px;" onClick=${addPayment}>Add a payment line</button>`}
         ${depositsOn(S.bookings) ? null : html`<p class="muted" style="margin:10px 0 0;">Security deposit: ${b.deposit_cents ? fmt(b.deposit_cents) : 'none'}</p>`}
       </section>
       <${DepositSection} S=${S} b=${b} toast=${toast} />
-      ${(b.extras || []).length || services.length ? html`<section class="card"><h3 class="eyebrow" style="margin-bottom:4px;">Extras and services</h3>
+      ${(b.extras || []).length || services.length ? html`<section class="card"><h3 class="eyebrow" style="margin-bottom:4px;">${t('Guest services and extras')}</h3>
         ${(b.extras || []).map(x => ({ label: x.label, price: x.price || 0, cost: x.cost || 0 })).concat(services.map(x => ({ label: x.name, price: x.price_cents || 0, cost: x.cost_cents || 0 }))).map(x => html`<div class="row"><div class="grow"><div class="t">${x.label}</div><div class="m">charged ${fmt(x.price)} · cost ${fmt(x.cost)}</div></div><span style="font-size:14px;font-weight:700;color:#2E4F3E;">Margin ${fmt(x.price - x.cost)}</span></div>`)}
       </section>` : null}
-      <section class="card"><h3 class="eyebrow" style="margin-bottom:6px;">Guest notes</h3><p style="margin:0;font-size:15px;line-height:1.5;color:#3A342D;">${b.notes || 'No guest notes yet'}</p></section>
+      <section class="card"><h3 class="eyebrow" style="margin-bottom:6px;">${t('Booking notes')}</h3><p style="margin:0;font-size:15px;line-height:1.5;color:#3A342D;">${b.notes || t('No notes yet')}</p></section>
     </div>
     ${confirm && html`<${Confirm} title=${'Remove ' + b.guest_name + '?'} danger confirmLabel="Yes, remove it" onClose=${() => setConfirm(false)}
       lines=${[b.friend ? 'A friend stay — nothing to refund.' : fmt(b.rent_cents) + ' of rent comes off the calendar and your income.' + (received ? ' ' + fmt(received) + ' has already been received.' : '')]}

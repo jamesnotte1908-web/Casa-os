@@ -31,7 +31,7 @@ test('Accounts: Net is booked minus commission minus expenses (€8.000, not €
   assert.ok(row, 'the summary rows are rendered');
   assert.match(row, /Income booked €10\.000/);
   assert.match(row, /Money received €10\.000/);
-  assert.match(row, /Commission −€1\.500/);
+  assert.match(row, /Agency commission −€1\.500/);
   assert.match(row, /Expenses −€500/);
   assert.match(row, /Net €8\.000/);
   assert.doesNotMatch(row, /18\.000/);

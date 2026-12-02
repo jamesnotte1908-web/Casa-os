@@ -27,15 +27,15 @@ after(() => app.close());
 const hero = () => app.$('.hero-sub').textContent.replace(/\s+/g, ' ').trim();
 const pair = i => app.$$('.main .pair .card')[i].textContent.replace(/\s+/g, ' ').trim();
 const pill = label => app.click(app.byText('.pills .pill', new RegExp('^' + label + '$')));
-const inVillas = () => { const c = app.$$('.main section.card').find(s => /^In the villas now/.test(s.textContent.trim())); return c ? c.textContent.replace(/\s+/g, ' ') : ''; };
+const inVillas = () => { const c = app.$$('.main section.card').find(s => /^In the villas? now/.test(s.textContent.trim())); return c ? c.textContent.replace(/\s+/g, ' ') : ''; };
 
 test('a villa whose guest leaves today is not called empty: Today names the guest and says he leaves today', async () => {
   await app.until(() => app.$('.hero-sub'), 'Today');
   pill('Sol');
   await app.until(() => /Sol/.test(hero()) && !/Tres/.test(hero()), 'Villa Sol');
-  assert.equal(hero(), 'Smith leaves today · Sol');
+  assert.equal(hero(), 'Smith leaves Sol today');
   assert.doesNotMatch(app.text(), /empty today/);
-  assert.equal(pair(1), 'Next departure' + fmtDay(T) + ' · todaySmith · Sol', 'he is the next departure, today (it said "Nothing booked — No departures ahead")');
+  assert.equal(pair(1), 'Next departure' + fmtDay(T) + ' · todaySmithSol', 'he is the next departure (guest and villa on two lines), today (it said "Nothing booked — No departures ahead")');
 });
 
 test('an option nobody confirmed is not a departure, and a stay already marked finished or cancelled is not leaving', async () => {
@@ -48,8 +48,8 @@ test('an option nobody confirmed is not a departure, and a stay already marked f
 test('a changeover day: the guest who leaves and the guest who arrives are both named', async () => {
   pill('Tres');
   await app.until(() => /Tres/.test(hero()), 'Casa Tres');
-  assert.equal(hero(), 'Out Guest leaves today · Tres · In Guest · Tres');
-  assert.equal(pair(1), 'Next departure' + fmtDay(T) + ' · todayOut Guest · Tres');
+  assert.equal(hero(), 'Out Guest leaves Tres today; In Guest at Tres');
+  assert.equal(pair(1), 'Next departure' + fmtDay(T) + ' · todayOut GuestTres');
   assert.match(inVillas(), /In Guest/, 'the guest who arrives is in the list, as before');
   assert.doesNotMatch(inVillas(), /Out Guest/, 'no "Day 5 of 4" for the guest who leaves');
 });
@@ -57,8 +57,8 @@ test('a changeover day: the guest who leaves and the guest who arrives are both 
 test('with all villas: everyone who leaves today, then everyone who is in; "empty" only when both lists are empty', async () => {
   pill('All villas');
   await app.until(() => /Smith/.test(hero()) && /Tres/.test(hero()), 'all villas');
-  assert.equal(hero(), 'Smith leaves today · Sol · Out Guest leaves today · Tres · In Guest · Tres');
-  assert.match(pair(1), /^Next departure.* · today(Smith · Sol|Out Guest · Tres)$/);
+  assert.equal(hero(), 'Smith leaves Sol today; Out Guest leaves Tres today; In Guest at Tres');
+  assert.match(pair(1), /^Next departure.* · today(SmithSol|Out GuestTres)$/);
   await sleep(60);
   assert.deepEqual(app.log.writes.filter(w => w.table === 'bookings'), [], 'looking at Today changes no stay');
 });

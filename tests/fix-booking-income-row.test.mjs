@@ -28,7 +28,7 @@ const openFromAccounts = async name => {
   await h.tap(/^Edit this booking$/);
   await app.until(() => h.title() === 'Edit this booking', 'the form');
 };
-const nights = text => text.match(/\d+ of \d+ nights booked · \S+ booked/)[0];
+const nights = text => text.match(/\d+ of \d+ nights booked\s*\S+ in stays that start this month/)[0];
 const onCalendar = async () => { await h.nav('Calendar'); await app.until(() => /nights booked/.test(app.$('.main').textContent), 'the calendar'); return app.$('.main').textContent.replace(/\s+/g, ' '); };
 
 test('correcting the amount changes the amount, booked and received, and it stays off the calendar', async () => {

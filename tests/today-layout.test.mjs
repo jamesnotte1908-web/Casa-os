@@ -26,7 +26,7 @@ test('Today: the greeting comes first, then the next arrival; "Operations today"
   assert.equal(hero, 0, 'the greeting is the first thing on the page');
   assert.ok(at(/Next arrival/i) > hero && at(/Operations today/i) > at(/Next arrival/i), 'order: ' + kids.map(k => (k.textContent || '').trim().slice(0, 18)).join(' | '));
   assert.ok(at(/This month/i) > at(/Operations today/i));
-  assert.match(kids[at(/Operations today/i)].textContent, /Alexander3 prep tasks open/);
+  assert.match(kids[at(/Operations today/i)].textContent, /Alexander3 check-in tasks open/);
 });
 
 test('Chat: the pinned bar spans the whole width, so nothing scrolling under it shows beside it', async () => {

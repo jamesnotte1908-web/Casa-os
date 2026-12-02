@@ -16,7 +16,7 @@ import { runWriteTool, needlessStayQuestion, friendsOnRecord } from './propose.j
 import { readInvoice } from './invoice.js';
 import { say, langCode, LANGUAGE_NAME, claimsSaved } from './strings.js';
 import { claudeTools, READ_TOOL_NAMES, PROPOSE_TOOL_NAMES, ASK_TOOL } from '../../site/assistant/registry.js';
-import { moneyCandidates, parseMoney, toolMoney } from '../../site/assistant/money.js';
+import { moneyCandidates, parseMoney, toolMoney, wordAmounts } from '../../site/assistant/money.js';
 import { madridToday, isDate } from '../../site/assistant/dates.js';
 import { LIMITS } from '../../site/assistant/constants.js';
 
@@ -63,6 +63,11 @@ const FIGURE = '(?<![\\d.,/\\-])(\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?:[.,]\\d{
 export function statedAmounts(text) {
   const out = []; const re = new RegExp('(?:€|EUR)\\s*' + FIGURE + '|' + FIGURE + '\\s*(?:€(?!\\d)|EUR\\b|euros?\\b)', 'gi'); let m;   // "in 2027 €185,000": that € belongs to the figure after it
   while ((m = re.exec(String(text || '')))) { const tok = (m[1] || m[2]).replace(/[   ]/g, ''); const c = parseMoney(tok); if (c !== null) out.push({ cents: Math.abs(c), text: m[0].trim() }); }
+  // "You spent 4,200 on cleaning": a figure with thousands set apart is money, also without a sign
+  const seen = new Set(out.map(a => a.text));
+  for (const t of String(text || '').match(/(?<![\d.,/\-€])\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?(?!\d|[.,]\d)(?!\s*(?:€|eur\b|euros?\b))/gi) || []) { if (seen.has(t)) continue; const c = parseMoney(t); if (c !== null && c >= 100000) out.push({ cents: Math.abs(c), text: t }); }
+  // "four thousand two hundred euros": amounts in words before euros
+  for (const mm of String(text || '').matchAll(/((?:[a-záéíóúñüç]+[\s-]+){1,8}?)(euros?|€|eur)\b/gi)) for (const e of wordAmounts(mm[1])) if (e >= 10) out.push({ cents: e * 100, text: (mm[1] + mm[2]).trim() });
   return out;
 }
 

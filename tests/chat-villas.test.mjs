@@ -200,3 +200,30 @@ test('an expense about a guest he names may take the villa of that guest\'s stay
 test('the instructions cover what the stand-in model found missing', () => {
   for (const re of [/booking is direct .*agency "none", and no question/, /only sounds like one on the list/, /may take the villa of that guest's stay/, /Nothing in the app repeats by itself/, /Building work .* maintenance_repairs/, /Never make an expense for something still to be arranged/]) assert.match(RULES, re);
 });
+
+// The attack on amounts in words (2 December 2026): the checks that look for an amount beside "a night", "dollars" or
+// "security deposit" read figures only, so the same amount said in words passed.
+test('a rate, dollars and a security deposit said in words are caught like figures; the reply check reads words and bare thousands', async () => {
+  await fresh();
+  let seen = [];
+  await t.say('Lord Ashcombe, Villa Sol, 10 to 20 August 2027, nine thousand five hundred a night, direct',
+    [() => calls([stay({ villa: f.villa.sol, guest: 'Lord Ashcombe', arrival: '2027-08-10', departure: '2027-08-20', rent: '9500', agency: 'none' })]), body => { seen = results(body); return text('Is that per night?'); }]);
+  assert.match(seen[0], /^REJECTED: .*PER NIGHT/);
+  await fresh();
+  await t.say('Anna Smith paid five thousand dollars by transfer',
+    [() => calls([use('find_stays', { query: 'Anna Smith' })]), body => calls([rec('propose_payment', 'record', idsIn(results(body)[0])[0], { amount: '5000', method: 'transfer' })]), body => { seen = results(body); return text('What is that in euros?'); }]);
+  assert.match(seen[0], /^REJECTED: .*another currency/);
+  await fresh();
+  const b = await t.say('The Müllers paid the 7,000 balance by transfer and the security deposit of 5,000 in cash',
+    [() => calls([use('find_stays', { query: 'Müller' })]), body => { const id = idsIn(results(body)[0])[0]; return calls([rec('propose_payment', 'record', id, { amount: '7000', method: 'transfer', label: 'Balance' }), rec('propose_payment', 'record', id, { amount: '5000', method: 'cash', label: 'Deposit' })]); },
+      body => { seen = results(body); return text('Here is the payment card for the balance.'); }]);
+  assert.match(seen[0], /^Card shown/, 'the 7,000 balance is a payment');
+  assert.match(seen[1], /^REJECTED: The owner is talking about a SECURITY deposit of 5000\.00 EUR/, 'the 5,000 is the deposit');
+  assert.deepEqual(b.proposals.map(p => p.patch.amount_cents), [700000]);
+  // the reply check: an invented total in words, or with thousands and no sign, goes back to the model
+  await fresh();
+  let rounds = 0;
+  const r = await t.say('How much did I spend on cleaning this year?', [() => { rounds++; return text('You spent four thousand two hundred euros on cleaning this year.'); }, () => { rounds++; return text('You spent 4,200 on cleaning this year.'); }]);
+  assert.equal(rounds, 2, 'sent back once');
+  assert.doesNotMatch(r.reply, /4,200|four thousand/, 'and the second invented figure is replaced');
+});

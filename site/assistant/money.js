@@ -115,6 +115,8 @@ const POLITE = new Set(['gracias', 'veces', 'disculpas', 'perdones', 'besos', 'm
 // "a cent", "every cent", "per cent", "por ciento", "pour cent": not a hundred
 const NOT_HUNDRED_BEFORE = new Set(['a', 'every', 'each', 'one', 'per', 'por', 'pour', 'not', 'single', 'no']);
 const EURO = /^(euros?|eur|eu)$/;
+// a run of number words, as a regular expression source (for checks that look for an amount beside other words)
+export const NUMBER_WORDS = Object.keys(W_SMALL).concat(Object.keys(W_TENS), Object.keys(W_HUNDREDS), [...W_HUNDRED], [...W_THOUSAND], [...W_MILLION]).sort((a, b) => b.length - a.length).join('|');
 // Every whole number of euros spelled out in the text, as integers. A full stop, a semicolon, a line break or a comma
 // followed by a space ends a number: "three hundred. Twenty for the parts" is 300 and 20, not 320.
 export function wordAmounts(text) {

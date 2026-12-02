@@ -11,7 +11,7 @@
 //   villa      the chat's villa by default; in All villas a missing villa is a question
 //   photo      a message that is an invoice photo can lead to one expense card and nothing else
 import { TOOLS, MESSAGE_TOOL, EXPORT_TOOL, parseCall, fieldLabel, toolTitle, confirmLabel } from '../../site/assistant/registry.js';
-import { toolMoney, moneyCandidates } from '../../site/assistant/money.js';
+import { toolMoney, moneyCandidates, NUMBER_WORDS } from '../../site/assistant/money.js';
 import { addDays, diffDays, resolvePeriod } from '../../site/assistant/dates.js';
 import { LIMITS, SERVICE_STATUS, EVENT_STATUS, REQUEST_STATUS, PREP_STATUS } from '../../site/assistant/constants.js';
 import { fold, isUuid, remember, resolveVilla, villaNamed, stayLabel } from './tools.js';
@@ -39,7 +39,8 @@ function seenId(ctx, id, kinds, lookup) {
 function untraceable(ctx, cents) { return !(ctx.ownerMoney.has(cents) || ctx.turn.money.has(cents)); }
 // His words with accents removed and figures left as written (fold() would turn "5,000" into "5 000").
 const plainWords = ctx => String(ctx.ownerWords || ctx.recentOwnerText || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-const NUM = '(\\d[\\d.,]*(?:\\s*(?:k|thousand|mil|mille|millions?|millon|millones))?)';
+const WORDRUN = '(?:\\b(?:' + NUMBER_WORDS + ')\\b(?:[\\s-]+(?:(?:and|y|et)\\s+)?(?:' + NUMBER_WORDS + ')\\b)*)';
+const NUM = '(\\d[\\d.,]*(?:\\s*(?:k|thousand|mil|mille|millions?|millon|millones)(?:\\s+(?:' + NUMBER_WORDS + ')\\b(?:[\\s-]+(?:(?:and|y|et)\\s+)?(?:' + NUMBER_WORDS + ')\\b)*)?)?|' + WORDRUN + ')';
 // Amounts the owner gave in another currency. The books are in euros; nobody converts for him.
 const FOREIGN = '(?:\\$|us\\$|usd|dollars?|dolares?|bucks|£|gbp|pounds?|libras?|livres? sterling|chf|francs?|francos?)';
 function foreignAmounts(ctx) {
@@ -58,7 +59,7 @@ const SECURITY = '(?:security deposit|damage deposit|breakage deposit|refundable
 function securityAmounts(ctx) {
   const t = plainWords(ctx); if (!new RegExp(SECURITY).test(t)) return null;
   const near = new Set();
-  for (const m of t.matchAll(new RegExp(NUM + '[^\\d]{0,40}?' + SECURITY + '|' + SECURITY + '[^\\d]{0,40}?' + NUM, 'g'))) for (const c of moneyCandidates(m[1] || m[2])) near.add(c);
+  for (const part of t.split(/[.;!?\n]+|,\s+|\s+(?:and|y|et|und|but|pero|mais)\s+/)) for (const m of part.matchAll(new RegExp(NUM + '[^\\d]{0,40}?' + SECURITY + '|' + SECURITY + '[^\\d]{0,40}?' + NUM, 'g'))) for (const c of moneyCandidates(m[1] || m[2])) near.add(c);
   return near.size ? near : moneyCandidates(t);        // no figure beside the words: every figure of the message is suspect
 }
 // The commission the owner stated in this exchange, in hundredths of a percent ("their commission is 20% this time" -> 2000).

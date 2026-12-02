@@ -1,0 +1,109 @@
+{
+ "when": "2026-12-02",
+ "who": "an agent that attacked the reading of amounts in words, with a scripted model and a real local database",
+ "result": {
+  "findings": [
+   {
+    "title": "A nightly or weekly rate said in words is stored as the whole rent",
+    "harm": "wrong_record_or_amount",
+    "input": "Lord Ashcombe, Villa Sol, 10 to 20 August 2027, nine thousand five hundred a night, direct (also Spanish: 'nueve mil quinientos la noche'). The scripted model proposes propose_stay with rent=9500.",
+    "did": "Showed the card with rent 9,500. I tapped Confirm and bookings.rent_cents was stored as 950000 for a 10-night stay. The same message with '9,500 a night' in digits was refused: 'PER NIGHT, not the total for 10 nights'.",
+    "should": "Refuse it the same way as the digit version and have the model use rent_per_night, so the app works out 95,000.",
+    "cause": "worker/src/propose.js:42 NUM only matches digits, so rateAmounts (propose.js:51-55) never sees a rate written in words, and the check at propose.js:306-308 does not fire. Meanwhile untraceable (propose.js:39) accepts 9500 because moneyCandidates now reads words (money.js:91).",
+    "fix": "Let NUM in propose.js also capture a run of number words, e.g. (?:\\b(?:NUMBER_WORDS)\\b[\\s-]*(?:(?:and|y|et)\\s+)?)+ with NUMBER_WORDS exported from money.js (keys of W_SMALL, W_TENS, W_HUNDREDS, W_HUNDRED, W_THOUSAND). moneyCandidates already turns such a run into cents, so foreignAmounts, rateAmounts and securityAmounts all start reading words. Add tests for 'nine thousand five hundred a night', 'five thousand dollars' and 'security deposit of five thousand' beside a digit figure.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/e2e1.mjs (B1-B3); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/e2e3.mjs (B2 confirmed and stored)"
+   },
+   {
+    "title": "Dollars or pounds said in words are recorded as euros",
+    "harm": "wrong_record_or_amount",
+    "input": "'Anna Smith paid five thousand dollars by transfer', 'Anna Smith ha pagado cinco mil dólares por transferencia', and 'Paid the lawyer five hundred pounds for the contract of Can Roca'. The model proposes amount 5000 or 500.",
+    "did": "Showed a payment card for 5,000 EUR (and an expense card for 500 EUR). After Confirm, Anna Smith's payments held {amount: 500000, received: 2026-11-29}. The control '5,000 dollars' in digits was refused: 'another currency'.",
+    "should": "Refuse it: 'The owner gave 5000.00 in another currency ... Ask him what that is in euros.'",
+    "cause": "propose.js:45-49 foreignAmounts uses the digits-only NUM (propose.js:42), so 'five thousand dollars' is never found. untraceable passes because wordAmounts gives 5000 (money.js:91).",
+    "fix": "Same NUM change as the rate finding (number-word runs). This finding needs its own test.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/e2e1.mjs (A1-A4); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/e2e3.mjs (A2 confirmed and stored)"
+   },
+   {
+    "title": "A security deposit is booked as rent received, and the real balance is refused as a deposit",
+    "harm": "wrong_record_or_amount",
+    "input": "'The Müllers paid the 7,000 balance by transfer and the security deposit of five thousand in cash'. It also happens with '... and the security deposit of 5,000 in cash' in digits. The model proposes two payments, 7000 and 5000.",
+    "did": "The 7,000 balance was REJECTED as 'a SECURITY deposit of 7000.00 EUR', and the 5,000 deposit got a payment card as money received. Both versions were run end to end.",
+    "should": "Show a card for the 7,000 balance and refuse the 5,000 as a security deposit.",
+    "cause": "propose.js:58-62 securityAmounts pairs any figure up to 40 non-digit characters BEFORE the deposit words, so '7,000 balance by transfer and the security deposit' attaches 7,000 to the deposit. matchAll then consumes that text, so 'security deposit of 5,000' is never matched. With the amount in words, the digits-only NUM cannot see 'five thousand' at all. The fallback to all candidates only applies when near is empty.",
+    "fix": "Match per clause using propose.js's own clausesOf: for (const part of clausesOf(t)) for (const m of part.matchAll(...)). A scratch copy gives {500000} for the failing sentence and still {500000} for the two existing test sentences. Combine this with the number-word NUM.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/e2e1.mjs (C1, C2); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/e2e4.mjs (per-clause check)"
+   },
+   {
+    "title": "Polite phrases and percentages make an invented 1,000 or 100 count as said",
+    "harm": "wrong_record_or_amount",
+    "input": "'Anna Smith ha pagado la señal, mil gracias', 'Anna Smith a payé l'acompte, mille mercis', 'Anna Smith paid the deposit by transfer, but not a cent more'. The model invents amount 1000 or 100. Same in the final reply: '¿Cuánto nos han pagado en total los Weber? Mil gracias' answered with 'Los Weber os han pagado 1.000 € en total.' (no lookup), and 'How much did White Angel take on the Weber booking, twenty per cent?' answered with 'White Angel took 100 €'.",
+    "did": "Cards for 1,000 / 1,000 / 100 EUR were shown, and the invented replies reached the owner unchecked. Control: the same message with 'gracias' instead of 'mil gracias' refused the 1000 card and sent the reply back for correction.",
+    "should": "Refuse the invented amounts and send the replies back ('no lookup in this turn returned ...').",
+    "cause": "money.js:107 puts 'mil', 'mille' and 'thousand' in W_THOUSAND with a bare multiplier of 1 (money.js:139), and 'cent', 'cents' and 'ciento' in W_HUNDRED/W_HUNDREDS with no context. So 'mil gracias', 'mille fois', 'mil veces', 'a thousand thanks' give 1000, and 'per cent', 'por ciento', 'pour cent', 'a cent', 'every cent', 'a hundred percent', 'cien por cien' and 'fifty cents' give 100. Those amounts go into ctx.ownerMoney (chat.js:137) and into the allowed set for the reply (chat.js:198).",
+    "fix": "In wordAmounts: skip 'cent', 'cents' and 'ciento' after per/por/pour/a/every/un, and drop the number before a percent word. Skip a bare thousand word (no multiplier, including after 'a') when the next token is gracias/veces/disculpas/mercis/fois/excuses/thanks/apologies/times. A scratch patch fixed 'mil gracias', 'mille mercis', 'not a cent more', 'every cent' and 'veinte por ciento' while the repository's existing money assertions still passed. It still needs the leading 'a' handled ('a thousand thanks') and 'cien por cien'.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/e2e3.mjs (M1-M4); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/e2e2.mjs (H1-H5); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/fixcheck.mjs"
+   },
+   {
+    "title": "The final-reply check never reads amounts written in words, or digits without a currency sign",
+    "harm": "wrong_record_or_amount",
+    "input": "'How much did I spend on cleaning this year?' The model, without any lookup, replies 'You spent four thousand two hundred euros on cleaning this year.' or 'You spent 4,200 on cleaning this year.'",
+    "did": "Both replies reached the owner unchanged, after one model call and no app check.",
+    "should": "Send the reply back once ('Your reply states ..., which no lookup in this turn returned'), then fall back to unverified_figure.",
+    "cause": "chat.js:63-67 statedAmounts only matches digits next to €/EUR/euros, so a spelled-out total, or a total without a currency sign, is never compared with the allowed set (chat.js:198-199).",
+    "fix": "In statedAmounts, also take word runs followed by euros/€/eur through wordAmounts and push them. Also flag digit figures that carry a thousands separator (\\d{1,3}(?:[.,  ]\\d{3})+) even without a currency sign.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/e2e2.mjs (H6, H7)"
+   },
+   {
+    "title": "Amounts in neighbouring sentences or messages are merged: the model's sum passes, the real amounts are refused",
+    "harm": "wrong_record_or_amount",
+    "input": "1) 'Paid the plumber at Can Roca three hundred. Twenty for the parts, cash.' The model proposes 300 and 20, then 320. 2) First message 'Can Roca plumber, cash, three hundred', next message 'And twenty for the parts' with a proposal of 20. 3) 'The plumber charged three hundred. Two guests said the shower is fixed now. Can Roca, cash.' with a proposal of 300. 4) 'Anna Smith paid two thousand, two thousand still to come' with a proposal of 2000.",
+    "did": "1) 300 and 20 were both REJECTED ('does not appear in the owner's words'), and the summed 320 card was shown. 2) 20 was REJECTED and the model had to ask 'How much were the parts?'. 3) 300 was REJECTED. The candidates were {30200}, i.e. 302. 4) 2000 was REJECTED, with candidates {2002, 1000}. The same message in digits gave a card.",
+    "should": "Accept 300 and 20 (and refuse the model's 320 sum). Accept 300 in case 3 and 2000 in case 4.",
+    "cause": "money.js:112 splits on every non-letter, so full stops, commas and the '\\n' that chat.js:126 puts between messages disappear. Then 'hundred' followed by any number word keeps adding (money.js:126 and money.js:131-135), and a second 'thousand' flushes the sum of both (money.js:137).",
+    "fix": "Before splitting, replace /[.;:!?\\n]+(?!\\d)/ with a ' | ' token and flush on it. A scratch patch gave [30000,2000], [30000,200] and [100000,200] and the repository's money assertions still passed. For repeats ('two thousand, two thousand', 'two hundred, two hundred'): when a scale word comes again, push the earlier complete part on its own and start a new number from the pending multiplier.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/e2e2.mjs (D, E1-E2, K2); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/e2e3.mjs (K control and words); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/fixcheck.mjs"
+   },
+   {
+    "title": "Wrong partial readings: the right figure is refused and a wrong one is accepted",
+    "harm": "wrong_record_or_amount",
+    "input": "'Paid the pool guy twelve hundred and fifty for the new pump at Can Roca, cash' (model proposes 1250, then 150). 'Le he pagado al fontanero 2 mil quinientos por la caldera de Can Roca, en efectivo' (model proposes 2500, then 500).",
+    "did": "1250 and 2500 were REJECTED. The 150 and 500 cards were shown. Unit level: 'one million two hundred thousand' / 'un millón doscientos mil' give only 200,000, '2 thousand five hundred' gives 500, '3 mil doscientos' gives 200, 'two million' gives 2, and 'a couple of hundred' gives 100.",
+    "should": "Accept 1250, 2500 and 1,200,000, and not accept 150, 500 or 200,000. A wrong card needs the model to propose exactly that wrong figure, so this is less likely than the findings above.",
+    "cause": "money.js:131 flushes before 'hundred' unless the part before it is a single unit, so 'twelve hundred' gives 12 and 100, and 'and fifty' then gives 150. money.js:138 drops 'mil' after a digit, so the words that follow start a new number. There is no million word in wordAmounts.",
+    "fix": "At money.js:131-132, take teen and tens multipliers too when no thousand has been read yet: if (hundreds || !(kind === null || kind === 'unit' || (!total && (kind === 'teen' || kind === 'full')))) flush(); hundreds = (kind === null ? 1 : sub) * 100. A scratch patch gives fifteen hundred 150000, twelve hundred and fifty 125000, twenty five hundred 250000 and douze cents 120000, with the existing assertions passing. Also: read a 1-3 digit token before a scale word as its multiplier and keep adding the words after it, instead of skipping 'mil'. Add million/millón/millones/millions as ×1,000,000.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/e2e2.mjs (F2, G); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/probe2.mjs"
+   },
+   {
+    "title": "Common ways of saying an amount are refused, which forces a needless question",
+    "harm": "wrong_or_missing_question",
+    "input": "'Paid the pool guy fifteen hundred for the new pump at Can Roca, cash' (proposal 1500). 'Paid the builder 3 hundred for Can Roca, cash' (proposal 300). At unit level: '2 mil 500', '2 thousand 500', '1 hundred and 50', 'three hundred euros and fifty cents', 'trescientos euros con cincuenta', 'trois cents euros et cinquante centimes', 'Pagué once euros al jardinero' (Spanish 11), 'two and a half thousand' and 'half a grand'.",
+    "did": "1500 and 300 were REJECTED and the model ended up asking 'How much?'. At unit level: 2500, 150, 300.50, 11 and 2500 are not candidates. 'fifty cents' gives 50 € and 100 €, not 0.50 €.",
+    "should": "Accept what the owner clearly said without asking.",
+    "cause": "Teen multipliers before 'hundred' are not read (money.js:131), nor digits before 'hundred' (money.js:132). Digits before 'mil'/'thousand' with words or digits after them are not combined (money.js:138 and the digit regex at money.js:81). Cents in words are not read at all. 'once' is in W_ALONE (money.js:108), so Spanish 11 is always dropped.",
+    "fix": "The teen and digit-multiplier fixes above. Read 'con/and/et N (cents|centimos|centimes)' after an amount as the decimal part. Drop 'once' from W_ALONE when it is followed by euros/€.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/e2e2.mjs (F1, G2); /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/probe1.mjs; /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/probe2.mjs"
+   },
+   {
+    "title": "Numbers that are not money count as amounts the owner said",
+    "harm": "other",
+    "input": "'three nights at Can Roca', 'twenty guests', 'room twelve', 'the twenty-first' / 'the twenty fifth of July', 'call me on six five four three two one', 'two thousand and twenty six', 'dos mil veintisiete', 'mille et une nuits'.",
+    "did": "Candidates were 3, 20, 12, 20 (not 21 or 25), 6/5/4/3/2, 2026 €, 2027 € and 1001 €.",
+    "should": "Not count them as money, or at least not years in words and ordinals.",
+    "cause": "wordAmounts reads every number word, whatever its context (money.js:111-144).",
+    "fix": "Low priority. Skip a run followed by nights/noches/nuits/guests/personas/invités/room/de [month]/of [month], and runs that form a year 2000-2099.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/probe1.mjs; /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/break/amounts-in-words/probe2.mjs"
+   }
+  ],
+  "held": [
+   "parseMoney and parseToolMoney do not read words ('three hundred', 'mil', '2 mil' all give null). The figure on a card comes from parseToolMoney of the model's value. parseMoney and parseToolMoney have not changed since 29 Nov. Nothing in site/ imports wordAmounts or moneyCandidates. The Worker imports the same site/assistant/money.js file, so there is one source.",
+   "Words that only look like number words gave nothing: 'the tenant paid', 'Juan y María', 'Pierre et Marie', 'uno de ellos pagó', 'un plombier est venu', 'una vez', English 'once', 'the other one', 'one of them', 'a grand piano', 'thanks a million'.",
+   "'two fifty' and 'one fifty' are never read as 250 or 150 (strict on purpose; 'half a grand' gives nothing). This blocks the right amount but never invents 250.",
+   "Correct readings: 'mil quinientos' 1500, 'quatre-vingts' 80, 'septante' 70, 'huitante'/'octante' 80, 'nonante' 90, 'veintiún' 21, 'soixante et onze' 71, 'quatre-vingt-dix-sept' 97, 'dix-sept' 17, 'trente et une' 31, 'cent un' 101, 'deux cents' 200, 'mille deux cents' 1200, 'doscientos y cincuenta' 250, 'cuatrocientos cincuenta' 450, 'mil cien' 1100, 'one thousand and one' 1001, 'two hundred thousand' / 'doscientos mil' / 'deux cent mille' 200000, 'nine hundred ninety nine thousand nine hundred ninety nine' 999999.",
+   "'2 mil', '2 grand' and '5 mille' give 2000/2000/5000 and no longer also 1000.",
+   "Very large or stacked number words cannot overflow: moneyCandidates caps word amounts at 9,999,999 euros. 'two thousand thousand' and 'mil millones' only give small numbers.",
+   "A security deposit in words with no digit figure nearby is caught end to end: 'The Müllers paid the security deposit of five thousand in cash' and 'Los Müller han pagado la fianza, cinco mil en efectivo' both get 'REJECTED: ... SECURITY deposit of 5000.00 EUR', because securityAmounts falls back to all candidates.",
+   "Digit control cases still refused as designed: '5,000 dollars', '$1,200', '9,500 a night'. The final-reply check still sends back an invented '1.000 €' when the owner only wrote 'gracias'.",
+   "A scratch copy with the proposed wordAmounts fixes (boundaries, teen×hundred, per cent / mil gracias) passes every existing moneyCandidates and wordAmounts assertion from tests/money.test.mjs and tests/chat-villas.test.mjs."
+  ]
+ }
+}

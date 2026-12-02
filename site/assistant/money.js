@@ -105,19 +105,47 @@ const W_TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, sevent
 const W_HUNDREDS = { cien: 100, ciento: 100, doscientos: 200, doscientas: 200, trescientos: 300, trescientas: 300, cuatrocientos: 400, cuatrocientas: 400, quinientos: 500, quinientas: 500, seiscientos: 600, seiscientas: 600,
   setecientos: 700, setecientas: 700, ochocientos: 800, ochocientas: 800, novecientos: 900, novecientas: 900 };
 const W_HUNDRED = new Set(['hundred', 'cent', 'cents']), W_THOUSAND = new Set(['thousand', 'mil', 'mille', 'grand']), W_JOIN = new Set(['and', 'y', 'et']);
+const W_MILLION = new Set(['million', 'millions', 'millon', 'millones', 'millione', 'milioni']);
 const W_ALONE = new Set(['one', 'un', 'une', 'uno', 'una', 'once']);   // on their own these are "a", "one of them", "once": not an amount
-const isNumberWord = w => W_SMALL[w] !== undefined || W_TENS[w] !== undefined || W_HUNDREDS[w] !== undefined || W_HUNDRED.has(w) || W_THOUSAND.has(w);
-// Every whole number of euros spelled out in the text, as integers.
+const isNumberWord = w => W_SMALL[w] !== undefined || W_TENS[w] !== undefined || W_HUNDREDS[w] !== undefined || W_HUNDRED.has(w) || W_THOUSAND.has(w) || W_MILLION.has(w);
+// Words after a number that say it is not money: "three nights", "twenty guests", "twenty per cent", "room twelve" is not caught.
+const NOT_MONEY = new Set(['night', 'nights', 'noche', 'noches', 'nuit', 'nuits', 'guest', 'guests', 'people', 'persons', 'person', 'personas', 'persona', 'invitados', 'invites', 'personnes', 'room', 'rooms', 'bedroom', 'bedrooms', 'habitaciones', 'chambres', 'day', 'days', 'dias', 'jours', 'week', 'weeks', 'semanas', 'semaines', 'year', 'years', 'anos', 'ans', 'percent', 'porciento', 'pourcent', 'times', 'veces', 'fois', 'adults', 'children', 'kids', 'ninos', 'enfants']);
+// "mil gracias", "mille mercis", "a thousand thanks": politeness, not 1,000
+const POLITE = new Set(['gracias', 'veces', 'disculpas', 'perdones', 'besos', 'mercis', 'merci', 'fois', 'excuses', 'thanks', 'times', 'apologies', 'pardons']);
+// "a cent", "every cent", "per cent", "por ciento", "pour cent": not a hundred
+const NOT_HUNDRED_BEFORE = new Set(['a', 'every', 'each', 'one', 'per', 'por', 'pour', 'not', 'single', 'no']);
+const EURO = /^(euros?|eur|eu)$/;
+// Every whole number of euros spelled out in the text, as integers. A full stop, a semicolon, a line break or a comma
+// followed by a space ends a number: "three hundred. Twenty for the parts" is 300 and 20, not 320.
 export function wordAmounts(text) {
-  const toks = String(text === null || text === undefined ? '' : text).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+  const prepared = String(text === null || text === undefined ? '' : text).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[.;:!?\n]+(?!\d)|,(?=\s)/g, ' | ');
+  const toks = prepared.split(/[^a-z0-9|]+/).filter(Boolean);
   const out = [];
-  let total = 0, hundreds = 0, sub = 0, kind = null, thousandDone = false, words = [];   // kind of the part under 100: unit | teen | tens | full
-  const flush = () => { const v = total + hundreds + sub; if (v > 0 && !(words.length === 1 && W_ALONE.has(words[0]))) out.push(v); total = 0; hundreds = 0; sub = 0; kind = null; thousandDone = false; words = []; };
+  let big = 0, total = 0, hundreds = 0, sub = 0, kind = null, thousandDone = false, words = [], keep = false;   // kind of the part under 100: unit | teen | tens | full
+  const reset = () => { big = 0; total = 0; hundreds = 0; sub = 0; kind = null; thousandDone = false; words = []; keep = false; };
+  const value = () => big + total + hundreds + sub;
+  const flush = () => { const v = value(); if (v > 0 && (keep || !(words.length === 1 && W_ALONE.has(words[0])))) out.push(v); reset(); };
+  const drop = () => reset();
   for (let i = 0; i < toks.length; i++) {
-    const w = toks[i], next = toks[i + 1];
+    const w = toks[i], next = toks[i + 1], prev = toks[i - 1];
     const take = () => { words.push(w); };
-    if (W_JOIN.has(w)) { if (!(words.length && next && isNumberWord(next))) flush(); continue; }
-    if (w === 'a' && next && (W_HUNDRED.has(next) || (W_THOUSAND.has(next) && next !== 'grand')) && !words.length) { sub = 1; kind = 'unit'; words.push(w); continue; }
+    if (w === '|') { flush(); continue; }
+    if (EURO.test(w)) { keep = true; flush(); continue; }                                          // "once euros": Spanish 11
+    if (NOT_MONEY.has(w)) { drop(); continue; }                                                   // "three nights", "twenty per cent"
+    if ((w === 'per' || w === 'por' || w === 'pour') && next && /^(cent|cents|ciento|cento)$/.test(next)) { drop(); i++; continue; }
+    if (W_JOIN.has(w)) { if (!(words.length && next && (isNumberWord(next) || /^\d{1,3}$/.test(next)))) flush(); continue; }
+    // a figure before a scale word is its multiplier ("3 hundred", "2 mil quinientos", "2 thousand 500"), and a figure
+    // after a thousand is the rest of the number
+    if (/^\d+$/.test(w)) {
+      if (w.length <= 3 && next && (W_HUNDRED.has(next) || W_THOUSAND.has(next) || W_MILLION.has(next)) && !(W_HUNDRED.has(next) && /^cents?$/.test(next) && false)) { if (kind !== null || hundreds) flush(); sub = Number(w); kind = 'unit'; take(); continue; }
+      if (w.length <= 3 && thousandDone && !hundreds && kind === null) { sub = Number(w); kind = 'full'; take(); continue; }
+      if (w.length <= 2 && hundreds && kind === null) { sub = Number(w); kind = 'full'; take(); continue; }
+      flush(); continue;
+    }
+    if (w === 'a' && next && (W_HUNDRED.has(next) && next === 'hundred' || W_MILLION.has(next) || (W_THOUSAND.has(next) && next !== 'grand')) && !words.length) {
+      if (W_THOUSAND.has(next) && POLITE.has(toks[i + 2] || '')) { i++; continue; }                 // "a thousand thanks"
+      sub = 1; kind = 'unit'; words.push(w); continue;
+    }
     if (W_SMALL[w] !== undefined) {
       const v = W_SMALL[w];
       if (kind === 'tens' && v < 10) { sub += v; kind = 'full'; take(); }
@@ -128,15 +156,31 @@ export function wordAmounts(text) {
       if ((w === 'vingt' || w === 'vingts') && kind === 'unit' && sub === 4) { sub = 80; kind = 'tens'; take(); }           // quatre-vingt
       else { if (kind !== null) flush(); sub = W_TENS[w]; kind = 'tens'; take(); }
     } else if (W_HUNDRED.has(w)) {
-      if (hundreds || !(kind === null || kind === 'unit')) flush();
-      hundreds = (kind === 'unit' ? sub : 1) * 100; sub = 0; kind = null; take();
+      if (/^cents?$/.test(w) && NOT_HUNDRED_BEFORE.has(prev || '')) { flush(); continue; }        // "a cent", "every cent"
+      if (/^cents?$/.test(w) && EURO.test(prev || '')) { flush(); continue; }                     // "three hundred euros and fifty cents": the cents are not read
+      // "two hundred two hundred": the first one is a number of its own
+      if (hundreds && kind !== null && !total && !big) { out.push(hundreds); const s0 = sub; reset(); sub = s0; kind = 'unit'; }
+      // the part before the hundred is its multiplier: a unit, and before any thousand also a teen or a tens ("twelve
+      // hundred", "fifteen hundred", "twenty five hundred", "douze cents")
+      const multiplies = kind === null || kind === 'unit' || (!total && !big && (kind === 'teen' || kind === 'full' || kind === 'tens'));
+      if (hundreds || !multiplies) flush();
+      hundreds = (kind === null ? 1 : sub) * 100; sub = 0; kind = null; take();
     } else if (W_HUNDREDS[w] !== undefined) {
+      if (w === 'ciento' && NOT_HUNDRED_BEFORE.has(prev || '')) { drop(); continue; }             // "por ciento"
       if (hundreds || kind !== null) flush();
       hundreds = W_HUNDREDS[w]; take();
     } else if (W_THOUSAND.has(w)) {
-      if (thousandDone) flush();
-      if (!words.length && (w === 'grand' || /^\d/.test(toks[i - 1] || ''))) continue;                                             // "2 mil" is read with its figure, not as a thousand of its own                                                                           // "a grand piano" is not money; "two grand" is
+      if (!words.length && POLITE.has(next || '')) { drop(); continue; }                           // "mil gracias", "mille mercis"
+      if (!words.length && w === 'grand') { flush(); continue; }                                    // "a grand piano" is not money; "two grand" is
+      if (thousandDone) {                                                                          // "two thousand, two thousand": two numbers
+        const pend = hundreds + sub; const before = big + total; reset();
+        if (before > 0) out.push(before);
+        total = (pend || 1) * 1000; thousandDone = true; words = [w]; continue;
+      }
       total += ((hundreds + sub) || 1) * 1000; hundreds = 0; sub = 0; kind = null; thousandDone = true; take();
+    } else if (W_MILLION.has(w)) {
+      if (!words.length) { flush(); continue; }
+      big += (total + hundreds + sub || 1) * 1000000; total = 0; hundreds = 0; sub = 0; kind = null; thousandDone = false; take();
     } else flush();
   }
   flush();

@@ -83,3 +83,19 @@ test('an amount written in words counts as said by the owner', async () => {
   assert.deepEqual(wordAmounts('two fifty'), [2, 50], '"two fifty" is not read as 250');
   for (const none of ['the other one', 'I paid once and that is it', 'un plombier est venu', 'una vez', 'a grand piano', 'one of them']) assert.deepEqual(wordAmounts(none), [], none);
 });
+
+// An attack on the reading of amounts in words (2 December 2026) found sentences read wrongly: sums across sentences,
+// "twelve hundred", "2 mil quinientos", millions, "mil gracias", "per cent", "three nights". What a sentence says now:
+test('amounts in words: sentence ends, teens and figures before a hundred or a thousand, millions, and what is not money', async () => {
+  const { wordAmounts } = await import('../site/assistant/money.js');
+  const cases = [
+    ['Paid the plumber at Can Roca three hundred. Twenty for the parts, cash.', [300, 20]],
+    ['Anna Smith paid two thousand, two thousand still to come', [2000, 2000]], ['two hundred two hundred', [200, 200]],
+    ['twelve hundred and fifty for the new pump', [1250]], ['fifteen hundred for the pump', [1500]], ['twenty five hundred', [2500]], ['douze cents', [1200]],
+    ['Le he pagado al fontanero 2 mil quinientos por la caldera', [2500]], ['3 mil doscientos', [3200]], ['2 thousand 500', [2500]], ['Paid the builder 3 hundred', [300]], ['1 hundred and 50', [150]],
+    ['one million two hundred thousand', [1200000]], ['un millón doscientos mil', [1200000]], ['two million', [2000000]],
+    ['mil gracias', []], ['mille mercis', []], ['a thousand thanks', []], ['not a cent more', []], ['every cent', []], ['veinte por ciento', []], ['twenty per cent', []], ['three nights at Can Roca', []], ['twenty guests', []],
+    ['Pagué once euros al jardinero', [11]], ['three hundred and twenty euros', [320]], ['mil quinientos', [1500]], ['quatre-vingt-dix-sept', [97]], ['soixante et onze', [71]], ['a grand piano', []], ['two grand', [2000]]
+  ];
+  for (const [said, want] of cases) assert.deepEqual(wordAmounts(said), want, said);
+});

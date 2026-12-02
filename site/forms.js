@@ -1,22 +1,31 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?v4w6r9jwod';
-import { DefaultTasksSettings } from './ops.js?v4w6r9jwod';
+import { html } from './h.js?v2n85v9mhw';
+import { DefaultTasksSettings } from './ops.js?v2n85v9mhw';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?v4w6r9jwod';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v4w6r9jwod';
-import { t, getLang, setLang } from './i18n.js?v4w6r9jwod';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v4w6r9jwod';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?v2n85v9mhw';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v2n85v9mhw';
+import { t, getLang, setLang } from './i18n.js?v2n85v9mhw';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v2n85v9mhw';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?v4w6r9jwod';
-import * as db from './db.js?v4w6r9jwod';
-import { runningVersion } from './update.js?v4w6r9jwod';
-import { shrinkImage } from './ai.js?v4w6r9jwod';
+import { applyTheme } from './theme.js?v2n85v9mhw';
+import * as db from './db.js?v2n85v9mhw';
+import { runningVersion } from './update.js?v2n85v9mhw';
+import { shrinkImage } from './ai.js?v2n85v9mhw';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
+// The stays that hold nights of [arrival, departure) in one villa. Money received that belongs to no stay (source
+// "income") is on no calendar and takes nobody's nights: it is never one of them.
 export function clashesFor(bookings, houseId, arrival, departure, ignoreId) {
-  return bookings.filter(b => b.id !== ignoreId && !b.deleted_at && b.house_id === houseId && ['option', 'confirmed', 'in_stay'].includes(b.status) && arrival < b.departure && b.arrival < departure);
+  return bookings.filter(b => b.id !== ignoreId && !b.deleted_at && b.source !== 'income' && b.house_id === houseId && ['option', 'confirmed', 'in_stay'].includes(b.status) && arrival < b.departure && b.arrival < departure);
 }
+
+// What a money box of the stay form holds, in cents: 0 when it is empty, null when what is in it cannot be read (or is a
+// minus amount). "Cannot be read" used to count as 0, so a rent typed "10.000,-" was saved as 0 euros.
+const boxCents = s => { if (!String(s === null || s === undefined ? '' : s).trim()) return 0; const c = parseMoney(s); return c === null || c < 0 ? null : c; };
+// The percent box, in hundredths of a percent: "15" 1500 · "12,5 %" 1250 · empty 0 · anything else, or over 100: null.
+// Read by the same function as the percent of an agency in Settings (pctToBps, further down).
+const boxBps = s => { const n = pctToBps(s === null || s === undefined ? '' : s); return n === undefined ? null : n || 0; };
 
 // ---------- booking form ----------
 export function BookingForm({ S, initial, onClose, onSaved, toast }) {
@@ -34,52 +43,110 @@ export function BookingForm({ S, initial, onClose, onSaved, toast }) {
     allowOverlap: !!(initial && initial.allowOverlap), cancelIds: (initial && initial.cancelIds) || []
   });
   const [clash, setClash] = useState(null);
+  // "Put both in" or "Cancel that guest", answered on the calendar before this form opened, holds for THAT villa and THOSE
+  // nights only. Another villa or other nights chosen here are checked again on Save, and nobody is cancelled for them.
+  const [answered] = useState(() => initial && initial.allowOverlap ? [v.house_id, v.arrival, v.departure].join('|') : null);
+  // A save takes a moment on a phone. A second tap in that moment used to save the stay twice (the check for taken nights
+  // cannot see a stay that is not back yet). `lock` holds from the first tap on; `saving` is what the button shows.
+  const [saving, setSaving] = useState(false);
+  const [lock] = useState({ on: false });
   const set = (k, val) => setV(x => Object.assign({}, x, { [k]: val }));
-  const rent = parseMoney(v.rent) || 0;
-  const bps = v.commission ? Math.round(parseFloat(String(v.commission).replace(',', '.')) * 100) : 0;
+  // Money received that belongs to no stay (the old chat filed it as a booking, source "income"). It is not a stay.
+  const money = !!b && b.source === 'income';
+  const rent = boxCents(v.rent) || 0;
+  const bps = boxBps(v.commission) || 0;
+  // The first box that holds something that cannot be read (by its label). Nothing is saved while there is one: the form says which.
+  const oddMoney = v.friend ? null : boxCents(v.rent) === null ? 'Rent for the stay' : boxBps(v.commission) === null ? 'Commission %' : boxCents(v.deposit) === null ? 'Deposit' : null;
+  const unread = oddMoney || (v.extras.some(x => boxCents(x.price) === null) ? 'You charge' : v.extras.some(x => boxCents(x.cost) === null) ? 'It costs you' : null);
+  const howTo = box => t(box === 'Commission %' ? 'The percentage must be a number from 0 to 100, like 15 or 12,5' : 'Type it like 10000 or 10.000,50');
+  // A date box that holds something that cannot be read ("5 jan", "31/02"). It used to go back to the date it held
+  // without a word, and the stay was saved on that old date. Now what he typed stays, the form says which box, and
+  // nothing is saved until it is a date.
+  const [oddDate, setOddDate] = useState({});
+  const oddDay = oddDate.arrival ? 'First night' : oddDate.departure ? 'Leaves' : null;
+  const dateBox = k => html`<${DateField} value=${v[k]} past=${money} after=${!money && k === 'departure' ? v.arrival : null} near=${!money && k === 'arrival' && v.id ? v.arrival : null} onChange=${x => { set(k, x); setOddDate(o => Object.assign({}, o, { [k]: false })); }} onBad=${() => setOddDate(o => Object.assign({}, o, { [k]: true }))} />`;
+  // The commission of a stay is the amount in its record: every total in the app uses that. It is rent x percent when the
+  // app made it, but not always (an import, an amount agreed with the agency). While the rent, the percent and the agency
+  // are as they were, the recorded amount is shown and kept; Save with nothing changed used to work it out anew without a word.
+  const kept = b && !b.friend && !v.friend && rent === (b.rent_cents || 0) && bps === (b.commission_bps || 0) && v.agency_id === (b.agency_id || '') ? (b.commission_cents || 0) : null;
+  const commission = kept !== null ? kept : applyBps(rent, bps);
   const nights = v.arrival && v.departure && v.arrival < v.departure ? diff(v.arrival, v.departure) : 0;
   const extrasPrice = v.extras.reduce((n, x) => n + (parseMoney(x.price) || 0), 0);
   const extrasMargin = v.extras.reduce((n, x) => n + (parseMoney(x.price) || 0) - (parseMoney(x.cost) || 0), 0);
+  // The percent follows the agency: its usual one goes in when the box is empty or still holds the usual percent of the
+  // agency chosen before (the app put that there; it used to stay, so the stay was saved for the new agency at the old
+  // agency's percent). A percent he typed himself is left alone.
+  const pickAgency = id => {
+    const a = S.agencies.find(x => x.id === id), was = S.agencies.find(x => x.id === v.agency_id);
+    const own = v.commission && !(was && was.commission_bps && was.commission_bps === bps);
+    set('agency_id', id);
+    if (!id) set('commission', ''); else if (!own) set('commission', a && a.commission_bps ? String(a.commission_bps / 100) : '');
+  };
 
-  async function save(allow) {
+  // ids: the stays he has just said to cancel in the sheet below. They are handed over here, not read back from the form,
+  // which has not taken them in yet at this moment (they used to be lost that way, and nobody was cancelled).
+  async function save(allow, ids) {
+    if (lock.on) return;
     if (!v.house_id) { toast(t('Pick a villa')); return; }
+    if (oddDay) { toast(t(oddDay) + ': ' + t('I could not read that date.')); return; }
     if (!v.arrival || !v.departure || v.arrival >= v.departure) { toast(t('The last night must come after the first')); return; }
-    if (!allow && !v.allowOverlap) {
+    if (unread) { toast(t(unread) + ': ' + (unread === 'Commission %' ? howTo(unread) : t('I could not read that amount.'))); return; }
+    const still = answered !== null && answered === [v.house_id, v.arrival, v.departure].join('|');
+    // Money without a stay takes nobody's nights, so it is not checked against the guest who was in the villa that day.
+    if (!allow && !money && !(v.allowOverlap && still)) {
       const cl = clashesFor(S.bookings, v.house_id, v.arrival, v.departure, v.id);
       if (cl.length) { setClash(cl); return; }
     }
     const row = {
       workspace_id: S.ws.id, house_id: v.house_id, guest_name: v.guest_name || 'No name yet', guest_count: v.guest_count ? Number(v.guest_count) : null,
       friend: v.friend, agency_id: v.friend ? null : (v.agency_id || null), status: v.status, arrival: v.arrival, departure: v.departure, check_in_time: v.check_in_time || '15:00', check_out_time: v.check_out_time || '11:00', source_channel: v.source_channel || 'direct',
-      rent_cents: v.friend ? 0 : rent, commission_bps: v.friend ? null : (bps || null), commission_cents: v.friend ? 0 : (bps ? applyBps(rent, bps) : 0),
+      rent_cents: v.friend ? 0 : rent, commission_bps: v.friend ? null : (bps || null), commission_cents: v.friend ? 0 : commission,
       deposit_cents: parseMoney(v.deposit) || 0, notes: v.notes || null,
-      extras: v.extras.map(x => ({ id: x.id, label: x.label || 'Extra', cost: parseMoney(x.cost) || 0, price: parseMoney(x.price) || 0 })),
-      source: 'manual'
+      extras: v.extras.map(x => ({ id: x.id, label: x.label || 'Extra', cost: parseMoney(x.cost) || 0, price: parseMoney(x.price) || 0 }))
     };
+    // Its one payment line IS the money received: when the amount or the day is corrected the line follows, or Accounts
+    // would show the new amount as income and the old one as received. A line that was not the whole amount, or not of
+    // that day, is left alone.
+    if (money && (b.payments || []).length === 1) {
+      const p = b.payments[0], q = Object.assign({}, p);
+      if (p.amount === b.rent_cents) q.amount = row.rent_cents;
+      if (p.received === b.arrival) q.received = row.arrival;
+      if (p.due === b.arrival) q.due = row.arrival;
+      if (q.amount !== p.amount || q.received !== p.received || q.due !== p.due) row.payments = [q];
+    }
+    lock.on = true; setSaving(true);
+    let cancelling = false;
     try {
       let saved;
+      // Where a stay came from is said once, when the form creates it. Written on every save it turned money without a stay
+      // (source "income") into a stay on the calendar.
       if (v.id) saved = await db.update('bookings', v.id, row);
-      else saved = await db.insert('bookings', Object.assign({ created_by: S.user.id }, row));
-      for (const id of v.cancelIds) await db.update('bookings', id, { status: 'cancelled' });
+      // From here on this form is about the stay it has just added: if cancelling the other guest fails below and he
+      // taps Save again, that stay is changed, not added a second time.
+      else { saved = await db.insert('bookings', Object.assign({ created_by: S.user.id, source: 'manual' }, row)); set('id', saved.id); }
+      cancelling = true;
+      for (const id of ids || (still ? v.cancelIds : [])) await db.update('bookings', id, { status: 'cancelled' });
+      cancelling = false;
       toast(v.id ? 'Booking updated' : 'Booking added');
       onSaved && onSaved(saved);
       onClose();
-    } catch (e) { toast(plainErr(e)); }
+    } catch (e) { toast(cancelling ? t('The stay is saved, but the other one could not be cancelled. Tap Save again.') : plainErr(e)); lock.on = false; setSaving(false); }
   }
 
   if (clash) return html`<${ClashSheet} S=${S} clashes=${clash} arrival=${v.arrival} departure=${v.departure}
     onAlongside=${() => { setClash(null); save(true); }}
-    onReplace=${() => { setV(x => Object.assign({}, x, { cancelIds: clash.map(c => c.id) })); setClash(null); save(true); }}
+    onReplace=${() => { const ids = clash.map(c => c.id); setClash(null); save(true, ids); }}
     onBack=${() => setClash(null)} />`;
 
   return html`<${Sheet} title=${v.id ? 'Edit this booking' : 'New booking'} onClose=${onClose}>
     <div class="form">
       <${Field} label="Villa"><${Chips} options=${S.houses.map(h => ({ value: h.id, label: h.short_name }))} value=${v.house_id} onChange=${x => set('house_id', x)} /><//>
       <div class="pair">
-        <${Field} label="First night"><${DateField} value=${v.arrival} onChange=${x => set('arrival', x)} /><//>
-        <${Field} label="Leaves"><${DateField} value=${v.departure} onChange=${x => set('departure', x)} /><//>
+        <${Field} label="First night">${dateBox('arrival')}<//>
+        <${Field} label="Leaves">${dateBox('departure')}<//>
       </div>
-      <p class="muted" style="margin:-8px 0 0;">${nights ? nights + ' nights · ' + fmtDay(v.arrival) + ' to ' + fmtDay(v.departure) : 'Pick the first and last night'}</p>
+      ${oddDay ? html`<p class="warn" style="margin:-8px 0 0;">${t(oddDay)}: ${t('Type it like this:')} ${today().split('-').reverse().join('/')}</p>`
+        : html`<p class="muted" style="margin:-8px 0 0;">${nights ? nights + ' nights · ' + fmtDay(v.arrival) + ' to ' + fmtDay(v.departure) : 'Pick the first and last night'}</p>`}
       <div class="pair">
         <${Field} label=${t('Check-in time')}><input class="input" type="time" value=${v.check_in_time} onInput=${e => set('check_in_time', e.target.value)} /><//>
         <${Field} label=${t('Check-out time')}><input class="input" type="time" value=${v.check_out_time} onInput=${e => set('check_out_time', e.target.value)} /><//>
@@ -95,7 +162,7 @@ export function BookingForm({ S, initial, onClose, onSaved, toast }) {
           <${Field} label="Guests"><input class="input" inputmode="numeric" value=${v.guest_count} onInput=${e => set('guest_count', e.target.value)} placeholder="8" /><//>
         </div>
         <${Field} label="Agency">
-          <select class="input" value=${v.agency_id} onChange=${e => { const id = e.target.value; set('agency_id', id); const a = S.agencies.find(x => x.id === id); if (a && a.commission_bps && !v.commission) set('commission', String(a.commission_bps / 100)); if (!id) set('commission', ''); }}>
+          <select class="input" value=${v.agency_id} onChange=${e => pickAgency(e.target.value)}>
             <option value="">Direct booking, no agency</option>
             ${S.agencies.map(a => html`<option value=${a.id}>${a.name}${a.commission_bps ? ' — usually ' + a.commission_bps / 100 + '%' : ''}</option>`)}
           </select>
@@ -104,14 +171,15 @@ export function BookingForm({ S, initial, onClose, onSaved, toast }) {
           <${Field} label="Commission %"><input class="input" inputmode="decimal" value=${v.commission} onInput=${e => set('commission', e.target.value)} placeholder="15" /><//>
           <${Field} label="Deposit"><input class="input" inputmode="decimal" value=${v.deposit} onInput=${e => set('deposit', e.target.value)} placeholder="5000" /><//>
         </div>
-        <p class="muted" style="margin:-8px 0 0;">${rent ? 'Commission ' + fmt(applyBps(rent, bps)) + ' · you keep ' + fmt(rent - applyBps(rent, bps)) : 'No rent set yet'}</p>
+        ${oddMoney ? html`<p class="warn" style="margin:-8px 0 0;">${t(oddMoney)}: ${howTo(oddMoney)}</p>`
+          : html`<p class="muted" style="margin:-8px 0 0;">${rent ? 'Commission ' + fmt(commission) + (kept !== null && kept !== applyBps(rent, bps) ? ' (' + t('as recorded') + ')' : '') + ' · you keep ' + fmt(rent - commission) : 'No rent set yet'}</p>`}
       `}
       ${v.friend && html`<${Field} label="Guests"><input class="input" inputmode="numeric" value=${v.guest_count} onInput=${e => set('guest_count', e.target.value)} placeholder="4" /><//>`}
       <${Field} label="Where it stands"><${Chips} options=${[['enquiry', 'Enquiry'], ['option', 'Option'], ['confirmed', 'Confirmed'], ['in_stay', 'In stay'], ['completed', 'Finished']].map(([value, label]) => ({ value, label }))} value=${v.status} onChange=${x => set('status', x)} /><//>
       <${Field} label="Extras and services">
         <div class="form" style="gap:10px;">
           ${v.extras.map((x, i) => {
-            const c = parseMoney(x.cost) || 0, p = parseMoney(x.price) || 0;
+            const c = boxCents(x.cost) || 0, p = boxCents(x.price) || 0, odd = boxCents(x.price) === null ? 'You charge' : boxCents(x.cost) === null ? 'It costs you' : null;
             const upd = (k, val) => set('extras', v.extras.map((y, j) => j === i ? Object.assign({}, y, { [k]: val }) : y));
             return html`<div key=${x.id} class="card" style="padding:12px;">
               <input class="input" value=${x.label} onInput=${e => upd('label', e.target.value)} placeholder="Chef, three dinners" />
@@ -119,7 +187,7 @@ export function BookingForm({ S, initial, onClose, onSaved, toast }) {
                 <${Field} label="You charge"><input class="input" inputmode="decimal" value=${x.price} onInput=${e => upd('price', e.target.value)} placeholder="1400" /><//>
                 <${Field} label="It costs you"><input class="input" inputmode="decimal" value=${x.cost} onInput=${e => upd('cost', e.target.value)} placeholder="950" /><//>
               </div>
-              <p class="muted" style="margin:9px 0 0;">${p || c ? 'You charge ' + fmt(p) + ', it costs you ' + fmt(c) + ' — margin ' + fmt(p - c) : 'What you charge, and what it costs you'}</p>
+              ${odd ? html`<p class="warn" style="margin:9px 0 0;">${t(odd)}: ${howTo(odd)}</p>` : html`<p class="muted" style="margin:9px 0 0;">${p || c ? 'You charge ' + fmt(p) + ', it costs you ' + fmt(c) + ' — margin ' + fmt(p - c) : 'What you charge, and what it costs you'}</p>`}
               <button class="small" style="margin-top:8px;color:#8A3A3A;border-color:#E3C3C3;" onClick=${() => set('extras', v.extras.filter((y, j) => j !== i))}>Remove this extra</button>
             </div>`;
           })}
@@ -128,7 +196,7 @@ export function BookingForm({ S, initial, onClose, onSaved, toast }) {
         </div>
       <//>
       <${Field} label="Guest notes"><textarea class="input" value=${v.notes} onInput=${e => set('notes', e.target.value)} placeholder="Allergies, children, arrival flight"></textarea><//>
-      <button class="btn primary" onClick=${() => save(false)}>Save booking</button>
+      <button class="btn primary" disabled=${saving} onClick=${() => save(false)}>${saving ? t('Saving…') : 'Save booking'}</button>
     </div>
   <//>`;
 }
@@ -136,8 +204,9 @@ export function BookingForm({ S, initial, onClose, onSaved, toast }) {
 export function ClashSheet({ S, clashes, arrival, departure, onAlongside, onReplace, onBack }) {
   const [confirming, setConfirming] = useState(false);
   const one = clashes.length === 1 ? clashes[0] : null;
+  const villa = (S.houses.find(x => x.id === clashes[0].house_id) || {}).name;   // with "All villas" chosen he cannot know which villa is meant
   return html`<${Sheet} title="Those dates are taken" onClose=${onBack}>
-    <p style="margin:0 0 14px;font-size:16px;color:#3A342D;line-height:1.5;">${fmtFull(arrival)} to ${fmtFull(departure)} is not free.</p>
+    <p style="margin:0 0 14px;font-size:16px;color:#3A342D;line-height:1.5;">${villa ? html`<b>${villa}:</b> ` : null}${fmtFull(arrival)} to ${fmtFull(departure)} is not free.</p>
     <div class="card" style="margin-bottom:16px;display:flex;flex-direction:column;gap:10px;">
       ${clashes.map(b => html`<div style="display:flex;align-items:center;gap:9px;"><span class="sq" style=${'margin:0;width:12px;height:12px;background:' + guestColor(b, false)}></span><div><div style="font-size:16px;font-weight:700;">${b.guest_name}</div><div class="muted">${fmtDay(b.arrival)} to ${fmtDay(b.departure)} · ${b.status === 'in_stay' ? 'in stay' : b.status}${b.friend ? ' · friend' : ''}</div></div></div>`)}
     </div>
@@ -145,7 +214,7 @@ export function ClashSheet({ S, clashes, arrival, departure, onAlongside, onRepl
       <h3 style="margin:0 0 10px;font-size:18px;font-weight:800;color:#6B2E2E;">${one ? 'Cancel ' + one.guest_name + '?' : 'Cancel ' + clashes.length + ' stays?'}</h3>
       ${clashes.map(b => { const paid = (b.payments || []).filter(p => p.received); const paidC = paid.reduce((n, p) => n + (p.amount || 0), 0);
         return html`<div style="margin-bottom:10px;"><div style="font-size:16px;font-weight:700;color:#3A342D;">${b.guest_name} · ${b.friend ? 'friend, no rent' : fmt(b.rent_cents)} · ${fmtDay(b.arrival)} to ${fmtDay(b.departure)}${b.status === 'in_stay' ? ' · they are in the villa right now' : ''}</div><div style="font-size:15px;font-weight:700;color:#8A3A3A;margin-top:3px;">${paid.length ? fmt(paidC) + ' already received — you would owe that back' : b.friend ? 'Nothing to refund' : 'No payments received yet'}</div></div>`; })}
-      <p class="muted" style="margin:12px 0 0;">It goes to cancelled, not deleted. The accountant's row shows VOID and you can put it back from Settings.</p>
+      <p class="muted" style="margin:12px 0 0;">${t('It goes to cancelled, not deleted. You can put it back from Settings.')}</p>
       <div class="form" style="gap:8px;margin-top:14px;">
         <button class="btn primary danger fill" onClick=${onReplace}>Yes, cancel it and take the dates</button>
         <button class="btn soft" onClick=${() => setConfirming(false)}>Leave it as it is</button>
@@ -196,7 +265,7 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
       <${Field} label="What it was for"><input class="input" value=${v.description} onInput=${e => set('description', e.target.value)} placeholder="Hedge trimming" /><//>
       <${Field} label="Category"><div style="max-height:150px;overflow-y:auto;"><${Chips} options=${catOptions} value=${v.category} onChange=${x => set('category', x)} /></div><//>
       <div class="pair">
-        <${Field} label="Date on the invoice"><${DateField} value=${v.date} onChange=${x => set('date', x)} /><//>
+        <${Field} label="Date on the invoice"><${DateField} past value=${v.date} onChange=${x => set('date', x)} /><//>
         <${Field} label="Invoice number"><input class="input" value=${v.invoice_number} onInput=${e => set('invoice_number', e.target.value)} placeholder="F-2026/0518" /><//>
       </div>
       <${Field} label="Paid by"><${Chips} options=${[['cash', 'Cash'], ['transfer', 'Transfer'], ['card', 'Card'], ['direct_debit', 'Direct debit']].map(([value, label]) => ({ value, label }))} value=${v.method} onChange=${x => set('method', x)} /><//>
@@ -210,14 +279,50 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
 export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
   const b = S.bookings.find(x => x.id === id);
   const [confirm, setConfirm] = useState(false);
+  // A payment line being put in or changed: { id (null: a new line), amount (as typed), due }. Nothing is written until
+  // he saves it. `drop` is the line he asked to remove, while the question is open.
+  const [pay, setPay] = useState(null);
+  const [drop, setDrop] = useState(null);
   if (!b) return null;
   const h = S.houses.find(x => x.id === b.house_id) || {};
   const ag = S.agencies.find(x => x.id === b.agency_id);
   const received = (b.payments || []).filter(p => p.received).reduce((n, p) => n + (p.amount || 0), 0);
-  const exCost = (b.extras || []).reduce((n, x) => n + (x.cost || 0), 0), exPrice = (b.extras || []).reduce((n, x) => n + (x.price || 0), 0);
-  const money = [['Rent', fmt(b.rent_cents)], ['Agency commission' + (b.commission_bps ? ' (' + b.commission_bps / 100 + '%)' : ''), '−' + fmt(b.commission_cents)], ['Extras charged to guest', fmt(exPrice)], ['Extras cost to you', '−' + fmt(exCost)], ['Net to you', fmt(b.rent_cents - b.commission_cents + exPrice - exCost)]];
+  // What the guest is charged on top of the rent, and what that costs the owner: the extras written on the stay AND the
+  // services added to it in Operations that are not cancelled. The same sum as the stay's sheet in Operations (ops.js,
+  // StaySheet) and as the database's totals (sql/migrations/040_totals.sql). This sheet used to leave the services out,
+  // so one stay showed two different "Net to you".
+  const services = (S.guest_services || []).filter(x => x.booking_id === b.id && x.status !== 'cancelled');
+  const exCost = (b.extras || []).reduce((n, x) => n + (x.cost || 0), 0) + services.reduce((n, x) => n + (x.cost_cents || 0), 0), exPrice = (b.extras || []).reduce((n, x) => n + (x.price || 0), 0) + services.reduce((n, x) => n + (x.price_cents || 0), 0);
+  const money = [['Rent', fmt(b.rent_cents)], ['Agency commission' + (b.commission_bps && applyBps(b.rent_cents, b.commission_bps) === b.commission_cents ? ' (' + b.commission_bps / 100 + '%)' : ''), '−' + fmt(b.commission_cents)], ['Extras charged to guest', fmt(exPrice)], ['Extras cost to you', '−' + fmt(exCost)], ['Net to you', fmt(b.rent_cents - b.commission_cents + exPrice - exCost)]];
   const togglePay = async (p) => { const payments = b.payments.map(x => x.id === p.id ? Object.assign({}, x, { received: x.received ? null : today() }) : x); await db.update('bookings', b.id, { payments }); toast(t('Payment updated')); };
-  const addPayment = async () => { const amount = b.rent_cents - (b.payments || []).reduce((n, p) => n + (p.amount || 0), 0); const payments = (b.payments || []).concat([{ id: crypto.randomUUID(), label: (b.payments || []).length ? 'Balance' : 'Deposit', due: today(), amount: amount > 0 ? amount : 0, received: null }]); await db.update('bookings', b.id, { payments }); };
+  // "Add a payment line" used to write a line at once: the whole rent, due today, and it could be neither changed nor taken
+  // off, so a deposit and a balance with their dates could not be recorded. The line is now shown first, to set its amount
+  // and its date. The amount offered is what no line covers yet; no due date is made up (a line "due today" was overdue
+  // the next day).
+  const addPayment = () => { const left = b.rent_cents - (b.payments || []).reduce((n, p) => n + (p.amount || 0), 0); setPay({ id: null, amount: left > 0 ? String(left / 100) : '', due: '' }); };
+  const savePay = async () => {
+    const c = boxCents(pay.amount);
+    if (!c) { toast(c === null ? t('Amount') + ': ' + t('I could not read that amount.') : t('Put in an amount first')); return; }
+    if (pay.oddDue) { toast(t('Due') + ': ' + t('I could not read that date.')); return; }
+    const payments = pay.id ? (b.payments || []).map(x => x.id === pay.id ? Object.assign({}, x, { amount: c, due: pay.due || null }) : x)
+      : (b.payments || []).concat([{ id: crypto.randomUUID(), label: (b.payments || []).length ? 'Balance' : 'Deposit', due: pay.due || null, amount: c, received: null }]);
+    try { await db.update('bookings', b.id, { payments }); setPay(null); toast(t('Payment updated')); } catch (e) { toast(plainErr(e)); }
+  };
+  const removePay = async p => { try { await db.update('bookings', b.id, { payments: (b.payments || []).filter(x => x.id !== p.id) }); setDrop(null); setPay(null); toast(t('Payment line removed')); } catch (e) { toast(plainErr(e)); } };
+  const payBox = () => html`<div class="card" style="padding:12px;margin-top:10px;">
+    <div class="pair">
+      <${Field} label=${t('Amount')}><input class="input" inputmode="decimal" value=${pay.amount} onInput=${e => setPay(x => Object.assign({}, x, { amount: e.target.value }))} placeholder="2400" /><//>
+      <${Field} label=${t('Due')}><${DateField} value=${pay.due} onChange=${x => setPay(y => Object.assign({}, y, { due: x, oddDue: false }))} onBad=${() => setPay(y => Object.assign({}, y, { oddDue: true }))} /><//>
+    </div>
+    ${boxCents(pay.amount) === null ? html`<p class="warn" style="margin:9px 0 0;">${t('Amount')}: ${t('Type it like 10000 or 10.000,50')}</p>`
+      : pay.oddDue ? html`<p class="warn" style="margin:9px 0 0;">${t('Due')}: ${t('Type it like this:')} ${today().split('-').reverse().join('/')}</p>`
+      : html`<p class="muted" style="margin:9px 0 0;">${t('Leave the date empty if none is agreed.')}</p>`}
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+      <button class="btn primary" style="flex:1;min-height:46px;" onClick=${savePay}>${t('Save')}</button>
+      <button class="btn soft" style="min-height:46px;" onClick=${() => setPay(null)}>${t('Cancel')}</button>
+    </div>
+    ${pay.id && html`<button class="small" style="margin-top:10px;color:#8A3A3A;border-color:#E3C3C3;" onClick=${() => setDrop((b.payments || []).find(x => x.id === pay.id))}>${t('Remove this line')}</button>`}
+  </div>`;
   return html`<${Sheet} title=${b.guest_name} onClose=${onClose}>
     <div style=${'margin:-6px 0 14px;padding:0 0 14px 14px;border-left:4px solid ' + (h.accent || '#2F5D74') + ';border-bottom:1px solid #E7E1D7;'}>
       <span style=${'font-size:12px;font-weight:800;padding:4px 9px;border-radius:6px;background:' + (h.accent || '#2F5D74') + ';color:#FBF8F2;'}>${b.status === 'in_stay' ? 'In stay' : b.status}</span>
@@ -237,19 +342,24 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
       </section>
       <section class="card"><h3 class="eyebrow" style="margin-bottom:4px;">Payments</h3>
         <p class="muted" style="margin:0 0 8px;">${fmt(received)} received of ${fmt(b.rent_cents)}</p>
-        ${(b.payments || []).map(p => html`<div class="row" key=${p.id}><div class="grow"><div class="t">${p.label}</div><div class=${'m' + (p.received ? '' : ' warn')}>${p.received ? 'Received ' + fmtDay(p.received) : 'Due ' + (p.due ? fmtDay(p.due) : 'no date')}</div>${S.canWrite && html`<button class="small" style="margin-top:6px;" onClick=${() => togglePay(p)}>${p.received ? 'Mark as not received' : 'Mark as received'}</button>`}</div><span class="amt">${fmt(p.amount)}</span></div>`)}
-        ${S.canWrite && !b.friend && html`<button class="small" style="margin-top:10px;" onClick=${addPayment}>Add a payment line</button>`}
+        ${(b.payments || []).map(p => html`<div key=${p.id}><div class="row"><div class="grow"><div class="t">${p.label}</div><div class=${'m' + (p.received ? '' : ' warn')}>${p.received ? 'Received ' + fmtDay(p.received) : 'Due ' + (p.due ? fmtDay(p.due) : 'no date')}</div>${S.canWrite && html`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"><button class="small" onClick=${() => togglePay(p)}>${p.received ? 'Mark as not received' : 'Mark as received'}</button><button class="small" onClick=${() => setPay(pay && pay.id === p.id ? null : { id: p.id, amount: String((p.amount || 0) / 100), due: p.due || '' })}>${t('Edit')}</button></div>`}</div><span class="amt">${fmt(p.amount)}</span></div>${pay && pay.id === p.id ? payBox() : null}</div>`)}
+        ${pay && !pay.id ? payBox() : null}
+        ${S.canWrite && !b.friend && !(pay && !pay.id) && html`<button class="small" style="margin-top:10px;" onClick=${addPayment}>Add a payment line</button>`}
         <p class="muted" style="margin:10px 0 0;">Security deposit: ${b.deposit_cents ? fmt(b.deposit_cents) : 'none'}</p>
       </section>
-      ${(b.extras || []).length ? html`<section class="card"><h3 class="eyebrow" style="margin-bottom:4px;">Extras and services</h3>
-        ${b.extras.map(x => html`<div class="row"><div class="grow"><div class="t">${x.label}</div><div class="m">charged ${fmt(x.price)} · cost ${fmt(x.cost)}</div></div><span style="font-size:14px;font-weight:700;color:#2E4F3E;">Margin ${fmt(x.price - x.cost)}</span></div>`)}
+      ${(b.extras || []).length || services.length ? html`<section class="card"><h3 class="eyebrow" style="margin-bottom:4px;">Extras and services</h3>
+        ${(b.extras || []).map(x => ({ label: x.label, price: x.price || 0, cost: x.cost || 0 })).concat(services.map(x => ({ label: x.name, price: x.price_cents || 0, cost: x.cost_cents || 0 }))).map(x => html`<div class="row"><div class="grow"><div class="t">${x.label}</div><div class="m">charged ${fmt(x.price)} · cost ${fmt(x.cost)}</div></div><span style="font-size:14px;font-weight:700;color:#2E4F3E;">Margin ${fmt(x.price - x.cost)}</span></div>`)}
       </section>` : null}
       <section class="card"><h3 class="eyebrow" style="margin-bottom:6px;">Guest notes</h3><p style="margin:0;font-size:15px;line-height:1.5;color:#3A342D;">${b.notes || 'No guest notes yet'}</p></section>
     </div>
     ${confirm && html`<${Confirm} title=${'Remove ' + b.guest_name + '?'} danger confirmLabel="Yes, remove it" onClose=${() => setConfirm(false)}
       lines=${[b.friend ? 'A friend stay — nothing to refund.' : fmt(b.rent_cents) + ' of rent comes off the calendar and your income.' + (received ? ' ' + fmt(received) + ' has already been received.' : '')]}
-      note="Nothing is wiped — the accountant's row shows VOID and you can put it back from Settings."
-      onConfirm=${async () => { await db.softDelete('bookings', b.id); toast(t('Removed — the accountant\u2019s row shows VOID')); onClose(); }} />`}
+      note=${t('Nothing is wiped. You can put it back from Settings.')}
+      onConfirm=${async () => { await db.softDelete('bookings', b.id); toast(t('Removed. You can put it back from Settings.')); onClose(); }} />`}
+    ${drop && html`<${Confirm} title=${t('Remove this payment line?')} danger confirmLabel="Yes, remove it" onClose=${() => setDrop(null)}
+      lines=${[drop.label + ' · ' + fmt(drop.amount)]}
+      note=${drop.received ? t('It is marked as received. Removing it takes that amount off the money received.') : null}
+      onConfirm=${() => removePay(drop)} />`}
   <//>`;
 }
 

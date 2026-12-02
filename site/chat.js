@@ -1,13 +1,13 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?v4w6r9jwod';
+import { html } from './h.js?v2n85v9mhw';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?v4w6r9jwod';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v4w6r9jwod';
-import { clashesFor, ClashSheet } from './forms.js?v4w6r9jwod';
-import * as db from './db.js?v4w6r9jwod';
-import * as ai from './ai.js?v4w6r9jwod';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v4w6r9jwod';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v4w6r9jwod';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?v2n85v9mhw';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v2n85v9mhw';
+import { clashesFor, ClashSheet } from './forms.js?v2n85v9mhw';
+import * as db from './db.js?v2n85v9mhw';
+import * as ai from './ai.js?v2n85v9mhw';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v2n85v9mhw';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v2n85v9mhw';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;
@@ -633,7 +633,7 @@ export function Chat({ S, open, toast }) {
             ${m.kind === 'photo' && html`<${Photo} path=${m.body.path} local=${m.body.local} />`}
             ${m.kind === 'error' && html`<div class="bubble err">${m.body.text}</div>${m.body.ref ? html`<button class="small" onClick=${() => open({ kind: m.body.ref.type, id: m.body.ref.id })}>Open the one you have</button>` : null}${m.body.retry && session && session.pendingRetry && !busy ? html`<button class="small" onClick=${() => run(Object.assign({}, session, { pendingRetry: false }))}>Retry</button>` : null}`}
             ${m.kind === 'question' && html`<div class="bubble">${m.body.text}</div>
-              ${liveQ === m.id && S.canWrite && html`<div class="chips">${onceEach(m.body.options || []).map(o => { const val = String(o && typeof o === 'object' ? (o.id != null ? o.id : o.label) : o); const lab = String(o && typeof o === 'object' ? (o.label != null ? o.label : o.id) : o); return html`<button key=${String(val)} class="chip" style="border:1.5px solid #1C1A17;" onClick=${() => answer(m.body.field, val, lab)}>${lab}</button>`; })}${/date|due|arrival|departure|when/i.test(m.body.field || '') ? html`<${DateField} placeholder="dd/mm/yyyy" style="width:150px;min-height:40px;border-radius:999px;" value="" onChange=${x => x && answer(m.body.field, x)} />` : null}<button class="chip" style="border-style:dashed;color:#5F5850;" onClick=${() => taRef.current && taRef.current.focus()}>${t('Type it')}</button><button class="link" onClick=${skip}>${t('Skip')}</button></div>`}`}
+              ${liveQ === m.id && S.canWrite && html`<div class="chips">${onceEach(m.body.options || []).map(o => { const val = String(o && typeof o === 'object' ? (o.id != null ? o.id : o.label) : o); const lab = String(o && typeof o === 'object' ? (o.label != null ? o.label : o.id) : o); return html`<button key=${String(val)} class="chip" style="border:1.5px solid #1C1A17;" onClick=${() => answer(m.body.field, val, lab)}>${lab}</button>`; })}${/date|due|arrival|departure|when/i.test(m.body.field || '') ? html`<${DateField} past=${/(^|_)date$|received|paid/i.test(m.body.field || '') && !/due|arrival|departure/i.test(m.body.field || '')} placeholder="dd/mm/yyyy" style="width:150px;min-height:40px;border-radius:999px;" value="" onChange=${x => x && answer(m.body.field, x)} />` : null}<button class="chip" style="border-style:dashed;color:#5F5850;" onClick=${() => taRef.current && taRef.current.focus()}>${t('Type it')}</button><button class="link" onClick=${skip}>${t('Skip')}</button></div>`}`}
             ${m.kind === 'card' && html`<${Card} S=${S} m=${m} busy=${busy || confirming === m.id} canAct=${S.canWrite} onConfirm=${() => confirmCard(m)} onChange=${() => { setSession(Object.assign({}, session || { messages: [{ role: 'user', text: m.body.summary }], asked: MAX_Q, image: null }, { proposal: m.body.proposal, cardMsgId: m.id, changeMode: true })); setTimeout(() => taRef.current && taRef.current.focus(), 50); }} onDiscard=${async () => { await patch(m.id, { kind: 'text', body: { text: t('Discarded. Your words are still above if you want to try again.') } }); if (!session || !session.cardMsgId || session.cardMsgId === m.id) { setSession(null); try { Object.keys(localStorage).filter(k => k.startsWith('casa.session.')).forEach(k => localStorage.removeItem(k)); } catch (e) {} } }} onField=${(k, v) => setField(m, k, v)} />`}
             ${m.kind === 'saved' && html`<div class="bubble">${m.body.text}</div>
               <button class=${'savedchip' + (m.body.voided ? ' void' : '')} onClick=${() => m.body.ref && ((m.body.ref.type === 'booking' || m.body.ref.type === 'expense') ? open({ kind: m.body.ref.type, id: m.body.ref.id }) : (m.body.ref.type === 'ops' || m.body.ref.type === 'ops_field') ? open({ kind: 'stay_ops', id: m.body.ref.id }) : null)}>${m.body.chip}</button>

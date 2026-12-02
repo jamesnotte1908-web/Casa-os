@@ -1,6 +1,7 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?v4w6r9jwod';
+import { html } from './h.js?v2n85v9mhw';
 import { useState, useEffect } from 'preact/hooks';
+import { today } from './lib.js?v2n85v9mhw';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
 // A form half filled in must not vanish by a slip of the thumb; it is closed with its own button.
@@ -63,16 +64,39 @@ export const Camera = () => html`<svg width="21" height="21" viewBox="0 0 24 24"
 export const Arrow = () => html`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V5"></path><path d="M6 11l6-6 6 6"></path></svg>`;
 
 // dd/mm/yyyy text input that stores ISO. Native date pickers show US order on many phones.
-export function DateField({ value, onChange, placeholder, style }) {
+// A day and month typed without a year ("5/1") mean the NEXT such date, today or later: a stay or a job lies ahead. It used
+// to be this year whatever the day, so on 30 November a stay for 5 January was saved in the January that was long over.
+// `past` is for a date that lies behind, like the date on an invoice: the most recent such date, today or earlier.
+// A year he types is kept as typed. A day that does not exist (31/02) and a text that is no date are not taken.
+// `after` is for the day a stay ends: the first such date after the day it starts ("28/12 to 3/1" ends in the next year;
+// a stay that is already over and is corrected stays in its own year). `near` is for a date that is being corrected:
+// the such date closest to the one given (a stay in July of the year after next stays there).
+// A form that passes `onBad` is then told: it says so and does not save, and what he typed stays in the box for him to
+// correct. Without `onBad` the box goes back to the date it held, as it always did.
+export function DateField({ value, onChange, placeholder, style, past, after, near, onBad }) {
   const toShow = v => v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.slice(8) + '/' + v.slice(5, 7) + '/' + v.slice(0, 4) : (v || '');
   const [txt, setTxt] = useState(toShow(value));
   useEffect(() => { setTxt(toShow(value)); }, [value]);
+  const bad = raw => { if (onBad) onBad(raw); else setTxt(toShow(value)); };
   const commit = raw => {
-    const m = String(raw).trim().match(/^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?$/);
-    if (!m) { if (!raw.trim()) onChange(''); else setTxt(toShow(value)); return; }
-    let y = m[3] ? Number(m[3]) : new Date().getFullYear(); if (y < 100) y += 2000;
-    const iso = y + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[1]).padStart(2, '0');
-    if (isNaN(new Date(iso).getTime())) { setTxt(toShow(value)); return; }
+    const s = String(raw).trim();
+    // with / . or - between the figures, or the figures alone as a phone's number keys give them: 0501, 050127, 05012027
+    const m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2}|\d{4}))?$/) || s.match(/^(\d{2})(\d{2})(\d{2}|\d{4})?$/);
+    if (!m) { if (!s) onChange(''); else bad(raw); return; }
+    const d = Number(m[1]), mo = Number(m[2]);
+    // a day that exists, in this century (a year like 0207 or 2207 is a slip of the thumb, not a date)
+    const real = y => { const x = new Date(Date.UTC(y, mo - 1, d)); return y >= 2000 && y <= 2099 && x.getUTCFullYear() === y && x.getUTCMonth() === mo - 1 && x.getUTCDate() === d ? y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0') : null; };
+    let iso = null;
+    if (m[3]) iso = real(Number(m[3]) < 100 ? Number(m[3]) + 2000 : Number(m[3]));
+    else {
+      const T = today(), isDate = x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
+      if (past) { const y0 = Number(T.slice(0, 4)); for (let i = 0; i <= 8 && !iso; i++) { const c = real(y0 - i); if (c && c <= T) iso = c; } }   // 8 years: 29/02 always finds its year
+      else if (isDate(after)) { const y0 = Number(after.slice(0, 4)); for (let i = 0; i <= 8 && !iso; i++) { const c = real(y0 + i); if (c && c > after) iso = c; } }
+      else if (isDate(near)) { const y0 = Number(near.slice(0, 4)), days = x => Math.abs(Date.parse(x) - Date.parse(near)); for (let i = -8; i <= 8; i++) { const c = real(y0 + i); if (c && (!iso || days(c) < days(iso))) iso = c; } }
+      else { const y0 = Number(T.slice(0, 4)); for (let i = 0; i <= 8 && !iso; i++) { const c = real(y0 + i); if (c && c >= T) iso = c; } }
+    }
+    if (!iso) { bad(raw); return; }
+    setTxt(toShow(iso));   // he sees the year that was taken, also when the date itself did not change
     onChange(iso);
   };
   return html`<input class="input" inputmode="numeric" placeholder=${placeholder || 'dd/mm/yyyy'} value=${txt} style=${style || ''} onInput=${e => setTxt(e.target.value)} onBlur=${e => commit(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') e.target.blur(); }} />`;

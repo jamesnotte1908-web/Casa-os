@@ -3,13 +3,13 @@
 // What a deposit IS and every figure comes from site/deposits.js; nothing is worked out here. The fields come with
 // migration 007: until it has run, depositsOn() is false and none of this is shown.
 // A security deposit is never rent: it is in no income, received, owed or net figure.
-import { html } from './h.js?v4w6r9jwod';
+import { html } from './h.js?v2n85v9mhw';
 import { useState, useRef } from 'preact/hooks';
-import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?v4w6r9jwod';
-import { Chips, DateField, Field } from './ui.js?v4w6r9jwod';
-import * as db from './db.js?v4w6r9jwod';
-import { t } from './i18n.js?v4w6r9jwod';
-import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary } from './deposits.js?v4w6r9jwod';
+import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?v2n85v9mhw';
+import { Chips, DateField, Field } from './ui.js?v2n85v9mhw';
+import * as db from './db.js?v2n85v9mhw';
+import { t } from './i18n.js?v2n85v9mhw';
+import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary } from './deposits.js?v2n85v9mhw';
 
 const METHODS = [['transfer', 'Transfer'], ['cash', 'Cash'], ['card', 'Card'], ['card_hold', 'Hold on a card']];
 const methodName = m => { const x = METHODS.find(y => y[0] === m); return x ? t(x[1]) : ''; };
@@ -58,7 +58,7 @@ export function DepositSection({ S, b, toast }) {
     </div>` : null}
     ${mode === 'in' ? html`<div class="form" style="gap:10px;margin-top:10px;border-top:1px solid #F0EBE2;padding-top:10px;">
       <div class="pair">
-        <${Field} label=${t('Day it arrived')}><${DateField} value=${v.on} onChange=${x => set('on', x)} /><//>
+        <${Field} label=${t('Day it arrived')}><${DateField} past value=${v.on} onChange=${x => set('on', x)} /><//>
         <${Field} label=${t('Amount')}><input class="input" inputmode="decimal" value=${v.amount} onInput=${e => set('amount', e.target.value)} placeholder=${d.agreed ? String(d.agreed / 100) : '25000'} /><//>
       </div>
       <${Field} label=${t('How')}><${Chips} options=${METHODS.map(([value, label]) => ({ value, label: t(label) }))} value=${v.method} onChange=${x => set('method', x)} /><//>
@@ -67,7 +67,7 @@ export function DepositSection({ S, b, toast }) {
     </div>` : null}
     ${mode === 'out' ? html`<div class="form" style="gap:10px;margin-top:10px;border-top:1px solid #F0EBE2;padding-top:10px;">
       <div class="pair">
-        <${Field} label=${t('Day you gave it back')}><${DateField} value=${v.on} onChange=${x => set('on', x)} /><//>
+        <${Field} label=${t('Day you gave it back')}><${DateField} past value=${v.on} onChange=${x => set('on', x)} /><//>
         <${Field} label=${t('You keep')}><input class="input" inputmode="decimal" value=${v.kept} onInput=${e => set('kept', e.target.value)} placeholder="0" /><//>
       </div>
       ${keptIn > 0 ? html`<${Field} label=${t('Why you keep it')}><input class="input" value=${v.note} onInput=${e => set('note', e.target.value)} placeholder=${t('Broken glass table')} /><//>` : null}

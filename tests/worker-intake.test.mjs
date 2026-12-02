@@ -283,3 +283,21 @@ test('a balance and a security deposit in one message: the payment card stays, t
     assert.deepEqual([d.deposit_step, d.amount, d.method, d.booking_id], ['received', 5000, 'cash', 'b1']);
   } finally { net.restore(); }
 });
+
+// Review (2 December 2026): the deposit as the main record and the balance as an extra. Live (before migration 007) the
+// main record became a sentence, and the screen shows no cards beside a sentence: the 50,000 balance card was lost.
+test('the deposit first and the balance second: the balance card still reaches the screen, with the sentence before it', async () => {
+  const both = toolReply({ kind: 'record_payment', reply: '', summary: 'Deposit 25000', done: true, confidence: 0.9, fields: { guest_name: 'Smith family', booking_id: 'b1', amount: 25000, method: 'cash', payment_label: 'Deposit', house_id: 'h1' }, field_sources: [], unresolved: [],
+    extra_proposals: [{ kind: 'record_payment', summary: 'Balance 50000', fields: { guest_name: 'Smith family', booking_id: 'b1', amount: 50000, method: 'transfer', payment_label: 'Balance', house_id: 'h1' } }] });
+  const net = fakeNet({ model: b => toolName(b) === 'file_record' ? both : chat });
+  try {
+    const body = intakeBody('Got the 25,000 security deposit from the Smiths in cash and the 50,000 balance by transfer');
+    body.context.bookings = [{ id: 'b1', guest: 'Smith family', house: 'Blau', arrival: '2026-11-27', departure: '2026-12-08', status: 'confirmed', friend: false }];
+    const r = await call('/ai/intake', body);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json.proposals.map(p => p.kind), ['record_payment']);
+    assert.equal(r.json.proposal.fields.amount, 50000);
+    assert.match(r.json.proposal.reply, /A security deposit is not rent, so I have not recorded it as money received/);
+    assert.equal(r.json.state.mode, 'confirming');
+  } finally { net.restore(); }
+});

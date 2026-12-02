@@ -610,7 +610,7 @@ async function handleIntake(env, req, user, ectx, body, early) {
   const fin = finalize(parsed, startState, ctx, thread, { intent: intent.intent, tapped, document: hasPhoto });
   if (!fin.proposal.summary) fin.proposal.summary = summarize(fin.proposal.kind, fin.proposal.fields, ctx);
   fin.proposal.revises_open_card = revises; // the site replaces the waiting card only when this is true
-  const extras = (Array.isArray(parsed.extra_proposals) ? parsed.extra_proposals : []).filter(x => x && x.kind && x.fields).map(x => { const f2 = finalize(Object.assign({ reply: '', field_sources: [] }, x), idleState(), ctx, thread, { intent: 'new' }); const p2 = f2.proposal; p2.done = true; p2.question = null;
+  const extras = (Array.isArray(parsed.extra_proposals) ? parsed.extra_proposals : []).filter(x => x && x.kind && x.fields).map(x => { const f2 = finalize(Object.assign({ reply: '', field_sources: [] }, x), idleState(), ctx, thread, { intent: 'new', document: hasPhoto }); const p2 = f2.proposal; p2.done = true; p2.question = null;
     // A payment read off the same document as a new booking is for that guest and that villa: nothing to ask. Its stay
     // does not exist yet, so it carries the guest's name; the site puts it onto the stay once the booking is confirmed.
     const main = fin.proposal;
@@ -623,6 +623,9 @@ async function handleIntake(env, req, user, ectx, body, early) {
     if (!p2.summary || p2.kind === 'record_payment') p2.summary = summarize(p2.kind, p2.fields, ctx); return p2; });
   // an extra that became a sentence (a security deposit, before the database can follow one) is said, not shown as a card
   for (let i = extras.length - 1; i >= 0; i--) if (extras[i].kind === 'answer') { const r = extras[i].reply; if (r && !String(fin.proposal.reply || '').includes(r)) fin.proposal.reply = [fin.proposal.reply, r].filter(Boolean).join(' '); extras.splice(i, 1); }
+  // the main record became a sentence while a card remains ("the 25,000 security deposit ... and the 50,000 balance"): the
+  // card is the main record, with the sentence before it. The screen shows the cards of a sentence-only answer not at all.
+  if (fin.proposal.kind === 'answer' && extras.length && extras[0].kind !== 'remember_contact') { const said = fin.proposal.reply; const first = extras.shift(); first.reply = [said, first.reply].filter(Boolean).join(' '); fin.proposal = first; fin.state = { mode: 'confirming', kind: first.kind, draft: first.fields, asked: [], skipped: [], field: null, questions: 0 }; }
   // contact given for a known guest → propose saving it too
   const dc = detectContact(lastText, ctx); if (dc && fin.proposal.kind !== 'remember_contact') extras.push({ kind: 'remember_contact', reply: '', summary: summarize('remember_contact', dc.fields, ctx), done: true, confidence: 1, question: null, fields: dc.fields, field_sources: [], unresolved: [] });
   return respond(fin.proposal, fin.state, usage, extras);
@@ -642,7 +645,7 @@ export default {
     const h = cors(env, req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     const url = new URL(req.url);
-    if (url.pathname === '/health') return json({ ok: true, v: 60, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
+    if (url.pathname === '/health') return json({ ok: true, v: 61, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
     if (req.method !== 'POST') return json({ error: 'Use POST' }, 405, h);
     if (!['/ai/chat', '/ai/intake', '/ai/transcribe'].includes(url.pathname)) return json({ error: 'Not found' }, 404, h);
     // fix 16: refuse other websites before anything else happens

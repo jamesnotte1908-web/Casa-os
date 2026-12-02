@@ -642,7 +642,7 @@ export default {
     const h = cors(env, req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     const url = new URL(req.url);
-    if (url.pathname === '/health') return json({ ok: true, v: 59, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
+    if (url.pathname === '/health') return json({ ok: true, v: 60, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
     if (req.method !== 'POST') return json({ error: 'Use POST' }, 405, h);
     if (!['/ai/chat', '/ai/intake', '/ai/transcribe'].includes(url.pathname)) return json({ error: 'Not found' }, 404, h);
     // fix 16: refuse other websites before anything else happens

@@ -1,14 +1,14 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?v1jec5ck9d';
+import { html } from './h.js?vynkls1plc';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?v1jec5ck9d';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v1jec5ck9d';
-import { clashesFor, ClashSheet } from './forms.js?v1jec5ck9d';
-import * as db from './db.js?v1jec5ck9d';
-import * as ai from './ai.js?v1jec5ck9d';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v1jec5ck9d';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v1jec5ck9d';
-import { depositsOn, depositOf, depositReceived, depositSettled } from './deposits.js?v1jec5ck9d';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vynkls1plc';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vynkls1plc';
+import { clashesFor, ClashSheet } from './forms.js?vynkls1plc';
+import * as db from './db.js?vynkls1plc';
+import * as ai from './ai.js?vynkls1plc';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vynkls1plc';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vynkls1plc';
+import { depositsOn, depositOf, depositReceived, depositSettled } from './deposits.js?vynkls1plc';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;

@@ -26,9 +26,10 @@ test('which money in a sentence is the security deposit, and which is not', () =
     ['Got the 7,000 balance by transfer and the 5,000 security deposit in cash', 7000, 'record_payment', null],
     ['Got the 7,000 balance by transfer and the 5,000 security deposit in cash', 5000, 'record_payment', { step: 'received' }],
     ['Got 12,000 from the Smiths: 10,000 rent and 2,000 security deposit', 12000, 'record_payment', { other: 2000 }],
-    ['Gave the Smiths their security deposit back', 5000, 'create_expense', { step: 'returned', backEuros: 5000, keptEuros: 0 }],
-    ['Gave the Smiths 4000 of their security deposit back and kept 1000 for the broken table', 1000, 'record_payment', { step: 'returned', backEuros: null, keptEuros: 1000 }],
-    ['Gave the Smiths 4000 of their security deposit back and kept 1000 for the broken table', 4000, 'create_expense', { step: 'returned', backEuros: 4000, keptEuros: 1000 }],
+    // what was kept is worked out from what the stay holds (finalize), never guessed as 0
+    ['Gave the Smiths their security deposit back', 5000, 'create_expense', { step: 'returned', backEuros: 5000, keptEuros: null, keptNote: null }],
+    ['Gave the Smiths 4000 of their security deposit back and kept 1000 for the broken table', 1000, 'record_payment', { step: 'returned', backEuros: null, keptEuros: 1000, keptNote: 'broken table' }],
+    ['Gave the Smiths 4000 of their security deposit back and kept 1000 for the broken table', 4000, 'create_expense', { step: 'returned', backEuros: null, keptEuros: 1000, keptNote: 'broken table' }],
     ['Got 5000 from the Smiths, the security deposit comes next week', 5000, 'record_payment', null],
     ['The Smiths paid the security deposit. 5000 cash.', 5000, 'record_payment', { step: 'received' }],
     ['Recibí la fianza de los García, 3.000 en efectivo', 3000, 'record_payment', { step: 'received' }],
@@ -38,7 +39,28 @@ test('which money in a sentence is the security deposit, and which is not', () =
     // a plain "deposit" is the first part of the rent; the security company is not a deposit
     ['Got the deposit from the Smiths, 3000', 3000, 'record_payment', null],
     ['Paid the security company 300 for the alarm', 300, 'create_expense', null],
-    ['Got 3000 from Mr Borg', 3000, 'record_payment', null]
+    ['Got 3000 from Mr Borg', 3000, 'record_payment', null],
+    // found by a review (2 December 2026): money said beside a deposit remark is not the deposit; when it cannot be told, ask
+    ['Got 85,000 from Ibiza Luxury Villas for the Smiths, the agency holds the security deposit', 85000, 'record_payment', { unsure: true }],
+    ['Recibí 50.000 de los Smith, la fianza la mandan el lunes', 50000, 'record_payment', { unsure: true }],
+    ['Got 50,000 from the Smiths, the security deposit is on its way', 50000, 'record_payment', null],
+    ['The Smiths transferred 75,000 including the 25,000 security deposit', 75000, 'record_payment', { other: 25000 }],
+    ['The Smiths transferred 75,000 including the 25,000 security deposit', 25000, 'record_payment', { step: 'received' }],
+    ['Los Smith mandaron 75.000 con la fianza incluida', 75000, 'record_payment', { unsure: true }],
+    ['Paid the glazier 1,200 for the broken table, we will take it out of the Bianchis security deposit', 1200, 'create_expense', null],
+    ['Paid the gardener 300, the Browns security deposit came in', 300, 'create_expense', null],
+    ['Paid Maria 300 cash for the cleaning and gave the Smiths their security deposit back', 300, 'create_expense', null],
+    ['Paid the locksmith 250 to open the security deposit box', 250, 'create_expense', null],
+    ['Gave the Rossis 20,000 of their 25,000 security deposit back by transfer', 20000, 'create_expense', { step: 'returned', backEuros: 20000, keptEuros: null, keptNote: null }],
+    ['Gave the Rossis their security deposit back minus 1,200 for the broken table', 23800, 'create_expense', { step: 'returned', backEuros: null, keptEuros: 1200, keptNote: 'broken table' }],
+    ['Smiths paid the 25k security deposit in cash, I will give it back when they leave', 25000, 'record_payment', { step: 'received' }],
+    ['We gave the Smith family their damage deposit back', 25000, 'record_payment', { step: 'returned', backEuros: 25000, keptEuros: null, keptNote: null }],
+    ['Received 25,000 from the Smiths, security deposit', 25000, 'record_payment', { step: 'received' }],
+    ['Got 50,000 from the Smiths by transfer, and their security deposit came in too', 50000, 'record_payment', { unsure: true }],
+    ['Got 30,000 from Mr Caution by transfer', 30000, 'record_payment', null],
+    ['De borg van 25.000 is binnen', 25000, 'record_payment', { step: 'received' }],
+    ['Mietkaution von 25.000 € erhalten', 25000, 'record_payment', { step: 'received' }],
+    ['Ha arribat la fiança dels Smith, 25.000', 25000, 'record_payment', { step: 'received' }]
   ];
   for (const [text, euros, kind, want] of cases) assert.deepEqual(securityDepositRead(text, euros, kind), want, text + ' / ' + euros);
 });
@@ -69,7 +91,7 @@ test('given back after the guests left: the stay that still holds the deposit is
   assert.ok(!ctxOf(STAYS.map(b => b.id === 'b2' ? Object.assign({}, b, { deposit_returned_on: '2026-07-17' }) : b), true).stays.some(s => s.id === 'b2'), 'once settled it is not');
   const p = run('create_expense', { vendor: 'Rossi family', amount: 25000, house_id: 'h2', method: 'transfer', category: 'other' }, 'Gave the Rossis their security deposit back, 25,000 by transfer', true);
   assert.equal(p.kind, 'security_deposit');
-  assert.deepEqual([p.fields.deposit_step, p.fields.amount, p.fields.kept, p.fields.booking_id], ['returned', 25000, 0, 'b2']);
+  assert.deepEqual([p.fields.deposit_step, p.fields.amount, p.fields.kept, p.fields.booking_id], ['returned', 25000, 0, 'b2'], 'all 25,000 held went back: nothing kept');
   assert.equal(p.fields.vendor, undefined); assert.equal(p.fields.category, undefined);
 });
 
@@ -134,4 +156,43 @@ test('given back with part kept: the stay is settled and the reason is kept', as
   const b = app.db.bookings.find(x => x.id === 's2');
   assert.deepEqual([b.deposit_returned_on, b.deposit_returned_cents, b.deposit_kept_cents, b.deposit_kept_note], [T, 2380000, 120000, 'broken glass table']);
   assert.equal(app.db.expenses.length, 0, 'not an expense');
+});
+
+test('a rent payment said beside a deposit remark keeps its card, or the app asks; nothing is dropped as a deposit (review, 2 December 2026)', () => {
+  const said = 'Got 85,000 from Ibiza Luxury Villas for the Smiths, the agency holds the security deposit';
+  for (const deposits of [false, true]) {
+    const p = run('record_payment', { guest_name: 'Smith family', amount: 85000, booking_id: 'b1', method: 'transfer', payment_label: 'Balance' }, said, deposits);
+    assert.equal(p.kind, 'answer'); assert.match(p.reply, /^Is the 85000 € rent, or the security deposit\?$/);
+  }
+  const q = run('record_payment', { guest_name: 'Smith family', amount: 50000, booking_id: 'b1', method: 'transfer', payment_label: 'Balance' }, 'Got 50,000 from the Smiths, the security deposit is on its way', false);
+  assert.equal(q.kind, 'record_payment'); assert.equal(q.fields.amount, 50000);
+  const g = run('create_expense', { vendor: 'Glazier', amount: 1200, house_id: 'h1', category: 'maintenance_repairs', method: 'cash' }, 'Paid the glazier 1,200 for the broken table, we will take it out of the Smiths security deposit', true);
+  assert.equal(g.kind, 'create_expense'); assert.equal(g.fields.vendor, 'Glazier');
+});
+
+test('given back in part: what was kept follows from what the stay holds, and the reason said is kept (review, 2 December 2026)', () => {
+  const p = run('create_expense', { vendor: 'Rossi family', amount: 20000, house_id: 'h2', method: 'transfer' }, 'Gave the Rossis 20,000 of their 25,000 security deposit back by transfer', true);
+  assert.equal(p.kind, 'security_deposit');
+  assert.deepEqual([p.fields.deposit_step, p.fields.amount, p.fields.kept, p.fields.booking_id], ['returned', 20000, 5000, 'b2']);
+  assert.equal(p.question && p.question.field, 'kept_note', 'the reason is asked before the card');
+  const r = run('create_expense', { vendor: 'Rossi family', amount: 25000, house_id: 'h2' }, 'Returned the 25,000 security deposit to the Rossis, kept 2,000 for the broken glass table', true);
+  assert.deepEqual([r.fields.kept, r.fields.kept_note], [2000, 'broken glass table']);
+  assert.equal(r.fields.amount, null, 'the card works out what went back from what is held');
+  assert.equal(r.question, null, 'the reason was said: not asked again');
+});
+
+test('answering "security deposit" to "What is it for?" keeps the amount and the way it was paid (review, 2 December 2026)', () => {
+  const ctx = ctxOf(STAYS, true);
+  const state = { mode: 'gathering', kind: 'record_payment', draft: { guest_name: 'Smith family', booking_id: 'b1', amount: 20000, method: 'transfer', house_id: 'h1' }, asked: ['payment_label'], skipped: [], field: 'payment_label', questions: 1 };
+  const p = finalize({ kind: 'record_payment', fields: {}, reply: '', summary: '' }, state, ctx, [{ role: 'user', text: 'Got 20,000 from the Smiths by transfer' }, { role: 'assistant', text: 'What is it for?' }, { role: 'user', text: 'security deposit' }], {}).proposal;
+  assert.equal(p.kind, 'security_deposit');
+  assert.deepEqual([p.fields.amount, p.fields.method], [20000, 'transfer']);
+});
+
+test('right after the app said a security deposit is still to come, "the deposit arrived" is that deposit (review, 2 December 2026)', () => {
+  const thread = [{ role: 'user', text: "The Smiths' security deposit of 25,000 comes next week" }, { role: 'assistant', text: 'A security deposit is not rent, so I have not recorded it as money received. Tell me when it arrives.' }, { role: 'user', text: 'The deposit arrived, 25,000 by transfer' }];
+  const p = finalize({ kind: 'record_payment', fields: { guest_name: 'Smith family', booking_id: 'b1', amount: 25000, method: 'transfer', payment_label: 'Deposit' }, reply: '', summary: '' }, idleState(), ctxOf(STAYS, true), thread, {}).proposal;
+  assert.equal(p.kind, 'security_deposit'); assert.equal(p.fields.amount, 25000);
+  const fresh = finalize({ kind: 'record_payment', fields: { guest_name: 'Smith family', booking_id: 'b1', amount: 25000, method: 'transfer', payment_label: 'Deposit' }, reply: '', summary: '' }, idleState(), ctxOf(STAYS, true), user('The deposit arrived, 25,000 by transfer'), {}).proposal;
+  assert.equal(fresh.kind, 'record_payment', 'without that, a plain "deposit" is still the first part of the rent');
 });

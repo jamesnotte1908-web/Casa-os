@@ -18,7 +18,7 @@ import { toolMoney, moneyCandidates, NUMBER_WORDS } from '../../site/assistant/m
 import { addDays, diffDays, resolvePeriod } from '../../site/assistant/dates.js';
 import { LIMITS, SERVICE_STATUS, EVENT_STATUS, REQUEST_STATUS, PREP_STATUS } from '../../site/assistant/constants.js';
 import { fold, isUuid, remember, resolveVilla, villaNamed, stayLabel } from './tools.js';
-import { sameName, agencyMatch, bookingPoints, linePoints, receivedText } from './documents.js';
+import { sameName, namesInFull, agencyMatch, agencyReceived, bookingPoints, linePoints, staysNamedBy, receivedText, pendingCards } from './documents.js';
 import { say } from './strings.js';
 
 const no = text => ({ reject: text });
@@ -60,8 +60,9 @@ function rateAmounts(ctx) {
   for (const m of t.matchAll(new RegExp(NUM + '\\s*(?:€|euros?|eur)?\\s*(?:per|a|each|every|por|cada|la|par|pro|je|/)\\s*(night|noche|nuit|nacht|week|semana|semaine|woche)', 'g'))) for (const c of moneyCandidates(m[1])) out[/^(night|noche|nuit|nacht)$/.test(m[2]) ? 'night' : 'week'].add(c);
   return out;
 }
-// Amounts the owner called a security deposit (held against damage and given back): never rent received.
-const SECURITY = '(?:security deposit|damage deposit|breakage deposit|refundable deposit|deposit against damages?|fianza|deposito de garantia|deposito de seguridad|caution|depot de garantie|kaution)';
+// Amounts the owner called a security deposit (held against damage and given back): never rent received. Also the way a
+// bank statement abbreviates it ("SECURITY DEP", "SEC DEP", "DEP GARANTIA", "DEVOLUCION FIANZA", "DEPOSIT BACK").
+const SECURITY = '(?:security deposit|security dep\\b|sec\\.? dep(?:osit)?\\b|damage deposit|breakage deposit|refundable deposit|deposit against damages?|deposit back|refund(?:ed)? (?:of )?(?:the )?deposit|deposit refund|devolucion (?:de (?:la )?)?fianza|fianza|deposito de garantia|dep\\.? (?:de )?garantia|deposito de seguridad|caution|depot de garantie|kaution)';
 function securityAmounts(ctx) {
   const t = plainWords(ctx); if (!new RegExp(SECURITY).test(t)) return null;
   const near = new Set();
@@ -122,7 +123,7 @@ function stayDoc(ctx, v, before) {
 // A stay card from a booking document: who, when and where as read; every amount the reading's, in the role it was read
 // for, or the owner's own; confirmed only when the document says so. What the model leaves out is filled from the reading
 // (for a change: on the photo itself, what differs from the stay). Returns a refusal, or null.
-function docStayValues(ctx, D, v, before) {
+async function docStayValues(ctx, D, v, before) {
   const B = D.reading.booking, said = ownerAmounts(ctx), strict = !D.carried;
   const warn = D.warnings = [];
   if (D.used) return 'This booking document already has its stay card. One document, one stay card.';
@@ -130,6 +131,19 @@ function docStayValues(ctx, D, v, before) {
   if (!B.guest && strict && (before || !nameSaid(ctx, v.guest))) return 'The guest\'s name could not be read on the document, so it cannot be matched to a stay or a guest. Ask the owner who the booking is for; never guess it.';
   if (before) {
     if (B.guest && !sameName(B.guest, before.guest_name)) return 'This document is about ' + B.guest + (B.arrival ? ', ' + B.arrival + ' to ' + B.departure : '') + ', not about ' + before.guest_name + '. Change only the stay the document is about (look it up by the guest\'s name); if there is none, propose it as a new stay.';
+    // One shared word ("Smith") is not the same guest, and the same family in another season is another stay: the stay's
+    // guest must be named in full (by the document, or by the owner in this message), and the dates read must be that
+    // stay's, unless the owner himself names that stay: he names the guest, and it is that guest's only stay that has not
+    // ended (the document then moves its dates, and the card shows it).
+    const fullName = namesInFull(B.guest || '', before.guest_name) || namesInFull(ctx.ownerText || '', before.guest_name);
+    const sameDates = !!B.arrival && !!B.departure && B.arrival === before.arrival && B.departure === before.departure;
+    let ownerStay = fullName && !sameDates && namedNow(ctx, before.guest_name) && String(before.departure) >= ctx.today;
+    if (ownerStay) {
+      const theirs = (await ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { query: before.guest_name, limit: 10, today: ctx.today } })).rows
+        .filter(s => s.kind === 'stay' && s.departure >= ctx.today && namesInFull(s.guest, before.guest_name) && namesInFull(before.guest_name, s.guest));
+      ownerStay = !theirs.some(s => s.id !== before.id);
+    }
+    if (!fullName || !(sameDates || ownerStay)) return 'This document is about ' + (B.guest || 'a guest whose name is not read') + (B.arrival || B.departure ? ', ' + (B.arrival || 'arrival not read') + ' to ' + (B.departure || 'departure not read') : ' (its dates are not read)') + '. The stay of ' + before.guest_name + ', ' + before.arrival + ' to ' + before.departure + ', is ' + (fullName ? 'on other dates' : 'another guest') + ': do not change it from this document. If the owner means that stay, ask him; if this booking is not in the records yet, propose it as a new stay.';
     const other = strict ? Object.keys(v).filter(k => !DOC_STAY_FIELDS.includes(k)) : [];
     if (other.length) return 'From a booking document only what it shows can be changed (' + DOC_STAY_FIELDS.join(', ') + '), not ' + other.join(', ') + '.';
   } else if (B.guest && !sameName(B.guest, v.guest) && !nameSaid(ctx, v.guest)) return 'The guest on the document is ' + B.guest + ', not ' + v.guest + '. Use the name as read.';
@@ -145,9 +159,19 @@ function docStayValues(ctx, D, v, before) {
     const nv = v.villa !== undefined ? resolveVilla(ctx, v.villa) : null;
     if (nv && nv.id !== B.villa_id && !ownerNamedVilla(ctx, nv.id)) return 'The document is for ' + villaName(ctx, B.villa_id) + ', not ' + nv.name + '. Use the villa as read, or ask the owner.';
     if (v.villa === undefined && (!before || before.house_id !== B.villa_id)) v.villa = B.villa_id;
-  } else if (B.villa && !before) warn.push('The document names the property "' + B.villa + '", which is not one of your villas by name.');
+  } else if (B.villa && !before) {
+    // a property that is none of his villas: the chat's villa (or one the model picks) would be a guess. Only his own
+    // words in this message choose one: on the photo, what he wrote with it; carried over the question, his answer.
+    const target = v.villa !== undefined ? resolveVilla(ctx, v.villa) : ctx.chatVilla;
+    const said = fold(ctx.ownerText);
+    const named = !!target && [target.name, target.short_name].filter(Boolean).some(n => { const f = fold(n); return f.length >= 3 && (' ' + said + ' ').includes(' ' + f + ' '); });
+    if (!named) return 'The document names the property "' + B.villa + '", which is not one of the owner\'s villas. Do not put this stay in ' + (target ? target.name : 'one of his villas') + ' or any other villa yourself. Call ask_choice asking which of his villas it is for, with these options: ' + ctx.pre.villas.map(x => x.name).join(' | ') + '.';
+    warn.push('The document names the property "' + B.villa + '", which is not one of your villas by name.');
+  }
   // the rent: the total for the stay, as read. "Net to owner" is never the rent; a figure not read is asked, never worked out.
   const fill = (key, read, same) => { if (v[key] === undefined && read !== null && read !== undefined && (!before || (strict && !same))) v[key] = read; };
+  // a change of dates on the document shows on the card (only possible above when the owner named that stay)
+  if (before) { fill('arrival', B.arrival, before.arrival === B.arrival); fill('departure', B.departure, before.departure === B.departure); }
   if (v.rent_per_night !== undefined || v.rent_per_week !== undefined) {
     if (!said.has(v.rent_per_night) && !said.has(v.rent_per_week)) return 'A booking document gives the total rent. Leave rent_per_night and rent_per_week out and set rent to ' + (B.rent !== null ? toolMoney(B.rent).replace(' EUR', '') + ', the rent as read.' : 'the total rent, which you must ask the owner for: it is not read.');
   } else {
@@ -157,7 +181,7 @@ function docStayValues(ctx, D, v, before) {
   if (v.rent !== undefined && v.rent !== B.rent && !said.has(v.rent)) {
     const rent = B.rent !== null ? toolMoney(B.rent).replace(' EUR', '') : null;
     if (B.net_to_owner !== null && v.rent === B.net_to_owner) return eur(v.rent) + ' is the NET TO OWNER on the document: what is left after the agency\'s commission. It is never the rent. The rent is the total the guest pays: ' + (rent ? rent + '. Call propose_stay again with rent ' + rent + '.' : 'it is not read, so ask the owner for it.');
-    if (B.received.some(l => l.amount === v.rent) || B.due.some(l => l.amount === v.rent)) return eur(v.rent) + ' is one payment of the rent on the document, not the rent. The rent is the total for the stay: ' + (rent || 'not read, so ask the owner for it') + '.';
+    if (B.received.concat(B.future || [], B.due).some(l => l.amount === v.rent)) return eur(v.rent) + ' is one payment of the rent on the document, not the rent. The rent is the total for the stay: ' + (rent || 'not read, so ask the owner for it') + '.';
     return 'The rent ' + eur(v.rent) + ' is not the rent on the document (' + (rent ? rent : 'it is not read') + ') and the owner did not say it. Use the rent as read, or ask the owner.';
   }
   if (v.rent !== undefined && v.rent === B.rent) vouch(ctx, v.rent);
@@ -194,17 +218,24 @@ function paymentDoc(ctx, v) {
   const A = ctx.turn.attachment, L = ctx.turn.lastDoc;
   const src = A ? ((A.reading.kind === 'booking' || A.reading.kind === 'payment') ? A : null) : L;
   if (!src) return null;
-  const R = src.reading, strict = src === A && !A.carried;
-  const lines = R.kind === 'booking' ? R.booking.received : R.money_in;
+  const R = src.reading, strict = src === A && !A.carried, last = src === L;
+  // the money an agency's booking document shows as received is the agency's: refused (for the last photo only once it
+  // is known that the document, not the owner's own words about that stay, is why: payment() decides)
+  if (R.kind === 'booking' && agencyReceived(R.booking) && R.booking.received.some(l => l.amount === v.amount)) return { src, R, strict, last, index: -1, line: null, refuse: agencyMoney(R.booking, v.amount) };
+  const lines = R.kind === 'booking' ? (agencyReceived(R.booking) ? [] : R.booking.received) : R.money_in;
   src.usedLines = src.usedLines || new Set();
   const said = ownerAmounts(ctx).has(v.amount);
   let index = lines.findIndex((l, i) => l.amount !== null && l.amount === v.amount && !src.usedLines.has(i));
   // the owner gave the amount of the one line whose amount could not be read
   if (index < 0 && said && src !== L) { const open = lines.map((l, i) => i).filter(i => lines[i].amount === null && !src.usedLines.has(i)); if (open.length === 1) index = open[0]; }
+  // money the document dates after today has not arrived: never recorded from it
+  const later = index < 0 ? (R.kind === 'booking' ? R.booking.future || [] : R.future_in || []).find(l => l.amount === v.amount && l.date > ctx.today) : null;
+  if (later) return { src, R, strict, last, index: -1, line: null, refuse: eur(v.amount) + ' is dated ' + later.date + ', after today (' + ctx.today + '): dated in the future, not received yet. Make no payment card from this document; tell the owner in one sentence that it can be recorded once the money has arrived (a bank line or a transfer advice with that day).' };
   if (index < 0 && !strict) return null;
   if (index < 0 && !said) return { refuse: notOnDocument(R, v.amount) };
-  return { src, R, strict, last: src === L, index, line: index >= 0 ? lines[index] : null };
+  return { src, R, strict, last, index, line: index >= 0 ? lines[index] : null };
 }
+const agencyMoney = (B, cents) => eur(cents) + ' is money the document shows the AGENCY (' + B.agency + ') received from the guest: it is not money the owner received, so no payment is recorded from it. Make no card. Tell the owner in one sentence: record what the agency paid you (its payout or the bank line), for example by photographing the agency\'s payout note.';
 function notOnDocument(R, cents) {
   const listed = ls => ls.filter(l => l.amount !== null).map(l => eur(l.amount) + (l.date ? ' on ' + l.date : '')).join('; ') || 'none with a readable amount';
   if (R.kind === 'payment') {
@@ -213,29 +244,43 @@ function notOnDocument(R, cents) {
     if (R.payout && R.payout.rent === cents) return eur(cents) + ' is the rent before the agency kept its commission, not the money that arrived. The payment is what was paid: ' + (R.payout.paid !== null ? eur(R.payout.paid) : 'see the lines of money received') + '.';
     return eur(cents) + ' is not an amount of money received on this document. Its money received: ' + listed(R.money_in) + '. Use one of these amounts; money the document does not show cannot be recorded from it.';
   }
-  const B = R.booking;
-  if (B.rent !== null && B.rent === cents) return eur(cents) + ' is the rent of the stay, not money received. The document shows as received: ' + listed(B.received) + '.';
-  return eur(cents) + ' is not money the document shows as received (' + listed(B.received) + '). Money still to be paid is terms, not a payment.';
+  const B = R.booking, got = agencyReceived(B) ? 'none: what it shows as received went to the agency' : listed(B.received);
+  if (B.rent !== null && B.rent === cents) return eur(cents) + ' is the rent of the stay, not money received. The document shows as received: ' + got + '.';
+  return eur(cents) + ' is not money the document shows as received (' + got + '). Money still to be paid is terms, not a payment.';
 }
-// does the document point to this stay? A booking document by the guest and the dates, a line of money by its payer or reference
-function docPointsTo(P, stay) {
-  if (P.R.kind === 'booking') return bookingPoints(P.R.booking, stay);
-  return P.line ? linePoints(P.line, stay) : P.R.money_in.some(l => linePoints(l, stay));
+// Does the document point to this stay? A booking document by the guest named in full and both dates, a line of money by
+// its payer or reference naming the guest in full, and no other saved stay. { ok } or { ok: false, several: [stays] }.
+async function docPointsTo(ctx, P, stay, id) {
+  if (P.R.kind === 'booking') return { ok: bookingPoints(P.R.booking, stay) };
+  const lines = (P.line ? [P.line] : P.R.money_in).filter(l => linePoints(l, stay));
+  let several = null;
+  for (const l of lines) {
+    const named = await staysNamedBy(ctx, l);
+    if (!named.some(s => s.id !== id)) return { ok: true };
+    several = several || { line: l, stays: named.some(s => s.id === id) ? named : named.concat([Object.assign({ id, guest: stay.guest_name, villa: villaName(ctx, stay.house_id), arrival: stay.arrival, departure: stay.departure })]) };
+  }
+  return { ok: false, several };
 }
-function notPointed(P, before) {
-  if (P.R.kind === 'booking') { const B = P.R.booking; return 'This document is about ' + (B.guest || 'another guest') + (B.arrival ? ', ' + B.arrival + ' to ' + B.departure : '') + ', not about the stay of ' + before.guest_name + '. Money it shows can only go on the stay it is about. If the owner means another stay, ask him.'; }
+function notPointed(P, before, several) {
+  if (several) { const l = several.line; return 'This money is from ' + (l.payer || 'a payer that is not printed') + (l.reference ? ', reference ' + l.reference : '') + ', and that names more than one saved stay: ' + several.stays.map(s => stayLabel(s)).join('; ') + '. Do not choose: call ask_choice asking the owner which stay it is for, with one option per stay.'; }
+  if (P.R.kind === 'booking') { const B = P.R.booking; return 'This document is about ' + (B.guest || 'another guest') + (B.arrival && B.departure ? ', ' + B.arrival + ' to ' + B.departure : ' (its dates are not read)') + ': it does not show that it is the stay of ' + before.guest_name + ', ' + before.arrival + ' to ' + before.departure + ' (that needs the guest named in full and that stay\'s dates). Money it shows can only go on the stay it is about. If the owner means that stay, ask him.'; }
   const l = P.line || {};
   return 'This money is from ' + (l.payer || 'a payer that is not printed') + (l.reference ? ', reference ' + l.reference : '') + ': neither names ' + before.guest_name + '. Put it on the stay that the payer or the reference names (look it up with find_stays), or ask the owner which stay it is for.';
 }
 // a word of this name in what he wrote in THIS message
 const namedNow = (ctx, name) => { const said = ' ' + fold(ctx.ownerText) + ' '; return fold(name).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !FILLER.has(w)).some(w => said.includes(' ' + w + ' ') || said.includes(' ' + w + 's ')); };
 // After "add 50,000", when the last document he photographed is about this stay but shows other money: say what it showed.
+// (Those figures may then be quoted in this turn's reply: ctx.turn.docQuoted.)
+const quote = (ctx, cents) => { if (Number.isSafeInteger(cents)) (ctx.turn.docQuoted = ctx.turn.docQuoted || new Set()).add(cents); };
 function lastDocHint(ctx, before, cents) {
   const A = ctx.turn.attachment, S = A ? (A.carried ? A : null) : ctx.turn.lastDoc;
   if (!S || (S.reading.kind !== 'booking' && S.reading.kind !== 'payment')) return '';
-  const R = S.reading, lines = R.kind === 'booking' ? R.booking.received : R.money_in.filter(l => linePoints(l, before));
+  const R = S.reading, lines = (R.kind === 'booking' ? R.booking.received : R.money_in.filter(l => linePoints(l, before))).filter(l => l.amount !== null);
   if (!lines.length || (R.kind === 'booking' && !bookingPoints(R.booking, before))) return '';
-  return ' The last document he photographed (' + (R.what || 'a ' + R.kind + ' document') + ') shows as received for this stay: ' + lines.filter(l => l.amount !== null).map(l => eur(l.amount) + (l.date ? ' on ' + l.date : '')).join('; ') + '. ' + eur(cents) + ' is not on it, so the document does not stand for it either.';
+  lines.forEach(l => quote(ctx, l.amount));
+  const list = lines.map(l => eur(l.amount) + (l.date ? ' on ' + l.date : '')).join('; ');
+  if (R.kind === 'booking' && agencyReceived(R.booking)) return ' The last document he photographed (' + (R.what || 'a booking document') + ') shows money the AGENCY received from the guest for this stay: ' + list + '. That is not money the owner received, so the document stands for no payment; what the agency paid him is recorded from its payout or the bank line.';
+  return ' The last document he photographed (' + (R.what || 'a ' + R.kind + ' document') + ') shows as received for this stay: ' + list + '. ' + eur(cents) + ' is not on it, so the document does not stand for it either.';
 }
 const NEEDS_SAVED_STAY = 'A payment needs a saved stay. If the stay of this booking is not saved yet (its card is still waiting for Confirm, or there is none), do not record the money now: the app tells the owner what the document shows as received and that he can add it once the booking is confirmed. If the stay is already saved, look it up with find_stays and pass its id.';
 const DOC_NEEDS_STAY = 'Money from a document goes on the stay it belongs to, never as money that belongs to no stay. Find the stay with find_stays by the payer or the reference and pass its id as target_id. If none or several fit, ask the owner which stay it is for.';
@@ -442,7 +487,7 @@ async function stay(ctx, c) {
   if (c.action === 'create') {
     // a stay from a booking document he photographed: its figures, checked against the reading, before anything else
     const D = stayDoc(ctx, v, null);
-    if (D) { const bad = docStayValues(ctx, D, v, null); if (bad) return no(bad); }
+    if (D) { const bad = await docStayValues(ctx, D, v, null); if (bad) return no(bad); }
     const villa = villaFor(ctx, v, false);
     if (villa.reject) {
       // No villa yet. If this guest already has a stay coming up, the owner is almost certainly changing that one:
@@ -538,7 +583,9 @@ async function stay(ctx, c) {
     if (D) {
       warnings.push(...D.warnings);
       const got = D.reading.booking.received.filter(l => l.amount !== null);
-      if (got.length) warnings.push('The document shows rent already received: ' + receivedText(got) + '. It can be added once this booking is saved.');
+      if (got.length) warnings.push(agencyReceived(D.reading.booking)
+        ? 'The document shows rent the agency received from the guest: ' + receivedText(got) + '. That is not money you received: record what the agency pays you (its payout or the bank line) when it arrives.'
+        : 'The document shows rent already received: ' + receivedText(got) + '. It can be added once this booking is saved.');
       return { table: null, target: null, before: null, patch, rows, warnings, subject: v.guest + ' · ' + villaName(ctx, villa.id), fromDoc: true, onStored: () => { D.used = true; D.created = true; } };
     }
     return { table: null, target: null, before: null, patch, rows, warnings, subject: v.guest + ' · ' + villaName(ctx, villa.id) };
@@ -555,7 +602,7 @@ async function stay(ctx, c) {
   // update
   // from a booking document: only the stay it is about, only what it shows, each figure as read
   const D = stayDoc(ctx, v, before);
-  if (D) { const bad = docStayValues(ctx, D, v, before); if (bad) return no(bad); }
+  if (D) { const bad = await docStayValues(ctx, D, v, before); if (bad) return no(bad); }
   const patch = {}, rows = [], warnings = [];
   const set = (key, col, type, val, shownOld, shownNew) => { if (val === undefined) return; const old = before[col] === undefined ? null : before[col]; if (JSON.stringify(old) === JSON.stringify(val)) return; patch[col] = val; rows.push(row(tool, key, type, shownOld === undefined ? old : shownOld, shownNew === undefined ? val : shownNew)); };
   if (v.villa !== undefined) { const nv = resolveVilla(ctx, v.villa); if (!nv) return no('villa must be a villa id from the list of villas.'); set('villa', 'house_id', 'ref', nv.id, villaName(ctx, before.house_id), nv.name); }
@@ -607,7 +654,8 @@ async function payment(ctx, c) {
   if (c.action === 'record') {
     // money from a document he photographed: only an amount of its money received, each line once, on the stay it names
     let P = paymentDoc(ctx, v);
-    if (P && P.refuse) return no(P.refuse);
+    // (a refusal from the last photo waits until it is known that the owner did not name the stay himself)
+    if (P && P.refuse && (!P.last || !c.targetId)) return no(P.refuse);
     if (P && !c.targetId) return no(P.strict && P.R.kind === 'booking' ? NEEDS_SAVED_STAY : DOC_NEEDS_STAY);
     // a line whose payer or reference calls it a security deposit (fianza, caution, Kaution): held and given back, never rent
     if (P && P.line && new RegExp(SECURITY).test(fold([P.line.payer, P.line.reference].filter(Boolean).join(' ')))) return no('The document calls this money a SECURITY deposit (' + (P.line.reference || P.line.payer) + '): money held against damage and given back. It is not rent and must not be recorded as money received for the stay, or the stay would look paid. Make no payment card; tell the owner in one sentence that the app keeps the amount of a security deposit on the stay (propose_stay update, deposit) and ask whether he wants that.');
@@ -620,12 +668,15 @@ async function payment(ctx, c) {
       if (v.label === undefined && P.line.label) v.label = P.line.label;
       return null;
     };
-    if (P && P.line && P.line.amount === v.amount) vouch(ctx, v.amount);
-    // (the last photo of the chat a few messages later: only once it is known that the document, not his own words, is why)
+    // The document stands for the amount of the line this card records, and only while the document is why: on the photo
+    // (or carried over its question) at once; for the last photo of the chat a few messages later only once it is known
+    // that he did not name the stay himself (below), and then only for the line being dated as read.
+    const docLine = !!(P && P.line && P.line.amount === v.amount);
+    if (docLine && !P.last) vouch(ctx, v.amount);
     if (P && P.line && !P.last) { const off = applyLine(); if (off) return no(off); }
     let date = v.date || ctx.today;
     if (date > ctx.today) return no('A payment that was received cannot be dated in the future (' + date + '). Leave the date out for today.');
-    const bad = moneyCheck(ctx, [['amount', v.amount]], LIMITS.maxRentCents); if (bad) return no(bad);
+    if (!(P && P.last)) { const bad = moneyCheck(ctx, [['amount', v.amount]], LIMITS.maxRentCents); if (bad) return no(bad); }
     if (REFUND_RE.test(plainWords(ctx))) return no('The owner is talking about money he gave BACK to a guest. That is not money received and must not be recorded as a payment. Ask him in one short sentence how he wants it kept: as an expense of the villa, or taken off what the guest still owes. Make no card until he has said.');
     const security = securityAmounts(ctx);
     if (security && security.has(v.amount)) return no('The owner is talking about a SECURITY deposit of ' + eur(v.amount) + ': money held against damage and given back. It is not rent and must not be recorded as money received for the stay, or the stay would look paid. Put the amount on the stay instead (propose_stay, action update, deposit=...), and tell him in one sentence that the app keeps the amount of the security deposit on the stay but does not yet track when it is held or returned.');
@@ -640,13 +691,29 @@ async function payment(ctx, c) {
       // On the photo itself, only his words in this message count beside it (a name from an earlier matter does not).
       const named = n => P && P.strict ? namedNow(ctx, n) : nameSaid(ctx, n);
       const ownerNamed = named(before.guest_name) || !!(agencyName && named(agencyName));
-      if (!ownerNamed && !(P && docPointsTo(P, before)))
-        return no(P && P.strict ? notPointed(P, before) : 'The owner did not mention ' + before.guest_name + ' in his recent messages, so this money cannot be put on that stay. Ask him who paid: call ask_choice with the likely stays as options (written "guest · villa · dates"), or ask in one short sentence.' + lastDocHint(ctx, before, v.amount));
+      const points = !ownerNamed && P ? await docPointsTo(ctx, P, before, c.targetId) : null;
+      if (!ownerNamed && !(points && points.ok))
+        return no(P && (P.strict || (points && points.several)) ? notPointed(P, before, points && points.several) : 'The owner did not mention ' + before.guest_name + ' in his recent messages, so this money cannot be put on that stay. Ask him who paid: call ask_choice with the likely stays as options (written "guest · villa · dates"), or ask in one short sentence.' + lastDocHint(ctx, before, v.amount));
       if (P && P.last) {
         // The last photo a few messages later. When he named the stay himself ("the Rossis paid another 36,000 today"),
-        // these are his words, not the document's: the document neither dates nor blocks them.
+        // these are his words, not the document's: the document neither dates, vouches for nor blocks them.
         if (ownerNamed) P = null;
-        else { const off = applyLine(); if (off) return no(off); date = v.date || ctx.today; if (date > ctx.today) return no('A payment that was received cannot be dated in the future (' + date + ').'); }
+        else {
+          if (P.refuse) return no(P.refuse);
+          const off = applyLine(); if (off) return no(off);
+          if (docLine) { vouch(ctx, v.amount); quote(ctx, v.amount); }
+          date = v.date || ctx.today; if (date > ctx.today) return no('A payment that was received cannot be dated in the future (' + date + ').');
+        }
+        const bad = moneyCheck(ctx, [['amount', v.amount]], LIMITS.maxRentCents); if (bad) return no(bad);
+      }
+      // A card for this same money from a document is already waiting (made in an earlier message, in this chat or
+      // another): a second one could be confirmed beside it.
+      if (P) {
+        const waiting = (await pendingCards(ctx)).find(p => p.tool === tool && p.action === 'record' && p.target_id === c.targetId && p.patch && Number(p.patch.amount_cents) === v.amount && p.patch.received === date);
+        if (waiting) {
+          ctx.turn.alreadyThere = say(ctx.lang, 'doc_card_waiting');
+          return no('A card for this same money (' + eur(v.amount) + ' received on ' + date + ', on the stay of ' + before.guest_name + ') is already waiting for the owner from an earlier message. Make no second card: tell him in one sentence to confirm or dismiss that one.');
+        }
       }
       const lines = Array.isArray(before.payments) ? before.payments : [];
       // the same money from the same document again: said to be there, never recorded twice
@@ -710,10 +777,15 @@ async function expense(ctx, c) {
       if (outIndex < 0 && !S.carried) {
         const got = R.money_in.find(l => l.amount === v.amount);
         if (got) return no(eur(v.amount) + ' is money RECEIVED on this document' + (got.payer ? ' (from ' + got.payer + ')' : '') + ': a payment (propose_payment, on the stay it belongs to), never an expense.');
+        const later = (R.future_out || []).find(l => l.amount === v.amount);
+        if (later) return no(eur(v.amount) + ' is dated ' + later.date + ', after today (' + ctx.today + '): it has not left the account yet. Make no expense card from this document; it can be entered once it is paid.');
         if (!ownerAmounts(ctx).has(v.amount)) return no(eur(v.amount) + ' is not a line of money paid out on this document. Its lines of money paid out: ' + (R.money_out.map(l => eur(l.amount) + (l.date ? ' on ' + l.date : '') + (l.payee ? ' to ' + l.payee : '')).join('; ') || 'none') + '. Use one of these amounts, or none.');
       }
       if (outIndex >= 0) {
-        outLine = R.money_out[outIndex]; vouch(ctx, v.amount);
+        outLine = R.money_out[outIndex];
+        // a security deposit given back to a guest ("DEVOLUCION FIANZA", "DEPOSIT BACK"): money that was held, not a cost
+        if (new RegExp(SECURITY).test(fold([outLine.payee, outLine.reference].filter(Boolean).join(' ')))) return no('The document calls this money a SECURITY deposit given back (' + (outLine.reference || outLine.payee) + '): money that was held against damage and returned to the guest. It is not an expense of the villa and must not be recorded as one, or the accounts would show a cost that never was. Make no expense card; tell the owner in one sentence that the app keeps the amount of a security deposit on the stay (propose_stay update, deposit) but does not yet track when it is given back.');
+        vouch(ctx, v.amount);
         if (v.vendor === undefined && outLine.payee) v.vendor = outLine.payee;
         if (outLine.date) { if (v.date === undefined) v.date = outLine.date; else if (v.date !== outLine.date && !ownerSaidDay(ctx, v.date)) return no('The document says this money left the account on ' + outLine.date + ', not ' + v.date + '. Use the day as read.'); }
       }

@@ -6,13 +6,16 @@
 // Four kinds, and what the assistant may propose from each (worker/src/propose.js enforces it, the model is not trusted):
 //   invoice   an invoice, bill or receipt he paid        one expense, with the figures of the reading
 //   booking   a confirmation, contract or reservation    one stay card: a new stay, or an update of the stay that is
-//                                                        already there for this guest and these dates. Money it shows as
-//                                                        received only onto a stay that is already saved.
+//                                                        already there for this guest (named in full) and these dates.
+//                                                        Money it shows as received only onto a stay that is already
+//                                                        saved, and never when an AGENCY's document says so: that is the
+//                                                        guest's money paid to the agency, not the owner's.
 //   payment   proof of money he received                 one payment per line of money received, each on the stay its
-//                                                        payer or reference names; a line of money paid out only as an
-//                                                        expense, never as a payment
+//                                                        payer or reference names (and no other saved stay); a line of
+//                                                        money paid out only as an expense, never as a payment
 //   other     anything else                              no card: the assistant says what it is and asks
 // A figure that cannot be read, or that disagrees with a figure it must agree with, is left empty and named. Never repaired.
+// Money dated after today is not money received (a scheduled transfer, a payment still to come): it is named, never kept.
 import { callClaude, usageOf } from './anthropic.js';
 import { parseMoney, toolMoney, applyBps } from '../../site/assistant/money.js';
 import { isDate, diffDays } from '../../site/assistant/dates.js';
@@ -97,14 +100,30 @@ Payment: one money_in line per amount that arrived, one money_out line per amoun
 Leave a field empty when it is not printed or you cannot read it, and name it in "unreadable".`;
 
 // ------------------------------------------------------------------ checked in code
-// Text from a document is shown as data: one line, no brackets or quotes that could pass for a message of the app.
-const data = (s, n) => clean(s, n).replace(/\[/g, '(').replace(/\]/g, ')').replace(/["“”]/g, '\'');
+// Text from a document is shown as data: one line, no brackets or quotes that could pass for a message of the app, and
+// never the app's own voice ("[App, not from the owner: ...]"), whatever look-alike characters it is written in
+// (full-width letters and brackets, invisible characters between the letters).
+const APP_VOICE = /\bapp(?:\s+check)?\s*[,:;.-]?\s*not\s+from\s+the\s+owner\b\s*[:;,.]?/gi;
+const OPENERS = /[\[【〔〖〘〚⟦⟨〈《「『]/g, CLOSERS = /[\]】〕〗〙〛⟧⟩〉》」』]/g;
+function data(s, n) {
+  let t = String(s === null || s === undefined ? '' : s).normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/[\u0080-\u009f\u2028\u2029]/g, ' ');
+  for (let was = null; was !== t;) { was = t; t = t.replace(APP_VOICE, ' '); }
+  return clean(t, n).replace(OPENERS, '(').replace(CLOSERS, ')').replace(/["“”]/g, '\'');
+}
 const centsOf = (v, max) => { const c = parseMoney(clean(v, 24)); return c !== null && c > 0 && c <= (max || LIMITS.maxRentCents) ? c : null; };
 const near = (a, b) => Math.abs(a - b) <= 100;            // printed figures rounded to the euro still agree
 const LABELS = { deposit: 'Deposit', balance: 'Balance', other: 'Other' };
-// words that say a booking is confirmed, signed or paid, and words that say it is not
-const CONFIRM_RE = /\b(confirm\w*|signed|signature|firmad[oa]s?|firma\w*|sign[eé]e?s?|paid|pagad[oa]|pay[eé]e?|bestatigt|bevestigd|confermat\w*)\b/;
-const NOT_CONFIRMED_RE = /\b(not|no|un|sin|non|nicht|niet|pas|to be|please|por)\s+(yet\s+)?(confirm\w*|sign\w*|firm\w*|paid|pagad\w*)|\ba confirmer\b|\b(unconfirmed|unsigned|unpaid|pending|pendiente|en attente|option|opcion|request|solicitud|quote|presupuesto|devis|provisional)\b/;
+// Words that say a booking IS confirmed, signed or paid: past participles only. "Confirm", "signature" and "firma" are a
+// request or a noun ("Kindly confirm and sign", "Signature required"). And any word in the phrase that negates, waits or
+// asks makes it not confirmed: "Nicht bestätigt", "Pas encore confirmée", "Awaiting confirmation", "To be confirmed",
+// "Paid by 1 June" (a deadline; "Signed by both parties" is not one). Folded text: no accents, no punctuation. The French
+// "confirmé", "signé", "payé" are read with their accent: without it, "confirme" is also the Spanish "please confirm".
+const CONFIRM_RE = /\b(confirmed|confirmad[oa]s?|confirmees?|bestatigt|bevestigd|confermat[oaie]|signed|firmad[oa]s?|signees?|unterschrieben|ondertekend|paid|pagad[oa]s?|bezahlt|betaald|pagat[oaie])\b/;
+const CONFIRM_FR_RE = /(^|[^\p{L}])(confirmée?s?|signée?s?|payée?s?)(?![\p{L}])/u;
+const NOT_CONFIRMED_RE = /\b(not|nicht|niet|nog|non|pas|sin|noch|encore|ancora|todavia|yet|awaiting|await|waiting|wait|required|requires|please|kindly|bitte|favor|plait|pending|pendiente|attente|attesa|ausstehend|afwachting|tbc|tba|to be|will be|unless|until|upon|once|if|unconfirmed|unsigned|unpaid|option|opcion|request|solicitud|quote|presupuesto|devis|provisional)\b|\bno\b(?!\s+\d)|\bby\s+(?:the\s+)?(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b|end\b|tomorrow\b|return\b)/;
+// "non-refundable" says nothing about being confirmed or not
+const NOT_REFUNDABLE_RE = /\b(?:non|no|nicht)\s+(?:refundable|remboursable|reembolsable|rimborsabile|erstattbar)\b/g;
+const saysConfirmed = (printed) => { const t = fold(printed).replace(NOT_REFUNDABLE_RE, ' '); return (CONFIRM_RE.test(t) || CONFIRM_FR_RE.test(String(printed || '').toLowerCase())) && !NOT_CONFIRMED_RE.test(t); };
 
 // Names compared word by word, without titles and family words: "Mr and Mrs J. Henderson and party" is the Henderson family.
 const NAME_FILLER = new Set(['the', 'and', 'family', 'familia', 'familie', 'famille', 'famiglia', 'los', 'las', 'les', 'der', 'die', 'von', 'van', 'del', 'mr', 'mrs', 'ms', 'miss', 'mme', 'herr', 'frau', 'senor', 'senora', 'sra', 'don', 'dona', 'monsieur', 'madame', 'party', 'guest', 'guests', 'booking', 'reserva', 'transf', 'transfer', 'transferencia', 'recibida', 'received', 'deposit', 'balance', 'payment', 'pago', 'paiement', 'rent', 'alquiler', 'villa', 'casa', 'can', 'ref', 'concept', 'concepto']);
@@ -112,20 +131,40 @@ export const nameWords = s => fold(s).split(' ').filter(w => w.length >= 3 && !N
 const hasWord = (text, w) => { const t = ' ' + fold(text) + ' '; return t.includes(' ' + w + ' ') || t.includes(' ' + w + 's ') || (w.length > 4 && w.endsWith('s') && t.includes(' ' + w.slice(0, -1) + ' ')); };
 // a word of one name (three letters or more, not a title) appears as a whole word in the other
 export const sameName = (a, b) => !!a && !!b && (nameWords(a).some(w => hasWord(b, w)) || nameWords(b).some(w => hasWord(a, w)));
-// "IBIZA LUXURY S.L." is the agency Ibiza Luxury
-export const agencyMatch = (printed, name) => { const a = fold(printed), b = fold(name); return a.length >= 3 && b.length >= 3 && (a === b || (' ' + a + ' ').includes(' ' + b + ' ') || (' ' + b + ' ').includes(' ' + a + ' ')); };
+// every word of the guest's name is in this text: "Mr and Mrs J. Henderson and party" names the Henderson family, but
+// "Anna Smith" does not name James Smith, and "Smith" alone names neither
+export const namesInFull = (text, guest) => { const w = nameWords(guest); return w.length ? w.every(x => hasWord(text, x)) : (!!fold(guest) && fold(text) === fold(guest)); };
+// "IBIZA LUXURY S.L." is the agency Ibiza Luxury: the same name, or the agency's full name inside the printed one. One
+// word of an agency's name ("IBIZA", "White") is not that agency.
+export const agencyMatch = (printed, name) => { const a = fold(printed), b = fold(name); return a.length >= 3 && b.length >= 3 && (a === b || (' ' + a + ' ').includes(' ' + b + ' ')); };
 const guestOf = stay => stay.guest !== undefined ? stay.guest : stay.guest_name;
-// a booking document is about this stay: the guest's name, and the dates when they were read
-export const bookingPoints = (B, stay) => !!B.guest && sameName(B.guest, guestOf(stay)) && (!B.arrival || B.arrival === stay.arrival) && (!B.departure || B.departure === stay.departure);
-// a line of money received names this stay's guest in its payer or its reference
-export const linePoints = (line, stay) => nameWords(guestOf(stay)).some(w => hasWord([line.payer, line.reference].filter(Boolean).join(' '), w));
+// a booking document is about this stay: the guest named in full, and BOTH dates read and the stay's (and its villa, when
+// one was read). A document whose dates could not be read does not show which stay of a returning guest it is.
+export const bookingPoints = (B, stay) => !!B.guest && !!B.arrival && !!B.departure && namesInFull(B.guest, guestOf(stay))
+  && B.arrival === stay.arrival && B.departure === stay.departure && (!B.villa_id || !stay.house_id || stay.house_id === B.villa_id);
+// a line of money received names this stay's guest in full in its payer or its reference
+export const linePoints = (line, stay) => namesInFull([line.payer, line.reference].filter(Boolean).join(' '), guestOf(stay));
+// The saved stays a line of money names, looked up by every name word of its payer and reference: a line that names more
+// than one (the same family in two seasons, two namesakes) points to none of them.
+export async function staysNamedBy(ctx, line) {
+  const words = [...new Set(nameWords([line.payer, line.reference].filter(Boolean).join(' ')))].slice(0, 8);
+  const found = await Promise.all(words.map(w => ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { query: w, from: '2000-01-01', limit: 25, today: ctx.today } })));
+  const out = new Map();
+  for (const r of found) for (const s of (r && r.rows) || []) if (s.kind === 'stay' && linePoints(line, s)) out.set(s.id, s);
+  return [...out.values()].sort((a, b) => (a.arrival < b.arrival ? -1 : a.arrival > b.arrival ? 1 : 0));
+}
+// An agency's booking document: the money it shows as received is what the GUEST paid the AGENCY. The owner's money is
+// what the agency pays him (its payout, or the bank line), never these lines.
+export const agencyReceived = B => !!B && !!B.agency && !B.direct;
 
-// The printed name of the property, against the villas of this workspace: the same name, or a villa's full name inside it
-// ("Villa Sa Punta, Cala Jondal"). A villa's short name only counts on its own: words of an address ("Sant Josep de sa
-// Talaia") are not a villa. Two matches are no match.
-function villaOf(printed, villas) {
+// The printed name of the property, against the villas of this workspace: the same name, or that name followed by its
+// address after a comma, a line break, a dash or a bracket ("Villa Sa Punta, Cala Jondal"). A longer name is another
+// property ("Villa Sol y Mar, Cala Tarida" is not Villa Sol). A villa's short name only counts on its own: words of an
+// address ("Sant Josep de sa Talaia") are not a villa. Two matches are no match. (raw: the field as read, line breaks kept)
+function villaOf(printed, villas, raw) {
   const p = fold(printed); if (!p) return null;
-  const hits = (villas || []).filter(v => { const n = fold(v.name), s = fold(v.short_name); return p === n || (s.length >= 3 && p === s) || (n.length >= 4 && (' ' + p + ' ').includes(' ' + n + ' ')); });
+  const head = fold(String(raw === undefined ? printed : raw).split(/[,\n\r(\[|]|\s[-–—/]\s|[–—]/)[0]);
+  const hits = (villas || []).filter(v => { const n = fold(v.name), s = fold(v.short_name); return p === n || (s.length >= 3 && p === s) || (n.length >= 3 && head === n); });
   return hits.length === 1 ? hits[0].id : null;
 }
 
@@ -147,13 +186,12 @@ function checkBooking(b, ctx, unreadable) {
   };
   if (pctTxt && out.commission_bps === null) unreadable.push('commission rate');
   out.direct = b.direct === true && !out.agency;
-  out.villa_id = out.villa ? villaOf(out.villa, ctx.pre.villas) : null;
+  out.villa_id = out.villa ? villaOf(out.villa, ctx.pre.villas, String(b.villa).normalize('NFKC').trim()) : null;
   // the dates: a stay of at least one night, within the limit
   if (out.arrival && out.departure && (out.departure <= out.arrival || diffDays(out.arrival, out.departure) > LIMITS.maxNights)) { out.arrival = out.departure = null; unreadable.push('dates (the departure is not after the arrival)'); }
   // confirmed only on printed words that say so
   if (b.confirmed === true) {
-    const w = fold(out.status_words);
-    if (w && CONFIRM_RE.test(w) && !NOT_CONFIRMED_RE.test(w)) out.confirmed = true;
+    if (out.status_words && saysConfirmed(out.status_words)) out.confirmed = true;
     else unreadable.push('status (no printed words say confirmed, signed or paid)');
   }
   // the commission: rent x rate against the printed amount, and rent less commission against "net to owner"
@@ -168,28 +206,43 @@ function checkBooking(b, ctx, unreadable) {
   if (bad) { out.rent = out.net_to_owner = out.commission = out.commission_bps = null; unreadable.push('rent and commission (' + bad + ')'); }
   // a flat commission that is no whole rate of the rent: kept as printed, but the stay cannot carry it as a rate
   else if (out.rent !== null && out.commission !== null && out.commission_bps === null) unreadable.push('commission rate (the commission printed is no whole rate of the rent)');
-  // money received and money still to come, each line checked; together they cannot exceed the rent
+  // money received and money still to come, each line checked; together they cannot exceed the rent. A line "received"
+  // on a day after today has not been received: it is kept apart (future) and named, never recorded.
   const lines = Array.isArray(b.received) ? b.received.slice(0, 10) : [];
-  lines.forEach((l, i) => { l = l && typeof l === 'object' ? l : {}; const line = { amount: money(l.amount, 'amount received ' + (i + 1)), date: day(l.date, 'day received ' + (i + 1), true), label: LABELS[l.label] || 'Other' }; if (line.amount !== null || line.date) out.received.push(line); });
+  out.future = [];
+  lines.forEach((l, i) => {
+    l = l && typeof l === 'object' ? l : {};
+    const amount = money(l.amount, 'amount received ' + (i + 1)), d = clean(l.date, 10);
+    if (isDate(d) && d > ctx.today) { if (amount !== null) out.future.push({ amount, date: d }); return; }
+    const line = { amount, date: day(l.date, 'day received ' + (i + 1), true), label: LABELS[l.label] || 'Other' };
+    if (line.amount !== null || line.date) out.received.push(line);
+  });
   (Array.isArray(b.due) ? b.due.slice(0, 10) : []).forEach((l, i) => { l = l && typeof l === 'object' ? l : {}; const line = { amount: money(l.amount, 'amount due ' + (i + 1)), due: day(l.due, 'day due ' + (i + 1)) }; if (line.amount !== null) out.due.push(line); });
   const sum = ls => ls.reduce((s, l) => s + (l.amount || 0), 0);
-  if (out.rent !== null && out.received.length && sum(out.received) > out.rent + 100) { out.received = []; unreadable.push('money received (it adds up to more than the rent)'); }
-  else if (out.rent !== null && out.received.length && out.due.length && out.received.concat(out.due).every(l => l.amount !== null) && !near(sum(out.received) + sum(out.due), out.rent)) { out.received = []; out.due = []; unreadable.push('payments listed (they do not add up to the rent)'); }
+  const listed = out.received.concat(out.future);
+  if (out.rent !== null && listed.length && sum(listed) > out.rent + 100) { out.received = []; out.future = []; unreadable.push('money received (it adds up to more than the rent)'); }
+  else if (out.rent !== null && listed.length && out.due.length && listed.concat(out.due).every(l => l.amount !== null) && !near(sum(listed) + sum(out.due), out.rent)) { out.received = []; out.future = []; out.due = []; unreadable.push('payments listed (they do not add up to the rent)'); }
   return out;
 }
 
 function checkPayment(raw, ctx, unreadable) {
   const money = (v, name) => { const c = centsOf(v); if (c === null && clean(v, 24)) unreadable.push(name); return c; };
   const day = (v, name) => { const d = clean(v, 10); if (!d) return null; if (isDate(d) && d <= ctx.today) return d; unreadable.push(name); return null; };
-  const money_in = [], money_out = [];
+  // a line on a day after today (a scheduled transfer, a standing order) has not arrived or left yet: kept apart and named
+  const later = v => { const d = clean(v, 10); return isDate(d) && d > ctx.today ? d : null; };
+  const money_in = [], money_out = [], future_in = [], future_out = [];
   (Array.isArray(raw.money_in) ? raw.money_in.slice(0, 20) : []).forEach((l, i) => {
     l = l && typeof l === 'object' ? l : {};
-    const line = { amount: money(l.amount, 'amount received ' + (i + 1)), date: day(l.date, 'day received ' + (i + 1)), payer: data(l.payer, 80) || null, reference: data(l.reference, 100) || null, method: PAYMENT_METHODS.includes(l.method) ? l.method : null };
+    const amount = money(l.amount, 'amount received ' + (i + 1)), payer = data(l.payer, 80) || null, reference = data(l.reference, 100) || null, d = later(l.date);
+    if (d) { if (amount !== null) future_in.push({ amount, date: d, payer, reference }); return; }
+    const line = { amount, date: day(l.date, 'day received ' + (i + 1)), payer, reference, method: PAYMENT_METHODS.includes(l.method) ? l.method : null };
     if (line.amount !== null || line.payer || line.reference) money_in.push(line);
   });
   (Array.isArray(raw.money_out) ? raw.money_out.slice(0, 20) : []).forEach((l, i) => {
     l = l && typeof l === 'object' ? l : {};
-    const line = { amount: money(l.amount, 'amount paid out ' + (i + 1)), date: day(l.date, 'day paid out ' + (i + 1)), payee: data(l.payee, 80) || null, reference: data(l.reference, 100) || null };
+    const amount = money(l.amount, 'amount paid out ' + (i + 1)), payee = data(l.payee, 80) || null, reference = data(l.reference, 100) || null, d = later(l.date);
+    if (d) { if (amount !== null) future_out.push({ amount, date: d, payee, reference }); return; }
+    const line = { amount, date: day(l.date, 'day paid out ' + (i + 1)), payee, reference };
     if (line.amount !== null) money_out.push(line);
   });
   // an agency payout: the rent less the commission is what was paid, and what was paid is a line of money received
@@ -198,7 +251,7 @@ function checkPayment(raw, ctx, unreadable) {
   if (payout.rent === null && payout.commission === null && payout.paid === null) payout = null;
   else {
     const wrong = (payout.rent !== null && payout.commission !== null && payout.paid !== null && !near(payout.rent - payout.commission, payout.paid))
-      || (payout.paid !== null && !money_in.some(l => l.amount === payout.paid))
+      || (payout.paid !== null && !money_in.concat(future_in).some(l => l.amount === payout.paid))
       || (payout.rent !== null && payout.paid !== null && payout.rent <= payout.paid);
     if (wrong) {
       // which of the figures is the money that arrived is no longer certain: none of them is used
@@ -206,7 +259,7 @@ function checkPayment(raw, ctx, unreadable) {
       payout = null; unreadable.push('the amounts of the agency payout (the rent less the commission is not the amount paid)');
     } else for (const l of money_in) if (payout.rent !== null && l.amount === payout.rent) { l.amount = null; unreadable.push('a line of money received that is the rent before commission'); }
   }
-  return { money_in, money_out, payout };
+  return { money_in, money_out, payout, future_in, future_out };
 }
 
 // The raw answer of the reading call -> { ok: true, reading } or { ok: false, reason: 'unreadable' | 'invoice_total' }.
@@ -231,7 +284,7 @@ export function checkReading(raw, ctx) {
   }
   if (kind === 'payment') {
     const m = checkPayment(raw, ctx, unreadable);
-    if (!m.money_in.length && !m.money_out.length) return { ok: false, reason: 'unreadable' };
+    if (!m.money_in.length && !m.money_out.length && !m.future_in.length && !m.future_out.length) return { ok: false, reason: 'unreadable' };
     return { ok: true, reading: Object.assign({ kind, what }, m, { unreadable }) };
   }
   return { ok: true, reading: { kind: 'other', what, unreadable: [] } };
@@ -245,6 +298,7 @@ const villaName = (ctx, id) => (ctx.pre.villas.find(v => v.id === id) || {}).nam
 export const receivedText = lines => lines.map(l => amountOr(l.amount) + ' on ' + (l.date || 'a day that is not readable') + ' (' + l.label + ')').join(', ');
 const inText = lines => lines.map((l, i) => (i + 1) + ') ' + amountOr(l.amount) + ' on ' + (l.date || 'a day that is not readable') + (l.payer ? ' from \'' + l.payer + '\'' : '') + (l.reference ? ', reference \'' + l.reference + '\'' : '') + (l.method ? ', by ' + l.method : '')).join('; ');
 const outText = lines => lines.map((l, i) => (i + 1) + ') ' + dec(l.amount) + ' on ' + (l.date || 'a day that is not readable') + (l.payee ? ' to \'' + l.payee + '\'' : '') + (l.reference ? ', reference \'' + l.reference + '\'' : '')).join('; ');
+const laterText = lines => lines.map(l => dec(l.amount) + ' on ' + l.date).join(', ');
 
 export function readingText(R, ctx) {
   if (R.kind === 'invoice') return invoiceText(R, R.unreadable || []);
@@ -261,14 +315,17 @@ export function readingText(R, ctx) {
     if (B.guests !== null) parts.push('guests: ' + B.guests);
     parts.push('status printed: ' + (B.confirmed ? '\'' + B.status_words + '\' (the document says it is confirmed)' : 'none that says confirmed, signed or paid (so it is an option)'));
     if (B.reference) parts.push('reference: ' + B.reference);
-    if (B.received.length) parts.push('rent already received: ' + receivedText(B.received));
+    if (B.received.length) parts.push((agencyReceived(B) ? 'rent received by the agency from the guest (not money the owner received; his money is what the agency pays him): ' : 'rent already received: ') + receivedText(B.received));
+    if ((B.future || []).length) parts.push('listed as received but dated in the future, not received yet: ' + laterText(B.future));
     if (B.due.length) parts.push('rent still to be paid (terms, not received): ' + B.due.map(l => dec(l.amount) + (l.due ? ' due ' + l.due : '')).join(', '));
     return 'Photo of a booking document' + (R.what ? ' (' + R.what + ')' : '') + '. Read as: ' + parts.join('; ') + '.' + tail(R);
   }
   if (R.kind === 'payment') {
     const parts = [];
     parts.push('money received (one payment each): ' + (R.money_in.length ? inText(R.money_in) : 'none'));
+    if ((R.future_in || []).length) parts.push('dated in the future, not received yet (never a payment now): ' + inText(R.future_in));
     if (R.money_out.length) parts.push('money paid out (never a payment): ' + outText(R.money_out));
+    if ((R.future_out || []).length) parts.push('to be paid out on a day still to come, not paid yet (never an expense now): ' + outText(R.future_out));
     if (R.payout) parts.push('agency payout: rent ' + amountOr(R.payout.rent) + ', commission kept ' + amountOr(R.payout.commission) + ', paid to the owner ' + amountOr(R.payout.paid) + ' (the payment is what was paid)');
     return 'Photo of a payment document' + (R.what ? ' (' + R.what + ')' : '') + '. Read as: ' + parts.join('; ') + '.' + tail(R);
   }
@@ -280,9 +337,11 @@ export function readingText(R, ctx) {
 export function appNote(R, known) {
   if (R.kind === 'booking') {
     const B = R.booking;
+    // an agency's document: what it shows as received is the agency's, never a payment card (nor a figure offered for one)
+    const agencyNote = B.received.length && agencyReceived(B) ? ' The rent it shows as received went to the agency, not to the owner: never propose it as a payment. What the agency pays him is recorded from its payout or the bank line.' : '';
     return '[App, not from the owner: from this photo you may propose ONE stay card. ' + (known
-      ? 'This booking is already in the records: id ' + known.stay.id + ' (' + known.stay.guest + ', ' + known.stay.arrival + ' to ' + known.stay.departure + '). Propose an update of that stay with only what differs on the document (' + (known.differs.join(', ') || 'nothing') + ')' + (known.missing.length ? ', and one propose_payment (record) on it for each line of rent received that it does not have yet: ' + receivedText(known.missing) : '') + '. Never a second booking.'
-      : 'If this guest already has a stay on these dates, it is an update of that stay with only what differs; otherwise a new stay. Copy the figures as read; the app fills in what you leave out from the reading.' + (B.rent === null ? ' The rent is not read: ask the owner for the total rent in one plain question, never work it out from other figures.' : '') + (B.received.length ? ' The rent it shows as received cannot be recorded yet, because a payment needs a saved stay: do not propose it; the app tells the owner.' : '')) + ']';
+      ? 'This booking is already in the records: id ' + known.stay.id + ' (' + known.stay.guest + ', ' + known.stay.arrival + ' to ' + known.stay.departure + '). Propose an update of that stay with only what differs on the document (' + (known.differs.join(', ') || 'nothing') + ')' + (known.missing.length ? ', and one propose_payment (record) on it for each line of rent received that it does not have yet: ' + receivedText(known.missing) : '') + '.' + agencyNote + ' Never a second booking.'
+      : 'If this guest already has a stay on these dates, it is an update of that stay with only what differs; otherwise a new stay. Copy the figures as read; the app fills in what you leave out from the reading.' + (B.rent === null ? ' The rent is not read: ask the owner for the total rent in one plain question, never work it out from other figures.' : '') + (agencyNote || (B.received.length ? ' The rent it shows as received cannot be recorded yet, because a payment needs a saved stay: do not propose it; the app tells the owner.' : ''))) + ']';
   }
   if (R.kind === 'payment') return '[App, not from the owner: from this photo you may propose one payment (propose_payment, action record) per line of money received, each on the stay it belongs to: find that stay with find_stays by the payer or the reference, and if none or several fit, ask the owner. Money paid out is never a payment; a line of money paid out can only become an expense (propose_expense) with that line\'s amount, and only if find_expenses shows it is not entered yet.]';
   if (R.kind === 'other') return '[App, not from the owner: make no card from this photo. Say in one sentence what it is and ask the owner what he wants filed from it.]';
@@ -333,7 +392,8 @@ export function storedReading(r, ctx) {
       commission: c(b.commission), deposit: c(b.deposit), guests: Number.isSafeInteger(b.guests) && b.guests > 0 && b.guests < 1000 ? b.guests : null,
       status_words: t(b.status_words, 80), confirmed: b.confirmed === true && !!b.status_words, reference: t(b.reference, 60),
       received: (Array.isArray(b.received) ? b.received.slice(0, 10) : []).map(l => ({ amount: c(l && l.amount), date: d(l && l.date), label: Object.values(LABELS).includes(l && l.label) ? l.label : 'Other' })),
-      due: (Array.isArray(b.due) ? b.due.slice(0, 10) : []).map(l => ({ amount: c(l && l.amount), due: d(l && l.due) })).filter(l => l.amount !== null) };
+      due: (Array.isArray(b.due) ? b.due.slice(0, 10) : []).map(l => ({ amount: c(l && l.amount), due: d(l && l.due) })).filter(l => l.amount !== null),
+      future: (Array.isArray(b.future) ? b.future.slice(0, 10) : []).map(l => ({ amount: c(l && l.amount), date: d(l && l.date) })).filter(l => l.amount !== null && l.date) };
     if (B.arrival && B.departure && B.departure <= B.arrival) { B.arrival = null; B.departure = null; }
     return { kind, what, booking: B, unreadable: [] };
   }
@@ -341,8 +401,10 @@ export function storedReading(r, ctx) {
     const lines = (v, f) => (Array.isArray(v) ? v.slice(0, 20) : []).filter(l => l && typeof l === 'object').map(f);
     const money_in = lines(r.money_in, l => ({ amount: c(l.amount), date: d(l.date), payer: t(l.payer, 80), reference: t(l.reference, 100), method: PAYMENT_METHODS.includes(l.method) ? l.method : null }));
     const money_out = lines(r.money_out, l => ({ amount: c(l.amount), date: d(l.date), payee: t(l.payee, 80), reference: t(l.reference, 100) })).filter(l => l.amount !== null);
+    const future_in = lines(r.future_in, l => ({ amount: c(l.amount), date: d(l.date), payer: t(l.payer, 80), reference: t(l.reference, 100) })).filter(l => l.amount !== null && l.date);
+    const future_out = lines(r.future_out, l => ({ amount: c(l.amount), date: d(l.date), payee: t(l.payee, 80), reference: t(l.reference, 100) })).filter(l => l.amount !== null && l.date);
     const p = r.payout && typeof r.payout === 'object' ? { rent: c(r.payout.rent), commission: c(r.payout.commission), paid: c(r.payout.paid) } : null;
-    return { kind, what, money_in, money_out, payout: p, unreadable: [] };
+    return { kind, what, money_in, money_out, payout: p, future_in, future_out, unreadable: [] };
   }
   return { kind: 'other', what, unreadable: [] };
 }
@@ -352,18 +414,19 @@ export function docAmounts(R) {
   if (!R) return [];
   const out = [];
   if (R.kind === 'invoice') out.push(R.total, R.base, R.iva);
-  if (R.kind === 'booking') { const B = R.booking; out.push(B.rent, B.net_to_owner, B.commission, B.deposit); B.received.forEach(l => out.push(l.amount)); B.due.forEach(l => out.push(l.amount)); }
-  if (R.kind === 'payment') { R.money_in.forEach(l => out.push(l.amount)); R.money_out.forEach(l => out.push(l.amount)); if (R.payout) out.push(R.payout.rent, R.payout.commission, R.payout.paid); }
+  if (R.kind === 'booking') { const B = R.booking; out.push(B.rent, B.net_to_owner, B.commission, B.deposit); B.received.concat(B.future || [], B.due).forEach(l => out.push(l.amount)); }
+  if (R.kind === 'payment') { R.money_in.concat(R.money_out, R.future_in || [], R.future_out || []).forEach(l => out.push(l.amount)); if (R.payout) out.push(R.payout.rent, R.payout.commission, R.payout.paid); }
   return out.filter(c => Number.isSafeInteger(c));
 }
 
 // ------------------------------------------------------------------ is this booking already in the records?
-// Before the model is asked: the one stay of this guest on exactly these dates (in the printed villa, when one was read),
-// what on the document differs from it, and which lines of rent received it does not have yet.
+// Before the model is asked: the one stay of this guest (named in full) on exactly these dates (in the printed villa, when
+// one was read), what on the document differs from it, and which lines of rent received it does not have yet. The rent an
+// agency's document shows as received is the agency's: never "missing" from the stay.
 export async function bookingInRecords(ctx, B) {
   if (!B.guest || !B.arrival || !B.departure) return null;
   const found = await ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { from: B.arrival, to: B.arrival, limit: 25, today: ctx.today } });
-  const hits = (found.rows || []).filter(s => s.kind === 'stay' && s.arrival === B.arrival && s.departure === B.departure && sameName(B.guest, s.guest) && (!B.villa_id || s.house_id === B.villa_id));
+  const hits = (found.rows || []).filter(s => s.kind === 'stay' && s.arrival === B.arrival && s.departure === B.departure && namesInFull(B.guest, s.guest) && (!B.villa_id || s.house_id === B.villa_id));
   if (hits.length !== 1) return null;
   const s = await ctx.rpc('assistant_get_stay', { p_workspace: ctx.ws, p_id: hits[0].id, p_today: ctx.today });
   if (!s) return null;
@@ -374,7 +437,7 @@ export async function bookingInRecords(ctx, B) {
   if ((B.agency && !(s.agency && agencyMatch(B.agency, s.agency))) || (B.direct && s.agency)) differs.push('agency');
   if (B.commission_bps !== null && Number(s.commission_bps) !== B.commission_bps) differs.push('commission');
   if (B.guests !== null && Number(s.guest_count) !== B.guests) differs.push('guests');
-  const missing = B.received.filter(l => l.amount !== null && !(s.payments || []).some(p => Number(p.amount_cents) === l.amount && p.received && (!l.date || p.received === l.date)));
+  const missing = agencyReceived(B) ? [] : B.received.filter(l => l.amount !== null && !(s.payments || []).some(p => Number(p.amount_cents) === l.amount && p.received && (!l.date || p.received === l.date)));
   return { stay: s, differs, missing };
 }
 
@@ -382,8 +445,9 @@ export async function bookingInRecords(ctx, B) {
 // A card shown for a document that the owner has not confirmed yet is not in the records, so "already there" cannot see
 // it. The same document photographed again must not make a second card that could be confirmed beside the first.
 // Looks at the turns the preflight returned: an earlier photo read the same way, whose card (in that turn or in the
-// answer to its question) is still waiting.
-const keyOf = R => R.kind === 'booking' ? ['booking', nameWords(R.booking.guest).sort().join(' '), R.booking.arrival, R.booking.departure, R.booking.rent].join('|')
+// answer to its question) is still waiting. A booking is the same booking by its guest and its dates: a figure read
+// differently the second time (22.000,00 and then 2.200,00) does not make it another one.
+const keyOf = R => R.kind === 'booking' ? (nameWords(R.booking.guest).length && R.booking.arrival && R.booking.departure ? ['booking', nameWords(R.booking.guest).sort().join(' '), R.booking.arrival, R.booking.departure].join('|') : null)
   : R.kind === 'payment' ? ['payment'].concat(R.money_in.map(l => l.amount + '@' + l.date).sort(), R.money_out.map(l => l.amount + '@' + l.date).sort()).join('|') : null;
 const DOC_CARD_TOOLS = { booking: ['propose_stay', 'propose_payment'], payment: ['propose_payment', 'propose_expense'] };
 export function sameDocumentWaiting(turns, R, ctx) {
@@ -398,4 +462,21 @@ export function sameDocumentWaiting(turns, R, ctx) {
     if (waiting) return waiting;
   }
   return null;
+}
+
+// The cards still waiting for Confirm in every chat of the workspace (the All villas chat and each villa's), made in an
+// earlier turn: the same booking photographed in another chat, or the same money asked for again a turn later, must not
+// become a second card that could be confirmed beside the first. Read once per turn, with the caller's own token.
+export async function pendingCards(ctx) {
+  if (ctx.turn.pending) return ctx.turn.pending;
+  const chats = ['all'].concat((ctx.pre.villas || []).map(v => v.id));
+  const threads = await Promise.all(chats.map(chat => ctx.rpc('assistant_thread', { p_workspace: ctx.ws, p_chat: chat, p_limit: 40 })));
+  const out = [];
+  threads.forEach(turns => (Array.isArray(turns) ? turns : []).forEach(t => (t.proposals || []).forEach(p => { if (p && p.status === 'pending' && p.turn_id !== ctx.turnId) out.push(p); })));
+  return (ctx.turn.pending = out);
+}
+// a stay card for this guest on exactly these dates is waiting, in any chat
+export async function stayCardWaiting(ctx, B) {
+  if (!B.guest || !B.arrival || !B.departure) return null;
+  return (await pendingCards(ctx)).find(p => p.tool === 'propose_stay' && p.action === 'create' && p.patch && p.patch.arrival === B.arrival && p.patch.departure === B.departure && sameName(B.guest, p.patch.guest_name)) || null;
 }

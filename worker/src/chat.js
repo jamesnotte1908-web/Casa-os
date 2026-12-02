@@ -14,7 +14,7 @@ import { rpc as supaRpc, SupaError } from './supa.js';
 import { callClaude, usageOf, describeApiError, DEFAULT_MODEL } from './anthropic.js';
 import { newTurn, runReadTool, fold, isUuid, flat, remember, stayLabel } from './tools.js';
 import { runWriteTool, needlessStayQuestion, friendsOnRecord } from './propose.js';
-import { readDocument, appNote, storedReading, docAmounts, bookingInRecords, sameDocumentWaiting } from './documents.js';
+import { readDocument, appNote, storedReading, docAmounts, bookingInRecords, sameDocumentWaiting, stayCardWaiting, agencyReceived } from './documents.js';
 import { say, langCode, LANGUAGE_NAME, claimsSaved } from './strings.js';
 import { claudeTools, READ_TOOL_NAMES, PROPOSE_TOOL_NAMES, ASK_TOOL } from '../../site/assistant/registry.js';
 import { moneyCandidates, parseMoney, toolMoney, wordAmounts } from '../../site/assistant/money.js';
@@ -168,8 +168,10 @@ export async function handleChat(env, req, user, body, ectx, emit) {
         const dup = (await rpc('assistant_find_expenses', { p_workspace: ws, p: { invoice_number: R.invoice_number, limit: 5 } })).rows.filter(e => fold(e.vendor) === fold(R.vendor));
         if (dup.length) return finish({ reply: say(lang, 'duplicate_invoice', { vendor: dup[0].vendor, number: dup[0].invoice_number, amount: toolMoney(dup[0].gross_cents).replace(' EUR', ' €'), date: dup[0].date }), duplicate: { table: 'expenses', id: dup[0].id } }, keep);
       }
-      // ... also while the card made from it the first time is still waiting for Confirm (it is not in the records yet)
+      // ... also while the card made from it the first time is still waiting for Confirm (it is not in the records yet):
+      // in this chat, or, for a booking, a stay card for this guest on these dates waiting in any chat of the workspace
       if ((R.kind === 'booking' || R.kind === 'payment') && sameDocumentWaiting(turns, R, ctx)) return finish({ reply: say(lang, 'doc_card_waiting') }, keep);
+      if (R.kind === 'booking' && await stayCardWaiting(ctx, R.booking)) return finish({ reply: say(lang, 'doc_card_waiting') }, keep);
       let known = null;
       if (R.kind === 'booking') {
         known = await bookingInRecords(ctx, R.booking);
@@ -195,11 +197,12 @@ export async function handleChat(env, req, user, body, ectx, emit) {
       }
     }
     // The last photo of this chat, a few messages later ("add the 48,000 that confirmation showed"): its money received may
-    // still go on the stay it is about, and only that money (propose.js, paymentDoc).
+    // still go on the stay it is about, and only that money (propose.js, paymentDoc). Its figures are NOT free to quote in
+    // this turn's reply: only a figure this turn's card or refusal actually took from it (ctx.turn.docQuoted) may be.
     if (!ctx.turn.attachment) {
       const t = turns.slice().reverse().find(x => x.attachment_path);
       const R = t ? storedReading(t.reading, ctx) : null;
-      if (R && (R.kind === 'booking' || R.kind === 'payment')) { ctx.turn.lastDoc = { reading: R }; ctx.turn.docMoney = docAmounts(R); }
+      if (R && (R.kind === 'booking' || R.kind === 'payment')) ctx.turn.lastDoc = { reading: R };
     }
 
     // ---- the request: fixed tools, fixed rules (cached), then the small changing map, then the conversation ----
@@ -229,7 +232,9 @@ export async function handleChat(env, req, user, body, ectx, emit) {
       mine.push({ role: 'assistant', content: blocks }); // exactly as received, thinking blocks included
       if (!calls.length) {
         // the final words. A figure nobody looked up gets one chance to be corrected, then a safe sentence instead.
-        const allowed = new Set([...ctx.turn.money, ...ctx.ownerMoney, ...(ctx.turn.docMoney || [])]);   // a figure the document shows may be quoted
+        // a figure the document of this message (or the one carried over a question) shows may be quoted; a figure of an
+        // earlier photo only when this turn's card or refusal took it from that photo
+        const allowed = new Set([...ctx.turn.money, ...ctx.ownerMoney, ...(ctx.turn.docMoney || []), ...(ctx.turn.docQuoted || [])]);
         const bad = statedAmounts(said).filter(a => !allowed.has(a.cents));
         if (bad.length && !corrected && rounds < LIMITS.maxRounds) {
           corrected = true;
@@ -302,10 +307,11 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     if (question && reply && fold(reply) === fold(question.text)) reply = '';
     // A new stay from a booking document that also shows rent received: no payment card yet (a payment needs a saved stay).
     // The app itself says what the document shows, with the figures of the reading, so it never depends on the model.
+    // On an agency's document that money went to the agency: the owner records what the agency pays him, never these lines.
     const A = ctx.turn.attachment;
     if (A && A.created && A.reading.kind === 'booking') {
       const got = A.reading.booking.received.filter(l => l.amount !== null);
-      if (got.length) reply = [reply, say(lang, 'doc_received', { list: got.map(l => toolMoney(l.amount).replace(' EUR', ' €') + (l.date ? ' (' + l.date + ')' : '')).join(', ') })].filter(Boolean).join(' ');
+      if (got.length) reply = [reply, say(lang, agencyReceived(A.reading.booking) ? 'doc_received_agency' : 'doc_received', { list: got.map(l => toolMoney(l.amount).replace(' EUR', ' €') + (l.date ? ' (' + l.date + ')' : '')).join(', ') })].filter(Boolean).join(' ');
     }
 
     await Promise.all([rpc('assistant_finish_turn', { p_turn: turnId, p: { reply: reply || (question ? question.text : ''), question, api_messages: mine, rounds, model, status: 'done', attachment_text: attachmentText, attachment_reading: attachmentPath && ctx.turn.attachment ? ctx.turn.attachment.reading : null } }).catch(() => {}), settle()]);

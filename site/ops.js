@@ -1,13 +1,15 @@
 // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
-import { html } from './h.js?vripoyvchm';
+import { html } from './h.js?vgq5mwi14m';
 import { useState, useEffect } from 'preact/hooks';
-import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?vripoyvchm';
-import { shrinkImage } from './ai.js?vripoyvchm';
-import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vripoyvchm';
+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?vgq5mwi14m';
+import { shrinkImage } from './ai.js?vgq5mwi14m';
+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vgq5mwi14m';
 // the ONE test for "those nights are taken" and its question (forms.js uses this file too; each only calls the other from inside a function, so the order of loading does not matter)
-import { clashesFor, ClashSheet } from './forms.js?vripoyvchm';
-import { t } from './i18n.js?vripoyvchm';
-import * as db from './db.js?vripoyvchm';
+import { clashesFor, ClashSheet } from './forms.js?vgq5mwi14m';
+import { t } from './i18n.js?vgq5mwi14m';
+import * as db from './db.js?vgq5mwi14m';
+import { DepositSection } from './deposit-ui.js?vgq5mwi14m';
+import { depositsOn } from './deposits.js?vgq5mwi14m';
 import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
 const plainErr = e => db.plainError(e);
 const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
@@ -286,11 +288,12 @@ export function StayOps({ S, id, onClose, open, toast }) {
     </div>
     <div class="form" style="gap:12px;">
       <${Sec} title=${t('Money')} action=${owed > 0 ? html`<span class="warn" style="font-size:13px;">${fmt(owed)} ${t('still owed')}</span>` : !b.friend && !b.rent_cents ? html`<span class="muted" style="font-size:13px;">${t('No rent set yet')}</span>` : html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${b.friend ? t('Friends — no rent') : t('Paid in full')}</span>`}>
-        ${b.friend ? null : html`<${Money} k=${t('Rent')} v=${fmt(b.rent_cents)} /><${Money} k=${t('Agency commission') + (b.commission_bps ? ' (' + b.commission_bps / 100 + '%)' : '')} v=${'−' + fmt(b.commission_cents)} />${exPrice ? html`<${Money} k=${t('Extras & services charged')} v=${fmt(exPrice)} />` : null}${exCost ? html`<${Money} k=${t('Extras & services cost')} v=${'−' + fmt(exCost)} />` : null}<${Money} k=${t('Net to you')} v=${fmt(b.rent_cents - b.commission_cents + exPrice - exCost)} strong /><${Money} k=${t('Security deposit')} v=${b.deposit_cents ? fmt(b.deposit_cents) : t('none')} />`}
+        ${b.friend ? null : html`<${Money} k=${t('Rent')} v=${fmt(b.rent_cents)} /><${Money} k=${t('Agency commission') + (b.commission_bps ? ' (' + b.commission_bps / 100 + '%)' : '')} v=${'−' + fmt(b.commission_cents)} />${exPrice ? html`<${Money} k=${t('Extras & services charged')} v=${fmt(exPrice)} />` : null}${exCost ? html`<${Money} k=${t('Extras & services cost')} v=${'−' + fmt(exCost)} />` : null}<${Money} k=${t('Net to you')} v=${fmt(b.rent_cents - b.commission_cents + exPrice - exCost)} strong />${depositsOn(S.bookings) ? null : html`<${Money} k=${t('Security deposit')} v=${b.deposit_cents ? fmt(b.deposit_cents) : t('none')} />`}`}
         ${!b.friend ? html`<div style="margin-top:10px;border-top:1px solid #F0EBE2;padding-top:8px;"><div style="display:flex;justify-content:space-between;align-items:center;"><span class="label">${t('Payments')} · ${fmt(received)} / ${fmt(b.rent_cents)}</span>${S.canWrite && html`<button class="small" style="flex:0 0 auto;white-space:nowrap;" onClick=${newPay}>+ ${t('Payment')}</button>`}</div>
           ${lines.map(p => html`<div key=${p.id} class="row" style="padding:7px 0;align-items:center;"><button class="tick" aria-label="Received" onClick=${() => S.canWrite && editPay(p, !p.received)} style=${'width:30px;height:30px;flex-shrink:0;border-radius:9px;border:1.5px solid ' + (p.received ? '#4E6E5D' : '#C9C0B2') + ';background:' + (p.received ? '#4E6E5D' : '#FFFDF9') + ';color:#FBF8F2;font-size:16px;font-weight:800;padding:0;'}>${p.received ? '✓' : ''}</button><div class="grow" style=${'min-width:0;' + (S.canWrite ? 'cursor:pointer;' : '')} onClick=${() => S.canWrite && editPay(p)}><div style="font-size:16px;">${p.label}</div><div class=${'muted' + (!p.received && p.due && p.due < T ? ' bad' : '')} style="font-size:13px;">${p.received ? t('Received') + ' ' + fmtDay(p.received) : t('Due') + ' ' + (p.due ? fmtDay(p.due) : '—') + (p.due && p.due < T ? ' · ' + t('overdue') : '')}${S.canWrite ? html` · <u>${t('Edit')}</u>` : null}</div></div><button class="amt" style="border:none;background:none;padding:0;min-height:36px;" onClick=${() => S.canWrite && editPay(p)}>${fmt(p.amount)}</button></div>`)}
           ${!lines.length ? html`<p class="muted" style="margin:6px 0 0;font-size:14px;">${t('No payment lines yet. Add a deposit and a balance.')}</p>` : null}</div>` : null}
       <//>
+      <${DepositSection} S=${S} b=${b} toast=${toast} />
       <${Sec} title=${t('Check-in preparation')} count=${bd.checkin.filter(x => x.status === 'completed').length + '/' + bd.checkin.length}>${taskList(bd.checkin, 'checkin')}<//>
       <${Sec} title=${t('Check-out')} count=${bd.checkout.filter(x => x.status === 'completed').length + '/' + bd.checkout.length}>${taskList(bd.checkout, 'checkout')}<//>
       <${Sec} title=${t('Guest services and extras')} action=${S.canWrite && html`<button class="small" onClick=${() => { setAdding('service'); setForm({ date: b.arrival }); }}>+ ${t('Add')}</button>`}>

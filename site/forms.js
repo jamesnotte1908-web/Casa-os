@@ -1,16 +1,18 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?vripoyvchm';
-import { DefaultTasksSettings } from './ops.js?vripoyvchm';
+import { html } from './h.js?vgq5mwi14m';
+import { DefaultTasksSettings } from './ops.js?vgq5mwi14m';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vripoyvchm';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vripoyvchm';
-import { t, getLang, setLang } from './i18n.js?vripoyvchm';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vripoyvchm';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vgq5mwi14m';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vgq5mwi14m';
+import { t, getLang, setLang } from './i18n.js?vgq5mwi14m';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vgq5mwi14m';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?vripoyvchm';
-import * as db from './db.js?vripoyvchm';
-import { runningVersion } from './update.js?vripoyvchm';
-import { shrinkImage } from './ai.js?vripoyvchm';
+import { applyTheme } from './theme.js?vgq5mwi14m';
+import * as db from './db.js?vgq5mwi14m';
+import { DepositSection } from './deposit-ui.js?vgq5mwi14m';
+import { depositsOn } from './deposits.js?vgq5mwi14m';
+import { runningVersion } from './update.js?vgq5mwi14m';
+import { shrinkImage } from './ai.js?vgq5mwi14m';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -56,7 +58,7 @@ export function BookingForm({ S, initial, onClose, onSaved, toast }) {
   const rent = boxCents(v.rent) || 0;
   const bps = boxBps(v.commission) || 0;
   // The first box that holds something that cannot be read (by its label). Nothing is saved while there is one: the form says which.
-  const oddMoney = v.friend ? null : boxCents(v.rent) === null ? 'Rent for the stay' : boxBps(v.commission) === null ? 'Commission %' : boxCents(v.deposit) === null ? 'Deposit' : null;
+  const oddMoney = v.friend ? null : boxCents(v.rent) === null ? 'Rent for the stay' : boxBps(v.commission) === null ? 'Commission %' : boxCents(v.deposit) === null ? 'Security deposit' : null;
   const unread = oddMoney || (v.extras.some(x => boxCents(x.price) === null) ? 'You charge' : v.extras.some(x => boxCents(x.cost) === null) ? 'It costs you' : null);
   const howTo = box => t(box === 'Commission %' ? 'The percentage must be a number from 0 to 100, like 15 or 12,5' : 'Type it like 10000 or 10.000,50');
   // A date box that holds something that cannot be read ("5 jan", "31/02"). It used to go back to the date it held
@@ -169,7 +171,7 @@ export function BookingForm({ S, initial, onClose, onSaved, toast }) {
         <//>
         <div class="pair">
           <${Field} label="Commission %"><input class="input" inputmode="decimal" value=${v.commission} onInput=${e => set('commission', e.target.value)} placeholder="15" /><//>
-          <${Field} label="Deposit"><input class="input" inputmode="decimal" value=${v.deposit} onInput=${e => set('deposit', e.target.value)} placeholder="5000" /><//>
+          <${Field} label=${t('Security deposit')}><input class="input" inputmode="decimal" value=${v.deposit} onInput=${e => set('deposit', e.target.value)} placeholder="5000" /><//>
         </div>
         ${oddMoney ? html`<p class="warn" style="margin:-8px 0 0;">${t(oddMoney)}: ${howTo(oddMoney)}</p>`
           : html`<p class="muted" style="margin:-8px 0 0;">${rent ? 'Commission ' + fmt(commission) + (kept !== null && kept !== applyBps(rent, bps) ? ' (' + t('as recorded') + ')' : '') + ' · you keep ' + fmt(rent - commission) : 'No rent set yet'}</p>`}
@@ -345,8 +347,9 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
         ${(b.payments || []).map(p => html`<div key=${p.id}><div class="row"><div class="grow"><div class="t">${p.label}</div><div class=${'m' + (p.received ? '' : ' warn')}>${p.received ? 'Received ' + fmtDay(p.received) : 'Due ' + (p.due ? fmtDay(p.due) : 'no date')}</div>${S.canWrite && html`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"><button class="small" onClick=${() => togglePay(p)}>${p.received ? 'Mark as not received' : 'Mark as received'}</button><button class="small" onClick=${() => setPay(pay && pay.id === p.id ? null : { id: p.id, amount: String((p.amount || 0) / 100), due: p.due || '' })}>${t('Edit')}</button></div>`}</div><span class="amt">${fmt(p.amount)}</span></div>${pay && pay.id === p.id ? payBox() : null}</div>`)}
         ${pay && !pay.id ? payBox() : null}
         ${S.canWrite && !b.friend && !(pay && !pay.id) && html`<button class="small" style="margin-top:10px;" onClick=${addPayment}>Add a payment line</button>`}
-        <p class="muted" style="margin:10px 0 0;">Security deposit: ${b.deposit_cents ? fmt(b.deposit_cents) : 'none'}</p>
+        ${depositsOn(S.bookings) ? null : html`<p class="muted" style="margin:10px 0 0;">Security deposit: ${b.deposit_cents ? fmt(b.deposit_cents) : 'none'}</p>`}
       </section>
+      <${DepositSection} S=${S} b=${b} toast=${toast} />
       ${(b.extras || []).length || services.length ? html`<section class="card"><h3 class="eyebrow" style="margin-bottom:4px;">Extras and services</h3>
         ${(b.extras || []).map(x => ({ label: x.label, price: x.price || 0, cost: x.cost || 0 })).concat(services.map(x => ({ label: x.name, price: x.price_cents || 0, cost: x.cost_cents || 0 }))).map(x => html`<div class="row"><div class="grow"><div class="t">${x.label}</div><div class="m">charged ${fmt(x.price)} · cost ${fmt(x.cost)}</div></div><span style="font-size:14px;font-weight:700;color:#2E4F3E;">Margin ${fmt(x.price - x.cost)}</span></div>`)}
       </section>` : null}

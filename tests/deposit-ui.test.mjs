@@ -153,3 +153,34 @@ test('Accounts: what he is holding and what has not arrived; Today: only what ne
   render(html`<div><${DepositsCard} S=${S({ activeHouse: 'some-other-villa' })} open=${() => {}} /><${DepositAlerts} S=${S({ activeHouse: 'some-other-villa' })} open=${() => {}} /></div>`, host);
   assert.equal(txt(), '');
 });
+
+test('in the app: the section is on the stay\'s sheet in Operations and on the one opened from the Calendar, and writes from there', async () => {
+  render(null, host);
+  const sheet = () => app.$$('.scrim .sheet').pop();
+  const inSheet = re => [...sheet().querySelectorAll('button')].find(b => re.test((b.textContent || '').trim()));
+  const closeAll = async () => { while (sheet()) { app.click([...sheet().querySelectorAll('.sheet-head button')].pop()); await sleep(40); } };
+  // Operations
+  app.click(app.byText('.nav button', /^Operations$/));
+  app.click(await app.until(() => app.byText('.main .chip', /^Everything ahead$/), 'the range'));
+  const card = await app.until(() => app.$$('.ops-grid > section').find(s => /Sheikha Al-Thani/.test(s.textContent)), 'the stay in Operations');
+  app.click([...card.querySelectorAll('button')].find(b => /^Open stay$/.test(b.textContent.trim())));
+  await app.until(() => sheet() && sheet().querySelector('.card.deposit'), 'the deposit section on the sheet');
+  const sec = () => sheet().querySelector('.card.deposit');
+  assert.match(sec().textContent, /Not received yet\s*Agreed\s*€75\.000/);
+  assert.equal([...sheet().querySelectorAll('.kpi')].filter(k => /^Security deposit/.test(k.textContent)).length, 0, 'the old one-line "Security deposit" in the Money card has given way to the section');
+  const before = app.log.writes.filter(w => w.table === 'bookings').length;
+  app.click(inSheet(/^It has arrived$/)); await sleep(30);
+  app.click(inSheet(/^Save: it has arrived$/));
+  await app.until(() => row('far').deposit_received_on === T, 'the deposit saved from the sheet');
+  assert.equal(app.log.writes.filter(w => w.table === 'bookings').length, before + 1);
+  await app.until(() => /You are holding it/.test(sec().textContent), 'the sheet shows it at once');
+  await closeAll();
+  // the sheet opened from Accounts' deposit card (the same one the Calendar opens)
+  app.click(app.byText('.nav button', /^Accounts$/));
+  const line = await app.until(() => app.$$('.card.deposits .deprow').find(r => /Sheikha Al-Thani/.test(r.textContent)), 'the stay among the deposits held');
+  app.click(line);
+  await app.until(() => sheet() && sheet().querySelector('.card.deposit'), 'the stay\'s sheet with its deposit section');
+  assert.match(sheet().querySelector('.card.deposit').textContent, /You are holding it.*€75\.000/);
+  assert.ok(!/Security deposit: /.test(sheet().textContent), 'the old line has given way here too');
+  await closeAll();
+});

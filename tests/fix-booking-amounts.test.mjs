@@ -50,8 +50,8 @@ test('the same for the deposit, the two boxes of an extra and the percent', asyn
   await sleep(2700);                                               // the "Booking updated" message has gone
   was = JSON.stringify(ricci()); app.log.writes.length = 0;        // the stay as it is now: rent 10.000,50 at 15%
   await edit();
-  await h.type(h.field('Deposit'), '2000,-'); await refused('Deposit', 'deposit');
-  await h.type(h.field('Deposit'), '2000');
+  await h.type(h.field('Security deposit'), '2000,-'); await refused('Security deposit', 'deposit');
+  await h.type(h.field('Security deposit'), '2000');
   await h.type(h.field('You charge'), '1.2.3'); await refused('You charge', 'price of an extra');
   await h.type(h.field('You charge'), '1200');
   await h.type(h.field('It costs you'), 'ask Pedro'); await refused('It costs you', 'cost of an extra');

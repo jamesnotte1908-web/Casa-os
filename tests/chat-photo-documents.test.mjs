@@ -474,7 +474,7 @@ test('a reading stored with an earlier turn is checked again before it is used',
 
 test('the wording the owner sees: the status line speaks of a document, in three languages', () => {
   assert.deepEqual(['en', 'es', 'fr'].map(l => say(l, 'status_photo')), ['Reading the document…', 'Leyendo el documento…', 'Lecture du document…']);
-  for (const k of ['doc_unreadable', 'booking_already', 'payment_already', 'expense_already', 'doc_card_waiting', 'doc_received', 'doc_received_agency']) {
+  for (const k of ['doc_unreadable', 'booking_already', 'payment_already', 'expense_already', 'doc_card_waiting', 'bill_card_waiting', 'doc_received', 'doc_received_agency']) {
     const en = say('en', k), es = say('es', k), fr = say('fr', k);
     assert.ok(en !== k && es !== en && fr !== en && fr !== es, k);
     for (const v of (en.match(/\{\w+\}/g) || [])) assert.ok(es.includes(v) && fr.includes(v), k + ' ' + v);

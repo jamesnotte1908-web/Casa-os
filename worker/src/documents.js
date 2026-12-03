@@ -6,13 +6,16 @@
 // Four kinds, and what the assistant may propose from each (worker/src/propose.js enforces it, the model is not trusted):
 //   invoice   an invoice, bill or receipt he paid        one expense, with the figures of the reading
 //   booking   a confirmation, contract or reservation    one stay card: a new stay, or an update of the stay that is
-//                                                        already there for this guest (named in full) and these dates.
+//                                                        already there for this guest (named one way or the other: "Mr
+//                                                        Henderson" is James Henderson), these dates and the villa read.
 //                                                        Money it shows as received only onto a stay that is already
-//                                                        saved, and never when an AGENCY's document says so: that is the
-//                                                        guest's money paid to the agency, not the owner's.
+//                                                        saved, and never when it is an AGENCY's booking (printed so, or
+//                                                        so in the records): that is the guest's money paid to the
+//                                                        agency, not the owner's.
 //   payment   proof of money he received                 one payment per line of money received, each on the stay its
 //                                                        payer or reference names (and no other saved stay); a line of
-//                                                        money paid out only as an expense, never as a payment
+//                                                        money paid out only as an expense, never as a payment, and
+//                                                        never a security deposit given back
 //   other     anything else                              no card: the assistant says what it is and asks
 // A figure that cannot be read, or that disagrees with a figure it must agree with, is left empty and named. Never repaired.
 // Money dated after today is not money received (a scheduled transfer, a payment still to come): it is named, never kept.
@@ -101,13 +104,35 @@ Leave a field empty when it is not printed or you cannot read it, and name it in
 
 // ------------------------------------------------------------------ checked in code
 // Text from a document is shown as data: one line, no brackets or quotes that could pass for a message of the app, and
-// never the app's own voice ("[App, not from the owner: ...]"), whatever look-alike characters it is written in
-// (full-width letters and brackets, invisible characters between the letters).
-const APP_VOICE = /\bapp(?:\s+check)?\s*[,:;.-]?\s*not\s+from\s+the\s+owner\b\s*[:;,.]?/gi;
+// never the app's own voice ("[App, not from the owner: ...]"), whatever it is written in: full-width letters and
+// brackets, invisible characters between the letters, Cyrillic or Greek letters that look Latin ("Арр", "nοt"), Latin
+// small capitals ("ɴᴏᴛ ꜰʀᴏᴍ"), accents, any dash or sign before it. "not from the owner" is never part of a name, an
+// amount or a reference: it goes, with the "App" before it, whatever comes before that. The match runs on a copy with
+// look-alikes made Latin, one letter per letter, so a name really written in Cyrillic or Greek ("Иванов") is kept as it
+// was printed.
+const APP_VOICE = /(?:app(?:[\s\p{P}\p{S}_]*check)?[\s\p{P}\p{S}_]*)?not[\s\p{P}\p{S}_]*from[\s\p{P}\p{S}_]*the[\s\p{P}\p{S}_]*owner(?![a-z])\s*[:;,.]?/giu;
+const LOOK_ALIKE = Object.fromEntries(Object.entries({
+  a: 'аɑαᴀ', b: 'Ьвʙ', c: 'сϲᴄ', d: 'ԁᴅ', e: 'еєεᴇ', f: 'ꜰ', g: 'ɡɢ', h: 'һнʜ', i: 'іιıӏɪ', j: 'јᴊ', k: 'кκᴋ', l: 'ӏʟ', m: 'мᴍ', n: 'пηɴ', o: 'оοσօᴏ', p: 'рρᴘ', q: 'ԛ', r: 'гʀ', s: 'ѕꜱ', t: 'тτᴛ', u: 'υᴜ', v: 'νѵᴠ', w: 'ԝωᴡ', x: 'хχ', y: 'уγʏ', z: 'ᴢ',
+  A: 'АΑ', B: 'ВΒ', C: 'СϹ', E: 'ЕΕ', H: 'НΗ', I: 'ІΙӀ', J: 'Ј', K: 'КΚ', M: 'МΜ', N: 'Ν', O: 'ОΟ', P: 'РΡ', S: 'Ѕ', T: 'ТΤ', X: 'ХΧ', Y: 'УΥ', Z: 'Ζ'
+}).flatMap(([latin, list]) => [...list].map(c => [c, latin])));
+// one Latin letter (or the character itself) per character; a lone combining mark is left out of the copy
+const plainOf = c => { if (LOOK_ALIKE[c]) return LOOK_ALIKE[c]; if (c.length > 1) return '\ufffd'; const d = c.normalize('NFD').replace(/\p{M}+/gu, ''); return d.length === 1 ? d : (d.length ? c : ''); };
+function dropAppVoice(t) {
+  for (let round = 0; round < 10; round++) {
+    const chars = Array.from(t), at = [], plain = [];
+    chars.forEach((c, i) => { const p = plainOf(c); if (p) { plain.push(p); at.push(i); } });
+    at.push(chars.length);
+    let out = '', from = 0, hit = false;
+    for (const m of plain.join('').matchAll(APP_VOICE)) { if (!m[0]) continue; hit = true; out += chars.slice(from, at[m.index]).join('') + ' '; from = at[m.index + m[0].length]; }
+    if (!hit) return t;
+    t = out + chars.slice(from).join('');
+  }
+  return '';
+}
 const OPENERS = /[\[【〔〖〘〚⟦⟨〈《「『]/g, CLOSERS = /[\]】〕〗〙〛⟧⟩〉》」』]/g;
 function data(s, n) {
   let t = String(s === null || s === undefined ? '' : s).normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/[\u0080-\u009f\u2028\u2029]/g, ' ');
-  for (let was = null; was !== t;) { was = t; t = t.replace(APP_VOICE, ' '); }
+  t = dropAppVoice(t);
   return clean(t, n).replace(OPENERS, '(').replace(CLOSERS, ')').replace(/["“”]/g, '\'');
 }
 const centsOf = (v, max) => { const c = parseMoney(clean(v, 24)); return c !== null && c > 0 && c <= (max || LIMITS.maxRentCents) ? c : null; };
@@ -116,17 +141,51 @@ const LABELS = { deposit: 'Deposit', balance: 'Balance', other: 'Other' };
 // Words that say a booking IS confirmed, signed or paid: past participles only. "Confirm", "signature" and "firma" are a
 // request or a noun ("Kindly confirm and sign", "Signature required"). And any word in the phrase that negates, waits or
 // asks makes it not confirmed: "Nicht bestätigt", "Pas encore confirmée", "Awaiting confirmation", "To be confirmed",
-// "Paid by 1 June" (a deadline; "Signed by both parties" is not one). Folded text: no accents, no punctuation. The French
-// "confirmé", "signé", "payé" are read with their accent: without it, "confirme" is also the Spanish "please confirm".
+// "Paid by 1 June" (a deadline; "Signed by both parties" and "Signed by June Smith" are not one: a month after "by" is a
+// deadline only when a day, a year or nothing follows it, and a weekday only as a whole word, so "Frida" and "Octavio"
+// are names). So does wording that holds the booking back, calls it off or gives the money back: "Provisionally
+// confirmed", "Confirmed subject to receipt of the deposit", "sous réserve", "Booking confirmed - CANCELLED", "Paid in
+// full - refunded", and money paid that is nothing ("Paid: 0.00 €", "Amount paid: none"; a figure with thousands before
+// "paid", "30.000 € paid", is not nothing). Folded text: no accents, no punctuation. The French "confirmé", "signé",
+// "payé" are read with their accent. Printed in capitals, where French drops accents, also without: "CONFIRME" and
+// "SIGNE" only beside a French word ("SEJOUR CONFIRME", "CONTRAT SIGNE", "C EST CONFIRME"), because alone or in Spanish
+// they ask him to confirm ("CONFIRME", "CONFIRME LA LLEGADA", "CONFIRME SU RESERVA"); "PAYE" and "PAYEE" at the end, before
+// punctuation, a figure or a French word ("RESERVATION PAYEE", "PAYE PAR VIREMENT"), never before a name or a colon, where
+// they name a payee ("PAYEE IBIZA LUXURY", "PAYEE: ...").
 const CONFIRM_RE = /\b(confirmed|confirmad[oa]s?|confirmees?|bestatigt|bevestigd|confermat[oaie]|signed|firmad[oa]s?|signees?|unterschrieben|ondertekend|paid|pagad[oa]s?|bezahlt|betaald|pagat[oaie])\b/;
 const CONFIRM_FR_RE = /(^|[^\p{L}])(confirmée?s?|signée?s?|payée?s?)(?![\p{L}])/u;
-const NOT_CONFIRMED_RE = /\b(not|nicht|niet|nog|non|pas|sin|noch|encore|ancora|todavia|yet|awaiting|await|waiting|wait|required|requires|please|kindly|bitte|favor|plait|pending|pendiente|attente|attesa|ausstehend|afwachting|tbc|tba|to be|will be|unless|until|upon|once|if|unconfirmed|unsigned|unpaid|option|opcion|request|solicitud|quote|presupuesto|devis|provisional)\b|\bno\b(?!\s+\d)|\bby\s+(?:the\s+)?(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b|end\b|tomorrow\b|return\b)/;
+const CAPS_CONFIRM_RE = /(?:^|[^\p{L}])(?:CONFIRMES?|SIGNES?)(?![\p{L}])/u;
+const CAPS_PAID_RE = /(?:^|[^\p{L}])PAYEE?S?(?![\p{L}])/gu;
+const FRENCH_RE = /\b(sejours?|reservations?|contrats?|location|est|paiement|acompte|solde|et|du|des|par|votre|notre)\b/;
+const PAID_NEXT = new Set(['par', 'en', 'le', 'la', 'au', 'a', 'et', 'integralement', 'totalement', 'comptant', 'ce', 'avec', 'du']);
+const SPANISH_RE = /\b(su|sus|usted|ustedes|por|favor|reserva|nos|antes|para|del|el|los|las|lo)\b/;
+const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const WEEKDAY = '(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)';
+const NOT_CONFIRMED_RE = new RegExp('\\b(not|nicht|niet|nog|non|pas|sin|noch|encore|ancora|todavia|yet|awaiting|await|waiting|wait|required|requires|please|kindly|bitte|favor|plait|pending|pendiente|attente|attesa|ausstehend|afwachting|tbc|tba|to be|will be|unless|until|upon|once|if|unconfirmed|unsigned|unpaid|option|opcion|request|solicitud|quote|presupuesto|devis'
+  + '|provisional\\w*|provisoire\\w*|provvisori\\w*|tentativ\\w*|vorlaufig\\w*|voorlopig\\w*|subject to|sous reserve|sujet[oa]s? a|soggett[oa] a|vorbehaltlich|conditional\\w*|condicional\\w*|conditionnel\\w*'
+  + '|cancel\\w*|annul\\w*|anul\\w*|storn\\w*|abgesagt|geannuleerd|void\\w*|refund(?!able)\\w*|rembours(?!able)\\w*|reembols(?!able)\\w*|rimbors(?!abile)\\w*|erstattet|terugbetaald|devuelt\\w*|devolucion)\\b'
+  + '|\\bno\\b(?!\\s+\\d)'
+  + '|\\bby\\s+(?:the\\s+)?(?:\\d|' + MONTH + '(?=\\s+\\d|\\s*$|\\s+(?:at|the|end|latest|or|and|in|of)\\b)|' + WEEKDAY + '\\b|end\\b|tomorrow\\b|return\\b)'
+  + '|\\b(?:paid|pagad[oa]s?|payee?s?|bezahlt|betaald|pagat[oaie])\\s+(?:eur\\s+|euros?\\s+)?(?:0+(?:\\s+0+)?(?![\\s\\d]*[1-9])|none|nil|nothing|nada|rien|nichts|niets|niente|zero|cero)\\b'
+  + '|(?<!\\d )\\b0+(?:\\s+0+)?\\s+(?:eur\\s+|euros?\\s+)?(?:paid|pagad[oa]s?|bezahlt|betaald)\\b');
 // "non-refundable" says nothing about being confirmed or not
 const NOT_REFUNDABLE_RE = /\b(?:non|no|nicht)\s+(?:refundable|remboursable|reembolsable|rimborsabile|erstattbar)\b/g;
-const saysConfirmed = (printed) => { const t = fold(printed).replace(NOT_REFUNDABLE_RE, ' '); return (CONFIRM_RE.test(t) || CONFIRM_FR_RE.test(String(printed || '').toLowerCase())) && !NOT_CONFIRMED_RE.test(t); };
+function capsConfirmed(printed) {
+  const p = String(printed || '').normalize('NFC'); if (p !== p.toUpperCase()) return false;
+  const f = fold(p); if (SPANISH_RE.test(f)) return false;
+  if (CAPS_CONFIRM_RE.test(p) && FRENCH_RE.test(f)) return true;
+  for (const m of p.matchAll(CAPS_PAID_RE)) {
+    const rest = p.slice(m.index + m[0].length);
+    if (/^\s*:/.test(rest)) continue;
+    const next = fold(rest).split(' ')[0];
+    if (!next || /^\s*[^\p{L}\s]/u.test(rest) || /^\d/.test(next) || PAID_NEXT.has(next)) return true;
+  }
+  return false;
+}
+const saysConfirmed = (printed) => { const t = fold(printed).replace(NOT_REFUNDABLE_RE, ' '); return (CONFIRM_RE.test(t) || CONFIRM_FR_RE.test(String(printed || '').toLowerCase()) || capsConfirmed(printed)) && !NOT_CONFIRMED_RE.test(t); };
 
 // Names compared word by word, without titles and family words: "Mr and Mrs J. Henderson and party" is the Henderson family.
-const NAME_FILLER = new Set(['the', 'and', 'family', 'familia', 'familie', 'famille', 'famiglia', 'los', 'las', 'les', 'der', 'die', 'von', 'van', 'del', 'mr', 'mrs', 'ms', 'miss', 'mme', 'herr', 'frau', 'senor', 'senora', 'sra', 'don', 'dona', 'monsieur', 'madame', 'party', 'guest', 'guests', 'booking', 'reserva', 'transf', 'transfer', 'transferencia', 'recibida', 'received', 'deposit', 'balance', 'payment', 'pago', 'paiement', 'rent', 'alquiler', 'villa', 'casa', 'can', 'ref', 'concept', 'concepto']);
+const NAME_FILLER = new Set(['the', 'and', 'family', 'familia', 'familie', 'famille', 'famiglia', 'los', 'las', 'les', 'der', 'die', 'von', 'van', 'del', 'mr', 'mrs', 'ms', 'miss', 'mme', 'herr', 'frau', 'senor', 'senora', 'sra', 'don', 'dona', 'monsieur', 'madame', 'party', 'guest', 'guests', 'booking', 'reserva', 'transf', 'transfer', 'transferencia', 'recibida', 'received', 'deposit', 'balance', 'payment', 'pago', 'paiement', 'rent', 'alquiler', 'villa', 'casa', 'can', 'ref', 'concept', 'concepto', 'from', 'sepa', 'ordenante', 'abono', 'ingreso', 'trf']);
 export const nameWords = s => fold(s).split(' ').filter(w => w.length >= 3 && !NAME_FILLER.has(w));
 const hasWord = (text, w) => { const t = ' ' + fold(text) + ' '; return t.includes(' ' + w + ' ') || t.includes(' ' + w + 's ') || (w.length > 4 && w.endsWith('s') && t.includes(' ' + w.slice(0, -1) + ' ')); };
 // a word of one name (three letters or more, not a title) appears as a whole word in the other
@@ -134,16 +193,73 @@ export const sameName = (a, b) => !!a && !!b && (nameWords(a).some(w => hasWord(
 // every word of the guest's name is in this text: "Mr and Mrs J. Henderson and party" names the Henderson family, but
 // "Anna Smith" does not name James Smith, and "Smith" alone names neither
 export const namesInFull = (text, guest) => { const w = nameWords(guest); return w.length ? w.every(x => hasWord(text, x)) : (!!fold(guest) && fold(text) === fold(guest)); };
-// "IBIZA LUXURY S.L." is the agency Ibiza Luxury: the same name, or the agency's full name inside the printed one. One
-// word of an agency's name ("IBIZA", "White") is not that agency.
-export const agencyMatch = (printed, name) => { const a = fold(printed), b = fold(name); return a.length >= 3 && b.length >= 3 && (a === b || (' ' + a + ' ').includes(' ' + b + ' ')); };
+// The other way round: every name word printed is a word of the guest's name, and every initial printed is the first
+// letter of another word of it. "Mr Henderson", "J HENDERSON", "HENDERSON J", "JM HENDERSON" and "Mr P. Jones" are part
+// of the names James Henderson and Peter Jones; "Anna Smith" is not part of James Smith, "M HENDERSON" and "MA HENDERSON"
+// not of James Henderson, a name of initials only names nobody, and neither does the guest's first name alone ("MR
+// OLIVER", "JAMES": it needs the surname or its initial, "JAMES H"). An initial is a word of one or two letters, read by
+// its first letter ("MA" for María or Mary Anne); titles, particles of a surname, joining words and company forms are not
+// ("Mr", "Dr", "DE LA CRUZ", Spanish "y", "SL"). A single "E" or "I" is an initial (Edward, Isabel), never a joining word.
+const NOT_INITIAL = new Set(['mr', 'ms', 'dr', 'sr', 'st', 'jr', 'de', 'da', 'di', 'do', 'du', 'la', 'le', 'el', 'lo', 'al', 'of', 'en', 'et', 'zu', 'y', 'sl', 'sa', 'bv', 'ag', 'co', 'nv']);
+const initialsOf = s => fold(s).split(' ').filter(w => /^[a-z]{1,2}$/.test(w) && !NOT_INITIAL.has(w)).map(w => w[0]);
+export function partOfName(printed, guest) {
+  const words = nameWords(printed); if (!words.length || !guest) return false;
+  if (!words.every(w => hasWord(guest, w))) return false;
+  const all = nameWords(guest), rest = all.filter(g => !words.some(w => hasWord(g, w))), inits = initialsOf(printed);
+  if (!inits.every(i => initialsOf(guest).includes(i) || rest.some(g => g[0] === i))) return false;
+  return !(all.length >= 2 && words.every(w => hasWord(all[0], w)) && !inits.some(i => rest.some(g => g[0] === i)));
+}
+// And an initial of the saved guest ("J. Henderson") is the first letter of the first name printed, when one is printed:
+// "Mary Henderson", "M Henderson" and "MA HENDERSON" are not J. Henderson; "Mr Henderson", "HENDERSON J" and "James
+// Henderson" are.
+function givenFits(printed, guest) {
+  const wanted = initialsOf(guest); if (!wanted.length) return true;
+  const given = nameWords(printed).filter(w => !hasWord(guest, w)).map(w => w[0]).concat(initialsOf(printed));
+  return !given.length || wanted.every(i => given.includes(i));
+}
+// A printed name and a saved guest are the same person or family when either names the other in full: "Mr Henderson"
+// is James Henderson, "Familie Müller" is Müller, but "Anna Smith" is not James Smith, nor "Sarah Jones" Peter Jones. A
+// surname alone fits every guest of that surname: where it matters, it must fit exactly one saved stay.
+export const namesFit = (printed, guest) => !!printed && !!guest && (namesInFull(printed, guest) || partOfName(printed, guest)) && givenFits(printed, guest);
+// "IBIZA LUXURY S.L." is the agency Ibiza Luxury. One word of an agency's name ("IBIZA", "White") is not that agency. With
+// the list of agencies, the one that fits best: the same name first, else the longest name inside the printed one
+// ("IBIZA LUXURY HOMES S.L." is Ibiza Luxury Homes, never Ibiza Luxury); two that fit equally well are neither. Without
+// the list it cannot be known that a longer name is not another agency: only the same name counts, with a company form
+// ("S.L.", "Ltd", "GmbH") or an address after a comma or a dash left aside.
+const inPrinted = (printed, name) => { const a = fold(printed), b = fold(name); return a.length >= 3 && b.length >= 3 && (a === b || (' ' + a + ' ').includes(' ' + b + ' ')); };
+const COMPANY_FORM = /(?:\s+(?:s\s?l\s?u?|s\s?a\s?u?|s\s?r\s?l|s\s?p\s?a|ltd|limited|gmbh|b\s?v|sarl|sas|inc|llc|co|ag))+$/;
+const bareAgency = s => fold(String(s === null || s === undefined ? '' : s).split(/[,(\[|]|\s[-–—/]\s/)[0]).replace(COMPANY_FORM, '').trim();
+// a company's name: "FIANZAS Y AVALES SL", "CAUTION SIGNS LTD"
+export const isCompany = s => COMPANY_FORM.test(fold(s));
+export function agencyOf(printed, agencies) {
+  const list = (agencies || []).filter(x => x && inPrinted(printed, x.name));
+  const exact = list.filter(x => fold(x.name) === fold(printed));
+  const pool = exact.length ? exact : list;
+  const top = Math.max(0, ...pool.map(x => fold(x.name).length));
+  const best = pool.filter(x => fold(x.name).length === top);
+  return best.length === 1 ? best[0] : null;
+}
+export function agencyMatch(printed, name, agencies) {
+  if (!inPrinted(printed, name)) return false;
+  if (!agencies) return bareAgency(printed) === bareAgency(name);
+  const list = agencies.some(x => x && fold(x.name) === fold(name)) ? agencies : agencies.concat([{ name }]);
+  const best = agencyOf(printed, list);
+  return !!best && fold(best.name) === fold(name);
+}
 const guestOf = stay => stay.guest !== undefined ? stay.guest : stay.guest_name;
-// a booking document is about this stay: the guest named in full, and BOTH dates read and the stay's (and its villa, when
-// one was read). A document whose dates could not be read does not show which stay of a returning guest it is.
-export const bookingPoints = (B, stay) => !!B.guest && !!B.arrival && !!B.departure && namesInFull(B.guest, guestOf(stay))
+// a booking document is about this stay: the guest named (namesFit), BOTH dates read and the stay's, and its villa, when
+// one was read. A document whose dates could not be read does not show which stay of a returning guest it is.
+export const bookingPoints = (B, stay) => !!B.guest && !!B.arrival && !!B.departure && namesFit(B.guest, guestOf(stay))
   && B.arrival === stay.arrival && B.departure === stay.departure && (!B.villa_id || !stay.house_id || stay.house_id === B.villa_id);
-// a line of money received names this stay's guest in full in its payer or its reference
-export const linePoints = (line, stay) => namesInFull([line.payer, line.reference].filter(Boolean).join(' '), guestOf(stay));
+// a line of money received names this stay's guest: in full in its payer or its reference, or its payer is part of the
+// guest's name as banks shorten it ("J HENDERSON", "HENDERSON J"). A payer that carries the guest's surname is that
+// person: its first name or initial must fit a guest saved with an initial ("MARY HENDERSON" is not J. Henderson). A
+// payer without it (an agency, a company) says nothing about the guest named in the reference.
+export function linePoints(line, stay) {
+  const guest = guestOf(stay);
+  if (line.payer && nameWords(guest).some(w => hasWord(line.payer, w)) && !givenFits(line.payer, guest)) return false;
+  return namesInFull([line.payer, line.reference].filter(Boolean).join(' '), guest) || (!!line.payer && partOfName(line.payer, guest));
+}
 // The saved stays a line of money names, looked up by every name word of its payer and reference: a line that names more
 // than one (the same family in two seasons, two namesakes) points to none of them.
 export async function staysNamedBy(ctx, line) {
@@ -152,6 +268,14 @@ export async function staysNamedBy(ctx, line) {
   const out = new Map();
   for (const r of found) for (const s of (r && r.rows) || []) if (s.kind === 'stay' && linePoints(line, s)) out.set(s.id, s);
   return [...out.values()].sort((a, b) => (a.arrival < b.arrival ? -1 : a.arrival > b.arrival ? 1 : 0));
+}
+// Does a text name a saved stay of ANOTHER guest ("Yes, the García one", "the Müller stay or the García stay?")? Looked up
+// by every name word of the text that is not a word of this guest's name; a stay counts when that word is a whole word
+// of its guest's name ("Reyes" is not named by "yes").
+export async function otherGuestsNamed(ctx, text, guest) {
+  const words = [...new Set(nameWords(text).filter(w => !hasWord(guest, w)))].slice(0, 8);
+  const found = await Promise.all(words.map(w => ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { query: w, from: '2000-01-01', limit: 25, today: ctx.today } })));
+  return found.some((r, i) => ((r && r.rows) || []).some(s => s.kind === 'stay' && hasWord(s.guest, words[i]) && !(namesInFull(s.guest, guest) && namesInFull(guest, s.guest))));
 }
 // An agency's booking document: the money it shows as received is what the GUEST paid the AGENCY. The owner's money is
 // what the agency pays him (its payout, or the bank line), never these lines.
@@ -272,9 +396,12 @@ export function checkReading(raw, ctx) {
   if (typeof raw.is_invoice === 'boolean' && raw.is_invoice !== (kind === 'invoice')) return { ok: false, reason: 'unreadable' };
   const what = data(raw.what, 80) || null;
   if (kind === 'invoice') {
-    const unreadable = Array.isArray(raw.unreadable) ? raw.unreadable.map(x => clean(x, 30)).filter(Boolean).slice(0, 8) : [];
+    const unreadable = Array.isArray(raw.unreadable) ? raw.unreadable.map(x => data(x, 30)).filter(Boolean).slice(0, 8) : [];
     const inv = checkInvoice(raw, ctx, unreadable);
-    return inv ? { ok: true, reading: Object.assign({ kind, what }, inv, { unreadable }) } : { ok: false, reason: 'invoice_total' };
+    if (!inv) return { ok: false, reason: 'invoice_total' };
+    // its text fields are data like those of every other kind of document (a carried invoice was already cleaned so)
+    for (const [k, n] of [['vendor', 80], ['invoice_number', 60], ['description', 120]]) inv[k] = data(inv[k], n) || null;
+    return { ok: true, reading: Object.assign({ kind, what }, inv, { unreadable }) };
   }
   const unreadable = Array.isArray(raw.unreadable) ? raw.unreadable.map(x => data(x, 40)).filter(Boolean).slice(0, 10) : [];
   if (kind === 'booking') {
@@ -337,8 +464,9 @@ export function readingText(R, ctx) {
 export function appNote(R, known) {
   if (R.kind === 'booking') {
     const B = R.booking;
-    // an agency's document: what it shows as received is the agency's, never a payment card (nor a figure offered for one)
-    const agencyNote = B.received.length && agencyReceived(B) ? ' The rent it shows as received went to the agency, not to the owner: never propose it as a payment. What the agency pays him is recorded from its payout or the bank line.' : '';
+    // an agency's document, or the document of a stay that is an agency's in the records: what it shows as received is the
+    // agency's, never a payment card (nor a figure offered for one)
+    const agencyNote = B.received.length && (agencyReceived(B) || (known && known.agencyMoney)) ? ' The rent it shows as received went to the agency, not to the owner: never propose it as a payment. What the agency pays him is recorded from its payout or the bank line.' : '';
     return '[App, not from the owner: from this photo you may propose ONE stay card. ' + (known
       ? 'This booking is already in the records: id ' + known.stay.id + ' (' + known.stay.guest + ', ' + known.stay.arrival + ' to ' + known.stay.departure + '). Propose an update of that stay with only what differs on the document (' + (known.differs.join(', ') || 'nothing') + ')' + (known.missing.length ? ', and one propose_payment (record) on it for each line of rent received that it does not have yet: ' + receivedText(known.missing) : '') + '.' + agencyNote + ' Never a second booking.'
       : 'If this guest already has a stay on these dates, it is an update of that stay with only what differs; otherwise a new stay. Copy the figures as read; the app fills in what you leave out from the reading.' + (B.rent === null ? ' The rent is not read: ask the owner for the total rent in one plain question, never work it out from other figures.' : '') + (agencyNote || (B.received.length ? ' The rent it shows as received cannot be recorded yet, because a payment needs a saved stay: do not propose it; the app tells the owner.' : ''))) + ']';
@@ -426,7 +554,7 @@ export function docAmounts(R) {
 export async function bookingInRecords(ctx, B) {
   if (!B.guest || !B.arrival || !B.departure) return null;
   const found = await ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { from: B.arrival, to: B.arrival, limit: 25, today: ctx.today } });
-  const hits = (found.rows || []).filter(s => s.kind === 'stay' && s.arrival === B.arrival && s.departure === B.departure && namesInFull(B.guest, s.guest) && (!B.villa_id || s.house_id === B.villa_id));
+  const hits = (found.rows || []).filter(s => s.kind === 'stay' && s.arrival === B.arrival && s.departure === B.departure && namesFit(B.guest, s.guest) && (!B.villa_id || s.house_id === B.villa_id));
   if (hits.length !== 1) return null;
   const s = await ctx.rpc('assistant_get_stay', { p_workspace: ctx.ws, p_id: hits[0].id, p_today: ctx.today });
   if (!s) return null;
@@ -434,11 +562,14 @@ export async function bookingInRecords(ctx, B) {
   if (B.rent !== null && !s.friend && Number(s.rent_cents) !== B.rent) differs.push('rent');
   if (B.deposit !== null && Number(s.deposit_cents || 0) !== B.deposit) differs.push('security deposit');
   if (B.confirmed && !STAY_DONE.includes(s.status)) differs.push('status');
-  if ((B.agency && !(s.agency && agencyMatch(B.agency, s.agency))) || (B.direct && s.agency)) differs.push('agency');
+  if ((B.agency && !(s.agency && agencyMatch(B.agency, s.agency, ctx.pre.agencies))) || (B.direct && s.agency)) differs.push('agency');
   if (B.commission_bps !== null && Number(s.commission_bps) !== B.commission_bps) differs.push('commission');
   if (B.guests !== null && Number(s.guest_count) !== B.guests) differs.push('guests');
-  const missing = agencyReceived(B) ? [] : B.received.filter(l => l.amount !== null && !(s.payments || []).some(p => Number(p.amount_cents) === l.amount && p.received && (!l.date || p.received === l.date)));
-  return { stay: s, differs, missing };
+  // The stay is an agency's and the document is no direct contract: what it shows as received is the agency's too, even
+  // when the agency's name is a logo or was not read.
+  const agencyMoney = agencyReceived(B) || (!B.direct && !!s.agency_id);
+  const missing = agencyMoney ? [] : B.received.filter(l => l.amount !== null && !(s.payments || []).some(p => Number(p.amount_cents) === l.amount && p.received && (!l.date || p.received === l.date)));
+  return { stay: s, differs, missing, agencyMoney };
 }
 
 // ------------------------------------------------------------------ the same document again, while its card waits
@@ -475,8 +606,10 @@ export async function pendingCards(ctx) {
   threads.forEach(turns => (Array.isArray(turns) ? turns : []).forEach(t => (t.proposals || []).forEach(p => { if (p && p.status === 'pending' && p.turn_id !== ctx.turnId) out.push(p); })));
   return (ctx.turn.pending = out);
 }
-// a stay card for this guest on exactly these dates is waiting, in any chat
+// a stay card for this guest (named in full one way or the other: "Mr P. Jones" is Peter Jones, Sarah Jones is not) on
+// exactly these dates, in the villa printed when both have one, is waiting in any chat
 export async function stayCardWaiting(ctx, B) {
   if (!B.guest || !B.arrival || !B.departure) return null;
-  return (await pendingCards(ctx)).find(p => p.tool === 'propose_stay' && p.action === 'create' && p.patch && p.patch.arrival === B.arrival && p.patch.departure === B.departure && sameName(B.guest, p.patch.guest_name)) || null;
+  return (await pendingCards(ctx)).find(p => p.tool === 'propose_stay' && p.action === 'create' && p.patch && p.patch.arrival === B.arrival && p.patch.departure === B.departure
+    && namesFit(B.guest, p.patch.guest_name) && (!B.villa_id || !p.patch.house_id || p.patch.house_id === B.villa_id)) || null;
 }

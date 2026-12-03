@@ -130,6 +130,8 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     // (so "Yes" to "Is the 500 from the Webers?" counts). The buttons he was OFFERED are not his words: only the one he
     // tapped is, and that one arrives as this message.
     recentOwnerText: turns.slice(-2).map(t => t.user).concat(last && last.question && last.question.text ? [last.question.text] : [], [text]).filter(Boolean).join('\n'),
+    // the same without the question: what he wrote himself ("No" to "Is this the Webers' balance?" names nobody)
+    recentOwnText: turns.slice(-2).map(t => t.user).concat([text]).filter(Boolean).join('\n'),
     // His own words in THIS exchange only, without any question text: this message, plus the messages before it for as
     // long as the assistant answered each with a question and no card (still the same matter). Used where a word from an
     // earlier, finished matter must not count ("my brother" yesterday does not make today's guest a friend), and where
@@ -175,7 +177,12 @@ export async function handleChat(env, req, user, body, ectx, emit) {
       let known = null;
       if (R.kind === 'booking') {
         known = await bookingInRecords(ctx, R.booking);
-        if (known && !known.differs.length && !known.missing.length) return finish({ reply: say(lang, 'booking_already', { guest: known.stay.guest, villa: known.stay.villa || '', arrival: known.stay.arrival, departure: known.stay.departure }), duplicate: { table: 'bookings', id: known.stay.id } }, keep);
+        if (known && !known.differs.length && !known.missing.length) {
+          // (rent it shows as received that went to the agency is named as the agency's, so he is not left wondering)
+          const got = known.agencyMoney ? R.booking.received.filter(l => l.amount !== null) : [];
+          const already = say(lang, 'booking_already', { guest: known.stay.guest, villa: known.stay.villa || '', arrival: known.stay.arrival, departure: known.stay.departure });
+          return finish({ reply: got.length ? already + ' ' + say(lang, 'doc_received_agency', { list: receivedList(got) }) : already, duplicate: { table: 'bookings', id: known.stay.id } }, keep);
+        }
         if (known) remember(ctx.turn, known.stay.id, { kind: 'stay', table: 'bookings', unique: true, label: stayLabel(known.stay), row: known.stay });
       }
       ctx.turn.attachment = { path: attachmentPath, reading: R, used: false };
@@ -186,14 +193,15 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     }
 
     // A photo whose card is still open because the assistant had to ask something first ("which villa?", "what is the
-    // rent?") stays attached for the answer: the reading, the amounts it showed and the file carry over to this one next
-    // message. The reading comes back from the database and is checked again.
+    // rent?") stays attached for the answer: the reading and the file carry over to this one next message. The reading
+    // comes back from the database and is checked again. Its figures are not free to quote in this turn's reply (the
+    // owner may ask about something else first, "how much have the Webers paid?"): only a figure this turn's card or
+    // refusal took from it may be (ctx.turn.docQuoted, filled in propose.js). An invoice's amounts stay his, as before.
     if (!attachmentPath && last && last.reading && last.attachment_path && !(last.cards || []).length && ((last.question && last.question.text) || /\?\s*$/.test(last.reply || ''))) {
       const R = storedReading(last.reading, ctx);
       if (R && R.kind !== 'other') {
         ctx.turn.attachment = { path: last.attachment_path, reading: R, used: false, carried: true };
         if (R.kind === 'invoice') for (const c of [R.total, R.base, R.iva]) if (c !== null) ctx.ownerMoney.add(c);
-        ctx.turn.docMoney = docAmounts(R);
       }
     }
     // The last photo of this chat, a few messages later ("add the 48,000 that confirmation showed"): its money received may
@@ -232,8 +240,8 @@ export async function handleChat(env, req, user, body, ectx, emit) {
       mine.push({ role: 'assistant', content: blocks }); // exactly as received, thinking blocks included
       if (!calls.length) {
         // the final words. A figure nobody looked up gets one chance to be corrected, then a safe sentence instead.
-        // a figure the document of this message (or the one carried over a question) shows may be quoted; a figure of an
-        // earlier photo only when this turn's card or refusal took it from that photo
+        // a figure the document of this message shows may be quoted; a figure of the photo carried over a question, or of
+        // an earlier photo, only when this turn's card or refusal took it from that photo
         const allowed = new Set([...ctx.turn.money, ...ctx.ownerMoney, ...(ctx.turn.docMoney || []), ...(ctx.turn.docQuoted || [])]);
         const bad = statedAmounts(said).filter(a => !allowed.has(a.cents));
         if (bad.length && !corrected && rounds < LIMITS.maxRounds) {
@@ -311,7 +319,7 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     const A = ctx.turn.attachment;
     if (A && A.created && A.reading.kind === 'booking') {
       const got = A.reading.booking.received.filter(l => l.amount !== null);
-      if (got.length) reply = [reply, say(lang, agencyReceived(A.reading.booking) ? 'doc_received_agency' : 'doc_received', { list: got.map(l => toolMoney(l.amount).replace(' EUR', ' €') + (l.date ? ' (' + l.date + ')' : '')).join(', ') })].filter(Boolean).join(' ');
+      if (got.length) reply = [reply, say(lang, agencyReceived(A.reading.booking) ? 'doc_received_agency' : 'doc_received', { list: receivedList(got) })].filter(Boolean).join(' ');
     }
 
     await Promise.all([rpc('assistant_finish_turn', { p_turn: turnId, p: { reply: reply || (question ? question.text : ''), question, api_messages: mine, rounds, model, status: 'done', attachment_text: attachmentText, attachment_reading: attachmentPath && ctx.turn.attachment ? ctx.turn.attachment.reading : null } }).catch(() => {}), settle()]);
@@ -332,6 +340,9 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     throw e;
   }
 }
+
+// lines of rent a document shows as received, as the app writes them to the owner
+const receivedList = lines => lines.map(l => toolMoney(l.amount).replace(' EUR', ' €') + (l.date ? ' (' + l.date + ')' : '')).join(', ');
 
 // what the browser needs to draw a card (the stored "before" snapshot stays on the server)
 function publicProposal(p) { const o = Object.assign({}, p); delete o.before; return o; }

@@ -3,13 +3,13 @@
 // What a deposit IS and every figure comes from site/deposits.js; nothing is worked out here. The fields come with
 // migration 007: until it has run, depositsOn() is false and none of this is shown.
 // A security deposit is never rent: it is in no income, received, owed or net figure.
-import { html } from './h.js?v028g18cxq';
+import { html } from './h.js?vbzp75xsp3';
 import { useState, useRef } from 'preact/hooks';
-import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?v028g18cxq';
-import { Chips, DateField, Field } from './ui.js?v028g18cxq';
-import * as db from './db.js?v028g18cxq';
-import { t } from './i18n.js?v028g18cxq';
-import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?v028g18cxq';
+import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?vbzp75xsp3';
+import { Chips, DateField, Field } from './ui.js?vbzp75xsp3';
+import * as db from './db.js?vbzp75xsp3';
+import { t } from './i18n.js?vbzp75xsp3';
+import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?vbzp75xsp3';
 
 const METHODS = [['transfer', 'Transfer'], ['cash', 'Cash'], ['card', 'Card'], ['card_hold', 'Hold on a card']];
 const methodName = m => { const x = METHODS.find(y => y[0] === m); return x ? t(x[1]) : ''; };
@@ -39,8 +39,8 @@ export function DepositSection({ S, b, toast }) {
   }
   const amountIn = v.amount && String(v.amount).trim() ? parseMoney(v.amount) : null;
   const keptIn = v.kept && String(v.kept).trim() ? parseMoney(v.kept) : 0;
-  const saveIn = () => { if (v.amount && String(v.amount).trim() && !(amountIn > 0)) { toast(t('Type the amount as a plain number, like 25000')); return; } write(depositReceived(b, { on: v.on, cents: amountIn, method: v.method }), t('Security deposit marked as received')); };
-  const saveOut = () => { if (v.kept && String(v.kept).trim() && (keptIn === null || keptIn < 0)) { toast(t('Type the amount as a plain number, like 25000')); return; } write(depositSettled(b, { on: v.on, keptCents: keptIn || 0, note: v.note }), keptIn > 0 ? t('Security deposit settled') : t('Security deposit given back')); };
+  const saveIn = () => { if (v.amount && String(v.amount).trim() && !(amountIn > 0)) { toast(t('Type the amount as a plain number, like 25000')); return; } write(depositReceived(b, { on: v.on, cents: amountIn, method: v.method, today: T }), t('Security deposit marked as received')); };
+  const saveOut = () => { if (v.kept && String(v.kept).trim() && (keptIn === null || keptIn < 0)) { toast(t('Type the amount as a plain number, like 25000')); return; } write(depositSettled(b, { on: v.on, keptCents: keptIn || 0, note: v.note, today: T }), keptIn > 0 ? t('Security deposit settled') : t('Security deposit given back')); };
   const tag = TAG[d.state];
   return html`<section class="card deposit" style="padding:14px 16px;">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;"><h3 class="eyebrow" style="margin:0;">${t('Security deposit')}</h3>${tag ? html`<span class="deptag" style=${'white-space:nowrap;font-size:12px;font-weight:800;padding:3px 8px;border-radius:6px;background:' + tag[0] + ';color:' + tag[1]}>${t(tag[2])}</span>` : null}</div>
@@ -95,7 +95,7 @@ export function DepositsCard({ S, open }) {
   if (!sum.held.length && !sum.toCome.length && !kept) return null;
   return html`<section class="card deposits"><h2 class="eyebrow">${t('Security deposits')}</h2>
     <div class="kpi"><span>${t('You are holding')}</span><span class="big">${fmt(sum.heldCents)}</span></div>
-    ${sum.held.map(x => { const left = x.b.departure < T; return html`<${Row} key=${x.b.id} S=${S} x=${x} open=${open} amount=${x.d.holding} warn=${left} note=${left ? t('left on') + ' ' + fmtDay(x.b.departure) + ' · ' + t('to give back') : t('held since') + ' ' + fmtDay(x.d.receivedOn)} />`; })}
+    ${sum.held.map(x => { const off = x.b.status === 'cancelled', left = off || x.b.departure < T; return html`<${Row} key=${x.b.id} S=${S} x=${x} open=${open} amount=${x.d.holding} warn=${left} note=${off ? t('cancelled') + ' · ' + t('to give back') : left ? t('left on') + ' ' + fmtDay(x.b.departure) + ' · ' + t('to give back') : t('held since') + ' ' + fmtDay(x.d.receivedOn)} />`; })}
     ${sum.toCome.length ? html`<div class="kpi" style="margin-top:12px;"><span>${t('Not received yet')}</span><span class="big soft">${fmt(sum.toComeCents)}</span></div>
       ${sum.toCome.map(x => html`<${Row} key=${x.b.id} S=${S} x=${x} open=${open} amount=${x.d.agreed} warn=${x.b.arrival <= T} note=${x.b.arrival <= T ? t('in the villa now') : t('arrives on') + ' ' + fmtDay(x.b.arrival)} />`)}` : null}
     ${kept ? html`<div class="kpi" style="margin-top:12px;border-bottom:none;padding-bottom:0;"><span>${t('Kept for damage this year')}</span><span class="amt">${fmt(kept)}</span></div>` : null}
@@ -111,7 +111,7 @@ export function DepositAlerts({ S, open }) {
   const sum = depositsSummary(S.bookings.filter(b => inScope(S, b)), T, 14);
   if (!sum.toGive.length && !sum.toCome.length) return null;
   return html`<section class="card depalert" style="background:#FBF4E7;border-color:#E8D9B8;"><h2 class="eyebrow" style="color:#8A6A2A;margin-bottom:6px;">${t('Security deposits')}</h2>
-    ${sum.toGive.map(x => html`<p key=${'g' + x.b.id} style="margin:0 0 8px;font-size:16px;color:#4A3F28;cursor:pointer;" onClick=${() => open({ kind: 'booking', id: x.b.id })}><b>${t('Give back')} ${fmt(x.d.holding)}</b> · ${x.b.guest_name}, ${villa(S, x.b)} · ${t('they left {n} ago').replace('{n}', days(diff(x.b.departure, T)))}</p>`)}
+    ${sum.toGive.map(x => html`<p key=${'g' + x.b.id} style="margin:0 0 8px;font-size:16px;color:#4A3F28;cursor:pointer;" onClick=${() => open({ kind: 'booking', id: x.b.id })}><b>${t('Give back')} ${fmt(x.d.holding)}</b> · ${x.b.guest_name}, ${villa(S, x.b)} · ${x.b.status === 'cancelled' ? t('the stay was cancelled') : t('they left {n} ago').replace('{n}', days(diff(x.b.departure, T)))}</p>`)}
     ${sum.toCome.map(x => html`<p key=${'c' + x.b.id} style="margin:0 0 8px;font-size:16px;color:#4A3F28;cursor:pointer;" onClick=${() => open({ kind: 'booking', id: x.b.id })}><b>${fmt(x.d.agreed)} ${t('not received')}</b> · ${x.b.guest_name}, ${villa(S, x.b)} · ${x.b.arrival <= T ? t('in the villa now') : t('they arrive in {n}').replace('{n}', days(diff(T, x.b.arrival)))}</p>`)}
   </section>`;
 }

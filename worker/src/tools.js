@@ -6,7 +6,9 @@ import { toolMoney, parseToolMoney } from '../../site/assistant/money.js';
 import { isDate, resolvePeriod } from '../../site/assistant/dates.js';
 import { LIMITS, CATEGORIES } from '../../site/assistant/constants.js';
 
-export const fold = s => String(s === null || s === undefined ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/[^a-z0-9]+/g, ' ').trim();
+// fold: one source with the names on documents (site/assistant/names.js)
+import { fold } from '../../site/assistant/names.js';
+export { fold };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = s => UUID.test(String(s || ''));
 

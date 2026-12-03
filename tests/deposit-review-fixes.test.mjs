@@ -149,10 +149,13 @@ test('D3: "How much was kept?" answered in a sentence the model files as an expe
   const { json } = await viaWorker(body, () => P('create_expense', { vendor: 'Rossi family', amount: 1200, description: 'broken glass table', method: 'transfer' }));
   assert.equal(json.proposal.kind, 'security_deposit', JSON.stringify(json.proposal));
   assert.deepEqual([json.proposal.fields.kept, json.proposal.fields.kept_note, json.proposal.fields.booking_id], [1200, 'broken glass table', 's2']);
-  // something new said while the question is open is not folded into the deposit
+  // something new said while the question is open is not folded into the deposit: it is a card of its own, and the
+  // deposit question is asked again after it (review of the fourth correction, 3 December 2026)
   const other = intakeBody('Paid the gardener 300 cash at Can Blau', { context: ctxWith([W_ROSSI]), draft: { booking_id: 's2', guest_name: 'Rossi family', deposit_step: 'returned', amount: 23000, kept: 2000 }, draftKind: 'security_deposit', typedWhileOpen: 'kept_note', askedFields: ['kept_note'], questionsAsked: 1 });
   const r2 = await viaWorker(other, () => P('create_expense', { vendor: 'Gardener', amount: 300, method: 'cash', house_id: 'h1', category: 'garden' }));
-  assert.equal(r2.json.proposal.kind, 'create_expense'); assert.equal(r2.json.proposal.fields.vendor, 'Gardener');
+  const own = (r2.json.proposals || [r2.json.proposal]).filter(p => p.done);
+  assert.deepEqual(own.map(p => [p.kind, p.fields.vendor, p.fields.amount]), [['create_expense', 'Gardener', 300]]);
+  assert.deepEqual([r2.json.proposal.kind, r2.json.proposal.done, (r2.json.proposal.question || {}).field], ['security_deposit', false, 'kept_note'], 'the deposit question is asked again');
 });
 
 test('D4: "Why was part of it kept?" answered "the broken glass table": the model is not asked, the card carries the reason', async () => {

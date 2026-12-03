@@ -1,18 +1,20 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?v028g18cxq';
-import { DefaultTasksSettings } from './ops.js?v028g18cxq';
+import { html } from './h.js?vbzp75xsp3';
+import { DefaultTasksSettings } from './ops.js?vbzp75xsp3';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?v028g18cxq';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v028g18cxq';
-import { t, getLang, setLang } from './i18n.js?v028g18cxq';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v028g18cxq';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vbzp75xsp3';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vbzp75xsp3';
+import { t, getLang, setLang } from './i18n.js?vbzp75xsp3';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vbzp75xsp3';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?v028g18cxq';
-import * as db from './db.js?v028g18cxq';
-import { DepositSection } from './deposit-ui.js?v028g18cxq';
-import { depositsOn } from './deposits.js?v028g18cxq';
-import { runningVersion } from './update.js?v028g18cxq';
-import { shrinkImage } from './ai.js?v028g18cxq';
+import { applyTheme } from './theme.js?vbzp75xsp3';
+import * as db from './db.js?vbzp75xsp3';
+import { DepositSection } from './deposit-ui.js?vbzp75xsp3';
+import { depositsOn } from './deposits.js?vbzp75xsp3';
+// "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
+import { markLineReceived } from './assistant/payments.js';
+import { runningVersion } from './update.js?vbzp75xsp3';
+import { shrinkImage } from './ai.js?vbzp75xsp3';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -302,7 +304,7 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
   // the same lines and words as the sheet in Operations; a line of nothing ("Agency commission −€0") is left out
   const money = [[t('Rent'), fmt(b.rent_cents)], b.commission_cents ? [t('Agency commission') + (b.commission_bps && applyBps(b.rent_cents, b.commission_bps) === b.commission_cents ? ' (' + b.commission_bps / 100 + '%)' : ''), '−' + fmt(b.commission_cents)] : null, exPrice ? [t('Extras & services charged'), fmt(exPrice)] : null, exCost ? [t('Extras & services cost'), '−' + fmt(exCost)] : null, [t('Net to you'), fmt(b.rent_cents - b.commission_cents + exPrice - exCost)]].filter(Boolean);
   const owed = b.friend ? 0 : b.rent_cents - received;
-  const markReceived = async () => { if (!got || !got.on) { toast(t('Put in the day the money came in')); return; } if (got.on > today()) { toast(t('The day the money came in cannot be in the future.')); return; } const payments = b.payments.map(x => x.id === got.id ? Object.assign({}, x, { received: got.on }) : x); try { await db.update('bookings', b.id, { payments }); setGot(null); toast(t('Payment updated')); } catch (e) { toast(plainErr(e)); } };
+  const markReceived = async () => { if (!got || !got.on) { toast(t('Put in the day the money came in')); return; } const r = markLineReceived(b.payments, got.id, got.on, { today: today() }); if (r.error) { toast(t(r.error)); return; } try { await db.update('bookings', b.id, { payments: r.payments }); setGot(null); toast(t('Payment updated')); } catch (e) { toast(plainErr(e)); } };
   const togglePay = async (p) => { if (!p.received) { setGot({ id: p.id, on: today() }); return; } const payments = b.payments.map(x => x.id === p.id ? Object.assign({}, x, { received: null }) : x); await db.update('bookings', b.id, { payments }); toast(t('Payment updated')); };
   // "Add a payment line" used to write a line at once: the whole rent, due today, and it could be neither changed nor taken
   // off, so a deposit and a balance with their dates could not be recorded. The line is now shown first, to set its amount

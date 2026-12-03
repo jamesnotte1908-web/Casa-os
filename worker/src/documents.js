@@ -25,6 +25,9 @@ import { isDate, diffDays } from '../../site/assistant/dates.js';
 import { LIMITS, CATEGORIES, EXPENSE_METHODS, PAYMENT_METHODS } from '../../site/assistant/constants.js';
 import { INVOICE_FIELDS, loadAttachment, checkInvoice, invoiceText, clean } from './invoice.js';
 import { fold } from './tools.js';
+// names printed against saved guests: one source, shared with the old assistant's core
+import { nameWords, hasWord, sameName, namesInFull, partOfName, givenFits, namesFit, guestOf, linePoints } from '../../site/assistant/names.js';
+export { nameWords, sameName, namesInFull, partOfName, namesFit, linePoints };
 
 export const KINDS = ['invoice', 'booking', 'payment', 'other'];
 const STAY_DONE = ['confirmed', 'in_stay', 'completed'];
@@ -184,43 +187,6 @@ function capsConfirmed(printed) {
 }
 const saysConfirmed = (printed) => { const t = fold(printed).replace(NOT_REFUNDABLE_RE, ' '); return (CONFIRM_RE.test(t) || CONFIRM_FR_RE.test(String(printed || '').toLowerCase()) || capsConfirmed(printed)) && !NOT_CONFIRMED_RE.test(t); };
 
-// Names compared word by word, without titles and family words: "Mr and Mrs J. Henderson and party" is the Henderson family.
-const NAME_FILLER = new Set(['the', 'and', 'family', 'familia', 'familie', 'famille', 'famiglia', 'los', 'las', 'les', 'der', 'die', 'von', 'van', 'del', 'mr', 'mrs', 'ms', 'miss', 'mme', 'herr', 'frau', 'senor', 'senora', 'sra', 'don', 'dona', 'monsieur', 'madame', 'party', 'guest', 'guests', 'booking', 'reserva', 'transf', 'transfer', 'transferencia', 'recibida', 'received', 'deposit', 'balance', 'payment', 'pago', 'paiement', 'rent', 'alquiler', 'villa', 'casa', 'can', 'ref', 'concept', 'concepto', 'from', 'sepa', 'ordenante', 'abono', 'ingreso', 'trf']);
-export const nameWords = s => fold(s).split(' ').filter(w => w.length >= 3 && !NAME_FILLER.has(w));
-const hasWord = (text, w) => { const t = ' ' + fold(text) + ' '; return t.includes(' ' + w + ' ') || t.includes(' ' + w + 's ') || (w.length > 4 && w.endsWith('s') && t.includes(' ' + w.slice(0, -1) + ' ')); };
-// a word of one name (three letters or more, not a title) appears as a whole word in the other
-export const sameName = (a, b) => !!a && !!b && (nameWords(a).some(w => hasWord(b, w)) || nameWords(b).some(w => hasWord(a, w)));
-// every word of the guest's name is in this text: "Mr and Mrs J. Henderson and party" names the Henderson family, but
-// "Anna Smith" does not name James Smith, and "Smith" alone names neither
-export const namesInFull = (text, guest) => { const w = nameWords(guest); return w.length ? w.every(x => hasWord(text, x)) : (!!fold(guest) && fold(text) === fold(guest)); };
-// The other way round: every name word printed is a word of the guest's name, and every initial printed is the first
-// letter of another word of it. "Mr Henderson", "J HENDERSON", "HENDERSON J", "JM HENDERSON" and "Mr P. Jones" are part
-// of the names James Henderson and Peter Jones; "Anna Smith" is not part of James Smith, "M HENDERSON" and "MA HENDERSON"
-// not of James Henderson, a name of initials only names nobody, and neither does the guest's first name alone ("MR
-// OLIVER", "JAMES": it needs the surname or its initial, "JAMES H"). An initial is a word of one or two letters, read by
-// its first letter ("MA" for María or Mary Anne); titles, particles of a surname, joining words and company forms are not
-// ("Mr", "Dr", "DE LA CRUZ", Spanish "y", "SL"). A single "E" or "I" is an initial (Edward, Isabel), never a joining word.
-const NOT_INITIAL = new Set(['mr', 'ms', 'dr', 'sr', 'st', 'jr', 'de', 'da', 'di', 'do', 'du', 'la', 'le', 'el', 'lo', 'al', 'of', 'en', 'et', 'zu', 'y', 'sl', 'sa', 'bv', 'ag', 'co', 'nv']);
-const initialsOf = s => fold(s).split(' ').filter(w => /^[a-z]{1,2}$/.test(w) && !NOT_INITIAL.has(w)).map(w => w[0]);
-export function partOfName(printed, guest) {
-  const words = nameWords(printed); if (!words.length || !guest) return false;
-  if (!words.every(w => hasWord(guest, w))) return false;
-  const all = nameWords(guest), rest = all.filter(g => !words.some(w => hasWord(g, w))), inits = initialsOf(printed);
-  if (!inits.every(i => initialsOf(guest).includes(i) || rest.some(g => g[0] === i))) return false;
-  return !(all.length >= 2 && words.every(w => hasWord(all[0], w)) && !inits.some(i => rest.some(g => g[0] === i)));
-}
-// And an initial of the saved guest ("J. Henderson") is the first letter of the first name printed, when one is printed:
-// "Mary Henderson", "M Henderson" and "MA HENDERSON" are not J. Henderson; "Mr Henderson", "HENDERSON J" and "James
-// Henderson" are.
-function givenFits(printed, guest) {
-  const wanted = initialsOf(guest); if (!wanted.length) return true;
-  const given = nameWords(printed).filter(w => !hasWord(guest, w)).map(w => w[0]).concat(initialsOf(printed));
-  return !given.length || wanted.every(i => given.includes(i));
-}
-// A printed name and a saved guest are the same person or family when either names the other in full: "Mr Henderson"
-// is James Henderson, "Familie Müller" is Müller, but "Anna Smith" is not James Smith, nor "Sarah Jones" Peter Jones. A
-// surname alone fits every guest of that surname: where it matters, it must fit exactly one saved stay.
-export const namesFit = (printed, guest) => !!printed && !!guest && (namesInFull(printed, guest) || partOfName(printed, guest)) && givenFits(printed, guest);
 // "IBIZA LUXURY S.L." is the agency Ibiza Luxury. One word of an agency's name ("IBIZA", "White") is not that agency. With
 // the list of agencies, the one that fits best: the same name first, else the longest name inside the printed one
 // ("IBIZA LUXURY HOMES S.L." is Ibiza Luxury Homes, never Ibiza Luxury); two that fit equally well are neither. Without
@@ -246,20 +212,10 @@ export function agencyMatch(printed, name, agencies) {
   const best = agencyOf(printed, list);
   return !!best && fold(best.name) === fold(name);
 }
-const guestOf = stay => stay.guest !== undefined ? stay.guest : stay.guest_name;
 // a booking document is about this stay: the guest named (namesFit), BOTH dates read and the stay's, and its villa, when
 // one was read. A document whose dates could not be read does not show which stay of a returning guest it is.
 export const bookingPoints = (B, stay) => !!B.guest && !!B.arrival && !!B.departure && namesFit(B.guest, guestOf(stay))
   && B.arrival === stay.arrival && B.departure === stay.departure && (!B.villa_id || !stay.house_id || stay.house_id === B.villa_id);
-// a line of money received names this stay's guest: in full in its payer or its reference, or its payer is part of the
-// guest's name as banks shorten it ("J HENDERSON", "HENDERSON J"). A payer that carries the guest's surname is that
-// person: its first name or initial must fit a guest saved with an initial ("MARY HENDERSON" is not J. Henderson). A
-// payer without it (an agency, a company) says nothing about the guest named in the reference.
-export function linePoints(line, stay) {
-  const guest = guestOf(stay);
-  if (line.payer && nameWords(guest).some(w => hasWord(line.payer, w)) && !givenFits(line.payer, guest)) return false;
-  return namesInFull([line.payer, line.reference].filter(Boolean).join(' '), guest) || (!!line.payer && partOfName(line.payer, guest));
-}
 // The saved stays a line of money names, looked up by every name word of its payer and reference: a line that names more
 // than one (the same family in two seasons, two namesakes) points to none of them.
 export async function staysNamedBy(ctx, line) {

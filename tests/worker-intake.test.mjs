@@ -210,7 +210,7 @@ test('a document answers what it shows: the stay of a payment, "direct" on a con
   const run = async (answer, body) => { const net = fakeNet({ model: b => toolName(b) === 'file_record' ? toolReply(answer) : chat }); try { const r = await call('/ai/intake', body); assert.equal(r.status, 200, JSON.stringify(r.json)); return r.json.proposal; } finally { net.restore(); } };
   const base = { summary: '', done: true, confidence: 0.9, field_sources: [], unresolved: [] };
   // a transfer advice matched to the Rossi stay: no "Who paid you?", no "Which villa is this for?"
-  const pay = await run(Object.assign({}, base, { kind: 'record_payment', reply: 'A transfer of 36,000 from Rossi.', fields: { booking_id: 'b-rossi', amount: 36000, date: '2026-12-01', method: 'transfer', payment_label: 'Deposit' } }), photo());
+  const pay = await run(Object.assign({}, base, { kind: 'record_payment', reply: 'A transfer of 36,000 from Rossi.', fields: { booking_id: 'b-rossi', amount: 36000, date: '2026-11-27', method: 'transfer', payment_label: 'Deposit' } }), photo());
   assert.deepEqual([pay.done, pay.question, pay.fields.guest_name, pay.fields.house_id], [true, null, 'Rossi family', 'h1']);
   // a signed contract between owner and guest, no agency printed: not asked "Through an agency, or direct?"
   const contract = { kind: 'create_booking', reply: 'A rental contract with the Moretti family.', fields: { guest_name: 'Moretti family', house_id: 'h1', arrival: '2027-09-02', departure: '2027-09-09', rent: 68000, source_channel: 'direct', status: 'confirmed' } };

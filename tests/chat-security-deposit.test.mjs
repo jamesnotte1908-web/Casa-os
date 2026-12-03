@@ -87,8 +87,11 @@ test('with the database ready: a payment card for a security deposit becomes a s
 
 test('given back after the guests left: the stay that still holds the deposit is found; an expense card becomes the settlement', () => {
   const ctx = ctxOf(STAYS, true);
-  assert.ok(ctx.stays.some(s => s.id === 'b2'), 'the Rossi stay ended on 15 July but still holds its deposit, so it is in view');
-  assert.ok(!ctxOf(STAYS.map(b => b.id === 'b2' ? Object.assign({}, b, { deposit_returned_on: '2026-07-17' }) : b), true).stays.some(s => s.id === 'b2'), 'once settled it is not');
+  // in view for a security deposit card only (ctx.deposit_stays): among the stays to come it took payments and services
+  // meant for others (review, 2 December 2026; tests/deposit-review-fixes.test.mjs)
+  assert.ok(ctx.deposit_stays.some(s => s.id === 'b2'), 'the Rossi stay ended on 15 July but still holds its deposit, so it is in view');
+  assert.ok(!ctx.stays.some(s => s.id === 'b2'), 'but not among the stays to come');
+  assert.ok(!ctxOf(STAYS.map(b => b.id === 'b2' ? Object.assign({}, b, { deposit_returned_on: '2026-07-17' }) : b), true).deposit_stays.some(s => s.id === 'b2'), 'once settled it is not');
   const p = run('create_expense', { vendor: 'Rossi family', amount: 25000, house_id: 'h2', method: 'transfer', category: 'other' }, 'Gave the Rossis their security deposit back, 25,000 by transfer', true);
   assert.equal(p.kind, 'security_deposit');
   assert.deepEqual([p.fields.deposit_step, p.fields.amount, p.fields.kept, p.fields.booking_id], ['returned', 25000, 0, 'b2'], 'all 25,000 held went back: nothing kept');

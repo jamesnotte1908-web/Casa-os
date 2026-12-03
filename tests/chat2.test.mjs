@@ -254,3 +254,39 @@ test('after a broken answer, Retry and "Change it" keep the cards already on scr
   const c = app.cards().find(x => /Pedro garden €120/.test(x.textContent));
   assert.ok(app.cardButton(c, /^Confirm expense$/), 'with its Confirm button');
 });
+
+// Found by the review of 2 December 2026 (evals/results/deposit-chat-review-2026-12-02.json, findings E1 and E2).
+const PIDE = n => '00000000-0000-4000-8000-0000000000e' + n;
+const expenseCard = (id, summary) => stayCard(id, { chat_id: 'all', tool: 'propose_expense', action: 'create', target_table: 'expenses', target_id: null, summary, patch: {}, card: { title: 'Expense', confirm: 'Confirm expense', subject: summary, rows: [] } });
+const outcomeOf = re => { const c = app.cards().find(x => re.test(x.textContent)); return c ? ((c.querySelector('.outcome') || {}).textContent || '(waiting)') : '(not on screen)'; };
+
+test('E1: a card confirmed after a broken answer stays when he sends a new message instead of Retry or "Change it"', async () => {
+  app.click(app.byText('.pills .pill', /^All villas$/)); await sleep(80);
+  rpc.apply_proposal = a => ({ ok: true, status: 'applied', result: { table: 'expenses', id: 'e-' + a.p_id.slice(-2), after: { id: 'e-' + a.p_id.slice(-2), workspace_id: WS, gross_cents: 12000 } } });
+  chat = () => ({ __early: [expenseCard(PIDE(1), 'Rafa garden €130')], status: 502, error: 'The assistant stopped before it answered.' });
+  await app.send('Paid Rafa 130 for the garden');
+  await app.until(() => app.byText('button', /^Retry$/) && app.cards().some(c => /Rafa garden €130/.test(c.textContent)), 'Retry and the card');
+  app.click(app.cardButton(app.cards().find(c => /Rafa garden €130/.test(c.textContent)), /^Confirm expense$/));
+  await app.until(() => /^Saved$/.test(outcomeOf(/Rafa garden €130/)), 'Saved');
+  chat = () => ({ turnId: 'turn-e1', reply: 'Here is the pool card.', proposals: [expenseCard(PIDE(2), 'Pool man €80')] });
+  await app.send('And the pool man 80');
+  await app.until(() => app.cards().some(c => /Pool man €80/.test(c.textContent)), 'the second card'); await sleep(60);
+  assert.equal(outcomeOf(/Rafa garden €130/), 'Saved', 'the saved card and its Undo are still on screen');
+  assert.ok(app.cardButton(app.cards().find(c => /Rafa garden €130/.test(c.textContent)), /Undo/));
+});
+
+test('E2: a card confirmed while the answer was still coming keeps Saved across a switch of villa and back', async () => {
+  let open; const gate = new Promise(r => { open = r; });
+  chat = () => ({ __early: [expenseCard(PIDE(3), 'Chef Toni €400')], __gate: gate, turnId: 'turn-e2', reply: 'Here is the chef.', proposals: [expenseCard(PIDE(3), 'Chef Toni €400')] });
+  await app.send('The chef Toni cost 400');
+  await app.until(() => app.cards().some(c => /Chef Toni €400/.test(c.textContent)), 'the early card');
+  app.click(app.cardButton(app.cards().find(c => /Chef Toni €400/.test(c.textContent)), /^Confirm expense$/));
+  await app.until(() => /^Saved$/.test(outcomeOf(/Chef Toni €400/)), 'Saved on the early card');
+  app.click(app.byText('.pills .pill', /^Sol$/)); await sleep(80);
+  app.click(app.byText('.pills .pill', /^All villas$/)); await sleep(80);
+  open(); await app.idle(); await sleep(100);
+  const mine = app.cards().filter(c => /Chef Toni €400/.test(c.textContent));
+  assert.equal(mine.length, 1);
+  assert.equal(outcomeOf(/Chef Toni €400/), 'Saved', 'not a waiting card again');
+  assert.equal(app.cardButton(mine[0], /^Confirm expense$/), undefined);
+});

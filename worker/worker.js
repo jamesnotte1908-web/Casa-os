@@ -11,7 +11,7 @@
 //   SUPABASE_URL · SUPABASE_ANON_KEY (Secret) · ALLOWED_ORIGINS (Text, comma separated, no spaces)
 //   GEMINI_PRICE_IN · GEMINI_PRICE_OUT (Text, optional: US dollars per million tokens, used for the monthly cap; default 0.30 and 2.50)
 // Binding (wrangler.jsonc): AI_LIMITER, the burst limit per person.
-import { CATEGORIES, OPS_STATUS, SOURCES, PREF_KEYS, KINDS, RECORD_KINDS, fold, LANG, S, buildContext, resolve, resolveInThread, stripLabel, idleState, interpret, has, contactAnswer, finalize, applyAnswer, summarize, detectContact } from '../site/assistant-core.js';
+import { CATEGORIES, OPS_STATUS, SOURCES, PREF_KEYS, KINDS, RECORD_KINDS, fold, LANG, S, buildContext, resolve, resolveInThread, stripLabel, idleState, interpret, has, contactAnswer, finalize, applyAnswer, summarize, detectContact, forKind } from '../site/assistant-core.js';
 import { stripFences, parseLoose, normalise } from './src/normalise.js';
 import { handleChat } from './src/chat.js';
 import { DEFAULT_MODEL as CHAT_MODEL, usageOf } from './src/anthropic.js';
@@ -137,6 +137,7 @@ PEOPLE (staff, vendors, friends): ${JSON.stringify(ctx.people)}
 VENDORS seen: ${JSON.stringify((ctx.vendors || []).map(v => v.label))}
 GUESTS (profile, preferences, stays): ${JSON.stringify(ctx.guests)}
 STAYS (upcoming; id, guest, house, dates, times, status, money): ${JSON.stringify(ctx.stays)}
+STAYS THAT LEFT OR WERE CANCELLED AND STILL HOLD A SECURITY DEPOSIT (only for security_deposit: giving it back, or keeping part of it; never for a payment, a service, a request or anything else): ${JSON.stringify(ctx.deposit_stays || [])}
 OPERATIONS per stay: ${JSON.stringify(ctx.ops)}
 OPEN JOBS: ${JSON.stringify(ctx.jobs)}
 RECENT EXPENSES: ${JSON.stringify(ctx.expenses)}
@@ -594,6 +595,25 @@ async function handleIntake(env, req, user, ectx, body, early) {
     if (!/\b(that|about|saying|to say|telling|tell (him|her|them)|:|que|disant|diciendo|"|“)\b|["“]/i.test(said) && !state.draft) parsed.fields.message = null;
     if (!parsed.fields.to) { const r = resolveInThread(thread, 'guest', ctx); const rp = r.id ? null : resolveInThread(thread, 'person', ctx); const e = r.id ? ctx.guests.find(g => g.id === r.id) : rp && rp.id ? ctx.people.concat(ctx.vendors || []).find(p => p.id === rp.id) : null; if (e) parsed.fields.to = parsed.fields.channel === 'whatsapp' ? (e.phone || null) : parsed.fields.channel === 'email' ? (e.email || null) : (e.phone || e.email || null); if (e && !parsed.fields.channel && parsed.fields.to) parsed.fields.channel = /@/.test(parsed.fields.to) ? 'email' : 'whatsapp'; }
   }
+  // A security deposit card or question is open and the model files the next message as a payment or an expense ("no, it
+  // was 20,000", "we kept 1,200 because the glass table broke"): it is the open card, never a new payment or expense (it
+  // used to start clean and make an expense or payment card). Only for the same stay (or none named), and with a card
+  // waiting only when the model says it corrects that card. The amount goes where the question asked; the reason is kept.
+  if (state.mode !== 'idle' && state.kind === 'security_deposit' && state.draft && ['record_payment', 'create_expense'].includes(parsed.kind) && intent.intent !== 'new') {
+    const f0 = parsed.fields || {}, d0 = state.draft, dctx = forKind('security_deposit', ctx);
+    const sameStay = (!has(f0.booking_id) || f0.booking_id === d0.booking_id) && [f0.guest_name, f0.vendor].filter(has).every(n => resolve(String(n), 'stay', dctx).id === d0.booking_id);
+    if (sameStay && (state.mode === 'gathering' || parsed.revises_draft === true)) {
+      const nf = {}; const amt = typeof f0.amount === 'number' ? Math.abs(f0.amount) : null; const out = d0.deposit_step === 'returned';
+      if (d0.booking_id) nf.booking_id = d0.booking_id;
+      // the figure he gives is the one he means; on a deposit given back the other one follows from what is held
+      const into = state.mode === 'gathering' ? (state.field === 'kept' ? 'kept' : state.field === 'amount' ? 'amount' : null) : 'amount';
+      if (amt !== null && into) { nf[into] = amt; if (out) state = Object.assign({}, state, { draft: Object.assign({}, d0, { [into === 'kept' ? 'amount' : 'kept']: null }) }); }
+      if (out) { const why = [f0.kept_note, f0.description, f0.note].find(has); if (why) nf.kept_note = String(why); }
+      else if (has(f0.method)) nf.method = f0.method;
+      if (has(f0.date)) nf.date = f0.date;
+      parsed = Object.assign({}, parsed, { kind: 'security_deposit', fields: nf });
+    }
+  }
   // Fixes 1 and 12: while a finished card waits (mode confirming), a new record is merged into it ONLY when the model says
   // it corrects that card. Anything else starts clean, so a second expense can never overwrite the first one's card.
   const cardOpen = state.mode === 'confirming' && !!state.draft;
@@ -645,7 +665,7 @@ export default {
     const h = cors(env, req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     const url = new URL(req.url);
-    if (url.pathname === '/health') return json({ ok: true, v: 61, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
+    if (url.pathname === '/health') return json({ ok: true, v: 62, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
     if (req.method !== 'POST') return json({ error: 'Use POST' }, 405, h);
     if (!['/ai/chat', '/ai/intake', '/ai/transcribe'].includes(url.pathname)) return json({ error: 'Not found' }, 404, h);
     // fix 16: refuse other websites before anything else happens

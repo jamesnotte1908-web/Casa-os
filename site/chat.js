@@ -1,14 +1,14 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vynkls1plc';
+import { html } from './h.js?v028g18cxq';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vynkls1plc';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vynkls1plc';
-import { clashesFor, ClashSheet } from './forms.js?vynkls1plc';
-import * as db from './db.js?vynkls1plc';
-import * as ai from './ai.js?vynkls1plc';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vynkls1plc';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vynkls1plc';
-import { depositsOn, depositOf, depositReceived, depositSettled } from './deposits.js?vynkls1plc';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?v028g18cxq';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v028g18cxq';
+import { clashesFor, ClashSheet } from './forms.js?v028g18cxq';
+import * as db from './db.js?v028g18cxq';
+import * as ai from './ai.js?v028g18cxq';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v028g18cxq';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v028g18cxq';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v028g18cxq';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;
@@ -27,7 +27,9 @@ function context(S) {
     facts: S.facts.filter(f => f.active && !(f.value && f.value.people_name)).map(f => f.label),
     people: S.facts.filter(f => f.active && f.value && f.value.people_name).map(f => ({ name: f.value.people_name, is: f.value.people_role })),
     deposits_on: depositsOn(S.bookings),
-    bookings: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && (b.departure >= today() || depositOf(b).state === 'held')).map(b => ({ id: b.id, ...('deposit_received_on' in b ? { deposit_cents: b.deposit_cents || 0, deposit_received_on: b.deposit_received_on || null, deposit_received_cents: b.deposit_received_cents == null ? null : b.deposit_received_cents, deposit_returned_on: b.deposit_returned_on || null } : {}), guest: b.guest_name, house: (S.houses.find(h => h.id === b.house_id) || {}).short_name, villa: (S.houses.find(h => h.id === b.house_id) || {}).short_name, arrival: b.arrival, departure: b.departure, check_in: b.check_in_time || '15:00', check_out: b.check_out_time || '11:00', friend: b.friend, ops_status: opsStatusOf(b, today()), source: b.source_channel || 'direct' })),
+    // the stays to come, and any stay still holding a security deposit (one that left, or was cancelled): it can be given
+    // back. Each with its status: the Worker took every stay sent as confirmed.
+    bookings: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && ((b.status !== 'cancelled' && b.departure >= today()) || depositOf(b).state === 'held')).map(b => ({ id: b.id, status: b.status || 'confirmed', ...('deposit_received_on' in b ? { deposit_cents: b.deposit_cents || 0, deposit_received_on: b.deposit_received_on || null, deposit_received_cents: b.deposit_received_cents == null ? null : b.deposit_received_cents, deposit_returned_on: b.deposit_returned_on || null } : {}), guest: b.guest_name, house: (S.houses.find(h => h.id === b.house_id) || {}).short_name, villa: (S.houses.find(h => h.id === b.house_id) || {}).short_name, arrival: b.arrival, departure: b.departure, check_in: b.check_in_time || '15:00', check_out: b.check_out_time || '11:00', friend: b.friend, ops_status: opsStatusOf(b, today()), source: b.source_channel || 'direct' })),
     guests: (S.guests || []).map(g => ({ name: g.name, vip: g.vip, preferences: (g.preferences || []).map(p => p.key + ': ' + p.value) })),
     ops: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && b.departure >= today()).slice(0, 12).map(b => { const bd = stayBundle(S, b); const tv = turnoverFor(S, b); return { booking_id: b.id, guest: b.guest_name, checkin_pending: bd.checkin.filter(x => x.status !== 'completed').map(x => x.title), checkout_pending: bd.checkout.filter(x => x.status !== 'completed').map(x => x.title), problems: bd.tasks.filter(x => x.status === 'problem').map(x => x.title), services: bd.services.map(s => ({ id: s.id, name: s.name, date: s.date, time: s.time, status: s.status })), events: bd.events.map(e => ({ id: e.id, name: e.name, date: e.date, time: e.start_time })), open_requests: bd.requests.filter(r => r.status !== 'completed').map(r => ({ id: r.id, text: r.text, status: r.status })), turnover_hours: tv && tv.hours !== null ? tv.hours : null }; }),
     expenses: S.expenses.filter(e => !e.deleted_at).slice(-10).map(e => ({ id: e.id, vendor: e.vendor, amount: e.gross_cents / 100, date: e.date })),
@@ -97,17 +99,27 @@ function fieldRows(S, p) {
     add('booking_view', 'Goes to', bk ? bk.guest_name + ' · ' + fmtDay(bk.arrival) : 'Recorded as income for the villa', 'readonly');
   } else if (p.kind === 'security_deposit') {
     const bk = S.bookings.find(b => b.id === f.booking_id && !b.deleted_at); const d = bk ? depositOf(bk) : null;
-    add('booking_view', 'Stay', bk ? bk.guest_name + ' · ' + fmtDay(bk.arrival) + ' to ' + fmtDay(bk.departure) : 'Not set', 'readonly');
+    // The stay is a choice of the stays that fit this step: holding a deposit (given back), or none or one still to come
+    // (arrived). A card that came without its stay, or after two stays were named, could never be confirmed.
+    const short = b => (S.houses.find(h => h.id === b.house_id) || {}).short_name || '';
+    const stayName = b => b.guest_name + ' · ' + short(b) + ' · ' + fmtDay(b.arrival) + ' to ' + fmtDay(b.departure) + (b.status === 'cancelled' ? ' · cancelled' : '');
+    const fits = b => !b.deleted_at && b.source !== 'income' && (f.deposit_step === 'returned' ? depositOf(b).state === 'held' : b.status !== 'cancelled' && b.departure >= today() && ['none', 'due'].includes(depositOf(b).state));
+    add('booking_id', 'Stay', bk ? stayName(bk) : 'Not set', 'choice', S.bookings.filter(fits).map(b => ({ value: b.id, label: stayName(b) })));
     if (f.deposit_step === 'returned') {
-      const kept = f.kept != null ? Math.round(f.kept * 100) : f.amount != null && d ? d.got - Math.round(f.amount * 100) : null;
-      add('amount', 'Given back', f.amount != null ? fmt(Math.round(f.amount * 100)) : kept != null && d && d.got ? fmt(d.got - kept) : 'Not set', 'money');
-      add('kept', 'Kept', kept != null ? fmt(kept) : 'Not set', 'money');
-      if (kept) add('kept_note', 'Why kept', f.kept_note || 'Not set', 'text');
+      // one rule for these rows and for the write (site/deposits.js): given back = what he said went back, else what
+      // arrived less what was kept; kept = what he said was kept, else what arrived less what went back
+      const c = x => x != null ? Math.round(x * 100) : null;
+      const s = d && d.receivedOn ? depositSplit(d.got, c(f.amount), c(f.kept)) : { back: c(f.amount), kept: c(f.kept) };
+      add('amount', 'Given back', s.back != null ? fmt(s.back) : 'Not set', 'money');
+      add('kept', 'Kept', s.kept != null ? fmt(s.kept) : 'Not set', 'money');
+      if (s.kept > 0) add('kept_note', 'Why kept', f.kept_note || 'Not set', 'text');
       add('date', 'Given back on', fmtFull(f.date || today()), 'date');
     } else {
       add('amount', 'Arrived', f.amount != null ? fmt(Math.round(f.amount * 100)) : d && d.agreed ? fmt(d.agreed) : 'Not set', 'money');
       add('date', 'Arrived on', fmtFull(f.date || today()), 'date');
-      add('method', 'Paid by', f.method ? (f.method === 'card_hold' ? 'Card hold' : f.method.replace('_', ' ')) : 'Not set', 'choice', [['cash', 'Cash'], ['transfer', 'Transfer'], ['card', 'Card'], ['card_hold', 'Card hold']].map(([value, label]) => ({ value, label })));
+      // only the ways the database accepts (migration 007): "direct debit" from the model is shown as not set
+      const how = DEPOSIT_METHODS.includes(f.method) ? f.method : null;
+      add('method', 'Paid by', how ? (how === 'card_hold' ? 'Card hold' : how.replace('_', ' ')) : 'Not set', 'choice', [['cash', 'Cash'], ['transfer', 'Transfer'], ['card', 'Card'], ['card_hold', 'Card hold']].map(([value, label]) => ({ value, label })));
       add('counts_view', 'Accounts', 'Not rent: held for the guest, not counted as income', 'readonly');
     }
   } else if (p.kind === 'send_message') {
@@ -434,23 +446,22 @@ export function Chat({ S, open, toast }) {
         const uncancel = (msg.body.cancelIds || []).map(id => { const b = S.bookings.find(x => x.id === id); return { id, status: b ? b.status : 'confirmed' }; });
         for (const id of (msg.body.cancelIds || [])) await db.update('bookings', id, { status: 'cancelled' });
         // the chip says what was saved: confirmed, an enquiry or an option (it always said "Option")
-        ref = { type: 'booking', id: row.id, uncancel }; chip = (f.friend ? 'Friends' : (row.status === 'confirmed' ? 'Confirmed ' : row.status === 'enquiry' ? 'Enquiry ' : 'Option ') + fmt(rent)) + ' · ' + (H(row.house_id) || {}).short_name + ' · ' + fmtDay(row.arrival) + ' to ' + fmtDay(row.departure);
+        ref = { type: 'booking', id: row.id, uncancel, nights: { house_id: row.house_id, arrival: row.arrival, departure: row.departure } }; chip = (f.friend ? 'Friends' : (row.status === 'confirmed' ? 'Confirmed ' : row.status === 'enquiry' ? 'Enquiry ' : 'Option ') + fmt(rent)) + ' · ' + (H(row.house_id) || {}).short_name + ' · ' + fmtDay(row.arrival) + ' to ' + fmtDay(row.departure);
       } else if (p.kind === 'add_extra') {
         const bk = S.bookings.find(b => b.id === f.booking_id && !b.deleted_at) || S.bookings.find(b => !b.deleted_at && f.guest_name && String(b.guest_name || '').toLowerCase().includes(String(f.guest_name).toLowerCase().split(' ')[0]) && ['option', 'confirmed', 'in_stay'].includes(b.status));
         if (!bk) { toast(t('I could not find that guest\u2019s stay — add the extra from the booking on the calendar')); return; }
         const extra = { id: crypto.randomUUID(), label: f.extra_label || 'Extra', vendor: f.vendor || '', cost: f.extra_cost != null ? Math.round(f.extra_cost * 100) : 0, price: f.extra_price != null ? Math.round(f.extra_price * 100) : 0, status: 'booked' };
         await db.update('bookings', bk.id, { extras: (bk.extras || []).concat([extra]) });
-        ref = { type: 'extra', id: bk.id, xid: extra.id }; chip = extra.label + ' · ' + bk.guest_name + ' · ' + fmt(extra.price) + (extra.cost ? ' (costs ' + fmt(extra.cost) + ')' : '');
+        // the extra itself is kept with the line, so Put it back can add it again
+        ref = { type: 'extra', id: bk.id, xid: extra.id, extra }; chip = extra.label + ' · ' + bk.guest_name + ' · ' + fmt(extra.price) + (extra.cost ? ' (costs ' + fmt(extra.cost) + ')' : '');
       } else if (p.kind === 'security_deposit') {
-        const b = S.bookings.find(x => x.id === f.booking_id && !x.deleted_at); if (!b) { toast(t('I could not find that booking')); return; }
+        const b = S.bookings.find(x => x.id === f.booking_id && !x.deleted_at); if (!b) { toast(t(f.booking_id ? 'I could not find that booking' : 'Pick which stay this is for — tap Stay on the card')); return; }
         if (!depositsOn(S.bookings)) { toast(t('Security deposits can be followed once the database has been updated.')); return; }
-        let r;
-        if (f.deposit_step === 'returned') {
-          const got = depositOf(b).got; const keptCents = f.kept != null ? Math.round(f.kept * 100) : f.amount != null ? got - Math.round(f.amount * 100) : 0;
-          if (keptCents < 0) { toast(t('That is more than the deposit that arrived.')); return; }
-          r = depositSettled(b, { on: f.date || T, keptCents, note: f.kept_note });
-        } else r = depositReceived(b, { on: f.date || T, cents: f.amount != null ? Math.round(Math.abs(f.amount) * 100) : null, method: f.method || null });
-        if (r.error) { toast(t(r.error)); return; }
+        // the same functions as the stay sheet: what the card shows is what is written, or nothing is (site/deposits.js)
+        const r = f.deposit_step === 'returned'
+          ? depositGivenBack(b, { on: f.date || T, backCents: f.amount != null ? Math.round(f.amount * 100) : null, keptCents: f.kept != null ? Math.round(f.kept * 100) : null, note: f.kept_note })
+          : depositReceived(b, { on: f.date || T, cents: f.amount != null ? Math.round(Math.abs(f.amount) * 100) : null, method: f.method || null });
+        if (r.error) { toast(depositMessage(r, t)); return; }
         await db.update('bookings', b.id, r.patch);
         ref = { type: 'booking', id: b.id, undo: Object.fromEntries(Object.keys(r.patch).map(k => [k, k === 'deposit_kept_cents' ? (b[k] || 0) : b[k] === undefined ? null : b[k]])), redo: r.patch };
         chip = (f.deposit_step === 'returned' ? 'Security deposit settled' + (r.patch.deposit_kept_cents ? ', kept ' + fmt(r.patch.deposit_kept_cents) : ', all given back') : 'Security deposit received ' + fmt(r.patch.deposit_received_cents)) + ' · ' + b.guest_name + ' → not income';
@@ -472,7 +483,8 @@ export function Chat({ S, open, toast }) {
         if (bk) {
           const payments = (bk.payments || []).concat([{ id: crypto.randomUUID(), label: f.payment_label || 'Payment', due: f.date || T, amount: amt, received: f.date || T, method: f.method || null }]);
           await db.update('bookings', bk.id, { payments });
-          ref = { type: 'payment', id: bk.id, pid: payments[payments.length - 1].id }; chip = 'Received ' + fmt(amt) + ' · ' + bk.guest_name + ' · ' + (f.payment_label || 'Payment') + ' → Accounts, Money received';
+          // the payment itself is kept with the line, so Put it back can add it again
+          ref = { type: 'payment', id: bk.id, pid: payments[payments.length - 1].id, pay: payments[payments.length - 1] }; chip = 'Received ' + fmt(amt) + ' · ' + bk.guest_name + ' · ' + (f.payment_label || 'Payment') + ' → Accounts, Money received';
         } else {
           const row = await db.insert('bookings', { workspace_id: wsId, house_id: f.house_id, status: 'completed', guest_name: f.guest_name || 'Payment received', friend: false, arrival: f.date || T, departure: addDays(f.date || T, 1), rent_cents: amt, commission_cents: 0, deposit_cents: 0, notes: 'Money received: ' + (f.payment_label || 'payment') + (f.description ? ' — ' + f.description : ''), payments: [{ id: crypto.randomUUID(), label: f.payment_label || 'Payment', due: f.date || T, amount: amt, received: f.date || T, method: f.method || null }], extras: [], source: 'income', needs_review: false, created_by: S.user.id });
           ref = { type: 'booking', id: row.id }; chip = 'Received ' + fmt(amt) + ' · ' + (f.guest_name || 'guest') + ' · ' + ((H(f.house_id) || {}).short_name || '');
@@ -594,14 +606,29 @@ export function Chat({ S, open, toast }) {
     p.fields[key] = value; p.field_sources = (p.field_sources || []).filter(x => x.field !== key).concat([{ field: key, source: 'explicit' }]);
     p.summary_edited = true;                                  // the model's headline would still show the old figure
     if (key === 'amount') delete p.fields.currency;          // a total he types himself is in euros
+    // a security deposit given back: the figure he types is the one he means; the other one follows from what arrived
+    // (it was kept as it was, so the card showed one pair of figures and wrote another)
+    if (p.kind === 'security_deposit' && key === 'amount') delete p.fields.kept;
+    if (p.kind === 'security_deposit' && key === 'kept') delete p.fields.amount;
     if (key === 'arrival' && p.fields.departure && p.fields.departure <= value) p.fields.departure = addDays(value, 7);
     if (key === 'friend' && value) { p.fields.rent = 0; p.fields.commission_pct = null; p.fields.agency_name = null; }
     await patch(msg.id, { body: Object.assign({}, msg.body, { proposal: p }) });
   }
   async function undo(msg) { try { await undoInner(msg); } catch (e) { toast(plainErr(e)); } }
   async function putBack(msg) { try { await putBackInner(msg); } catch (e) { toast(plainErr(e)); } }
+  // A stay put on nights again (Undo of a change, Put it back) is a new write to the calendar: the nights must still be
+  // free. The same words as Put back on the Removed screen (site/forms.js). skip: stays this step cancels again.
+  const nightsTaken = (b, v, skip) => { const taken = clashesFor(S.bookings, v.house_id || b.house_id, v.arrival || b.arrival, v.departure || b.departure, b.id).filter(x => !(skip || []).includes(x.id)); return taken.length ? t('Those nights are taken now by') + ' ' + taken[0].guest_name + '. ' + t('Change that stay first.') : null; };
+  const CANNOT_PUT_BACK = 'This cannot be put back. Tell me again and confirm the new card.';
   async function undoInner(msg) {
     const ref = msg.body.ref; if (!ref) return;
+    if (ref.undo && ref.type === 'booking') {
+      const b = S.bookings.find(x => x.id === ref.id && !x.deleted_at);
+      // "arrived" taken back while the deposit is settled would leave a deposit given back that never arrived
+      if (b && 'deposit_received_on' in ref.undo && !ref.undo.deposit_received_on && depositOf(b).settledOn) { toast(t('Undo the deposit given back first.')); return; }
+      const taken = b && (ref.undo.arrival || ref.undo.departure || ref.undo.house_id) ? nightsTaken(b, ref.undo) : null;
+      if (taken) { toast(taken); return; }
+    }
     if (ref.undo) { await db.update(ref.type === 'booking' ? 'bookings' : ref.type === 'task' ? 'tasks' : 'expenses', ref.id, ref.undo); await patch(msg.id, { body: Object.assign({}, msg.body, { voided: true }) }); toast(t('Change reversed')); return; }
     if (ref.type === 'expense') await db.softDelete('expenses', ref.id);
     if (ref.type === 'booking') { await db.softDelete('bookings', ref.id); for (const u of ref.uncancel || []) await db.update('bookings', u.id, { status: u.status }); }
@@ -625,11 +652,33 @@ export function Chat({ S, open, toast }) {
     // expense kept its old values.) A change saved before this carries no copy of itself and cannot be put back.
     if (ref.undo) {
       if (!ref.redo) { toast(t('This change cannot be put back. Tell me again what should change.')); return; }
+      // Put it back is a new write: the same checks as Confirm (two families were put on the same nights, a deposit step
+      // went on again over what was recorded since)
+      const b = ref.type === 'booking' ? S.bookings.find(x => x.id === ref.id && !x.deleted_at) : null;
+      if (b && 'deposit_returned_on' in ref.redo) { const r = depositGivenBack(b, { on: ref.redo.deposit_returned_on, backCents: ref.redo.deposit_returned_cents, keptCents: ref.redo.deposit_kept_cents, note: ref.redo.deposit_kept_note }); if (r.error) { toast(depositMessage(r, t)); return; } }
+      else if (b && 'deposit_received_on' in ref.redo) { const r = depositReceived(b, { on: ref.redo.deposit_received_on, cents: ref.redo.deposit_received_cents, method: ref.redo.deposit_method }); if (r.error) { toast(depositMessage(r, t)); return; } }
+      const taken = b && (ref.redo.arrival || ref.redo.departure || ref.redo.house_id) ? nightsTaken(b, ref.redo) : null;
+      if (taken) { toast(taken); return; }
       await db.update(ref.type === 'booking' ? 'bookings' : ref.type === 'task' ? 'tasks' : 'expenses', ref.id, ref.redo);
       await patch(msg.id, { body: Object.assign({}, msg.body, { voided: false }) }); toast(t('Put back')); return;
     }
+    // only what can really go on again: a payment or an extra kept its own copy at Confirm (one saved before that has
+    // none). A guest service, a status, a preference, a contact or a villa note cannot: it says so and stays withdrawn.
+    // It used to say "Put back", show the line as saved again, and change nothing.
+    if (!['expense', 'booking', 'task', 'task_done', 'fact', 'payment', 'extra'].includes(ref.type) || (ref.type === 'payment' && !ref.pay) || (ref.type === 'extra' && !ref.extra)) { toast(t(CANNOT_PUT_BACK)); return; }
+    if (ref.type === 'payment' || ref.type === 'extra') {
+      const bk = S.bookings.find(x => x.id === ref.id && !x.deleted_at); if (!bk) { toast(t('I could not find that booking')); return; }
+      const key = ref.type === 'payment' ? 'payments' : 'extras', item = ref.type === 'payment' ? ref.pay : ref.extra;
+      if (!(bk[key] || []).some(x => x.id === item.id)) await db.update('bookings', bk.id, { [key]: (bk[key] || []).concat([item]) });
+    }
     if (ref.type === 'expense') await db.restore('expenses', ref.id);
-    if (ref.type === 'booking') { await db.restore('bookings', ref.id); for (const u of ref.uncancel || []) await db.update('bookings', u.id, { status: 'cancelled' }); }
+    if (ref.type === 'booking') {
+      // a stay the chat made goes back on its nights only while they are free (the stays it replaced are cancelled again)
+      const row = S.bookings.find(x => x.id === ref.id) || (ref.nights ? Object.assign({ id: ref.id }, ref.nights) : null);
+      const taken = row && row.source !== 'income' ? nightsTaken(row, {}, (ref.uncancel || []).map(u => u.id)) : null;
+      if (taken) { toast(taken); return; }
+      await db.restore('bookings', ref.id); for (const u of ref.uncancel || []) await db.update('bookings', u.id, { status: 'cancelled' });
+    }
     if (ref.type === 'task') await db.restore('tasks', ref.id);
     if (ref.type === 'task_done') { await db.update('tasks', ref.id, { status: 'done', completed_at: new Date().toISOString() }); if (ref.expense) await db.restore('expenses', ref.expense); }
     if (ref.type === 'fact') await db.update('facts', ref.id, { active: true });

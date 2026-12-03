@@ -3,13 +3,13 @@
 // What a deposit IS and every figure comes from site/deposits.js; nothing is worked out here. The fields come with
 // migration 007: until it has run, depositsOn() is false and none of this is shown.
 // A security deposit is never rent: it is in no income, received, owed or net figure.
-import { html } from './h.js?vynkls1plc';
+import { html } from './h.js?v028g18cxq';
 import { useState, useRef } from 'preact/hooks';
-import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?vynkls1plc';
-import { Chips, DateField, Field } from './ui.js?vynkls1plc';
-import * as db from './db.js?vynkls1plc';
-import { t } from './i18n.js?vynkls1plc';
-import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary } from './deposits.js?vynkls1plc';
+import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?v028g18cxq';
+import { Chips, DateField, Field } from './ui.js?v028g18cxq';
+import * as db from './db.js?v028g18cxq';
+import { t } from './i18n.js?v028g18cxq';
+import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?v028g18cxq';
 
 const METHODS = [['transfer', 'Transfer'], ['cash', 'Cash'], ['card', 'Card'], ['card_hold', 'Hold on a card']];
 const methodName = m => { const x = METHODS.find(y => y[0] === m); return x ? t(x[1]) : ''; };
@@ -32,7 +32,7 @@ export function DepositSection({ S, b, toast }) {
   // One write at a time; the app says it is saved only after the database took it.
   async function write(res, said) {
     if (lock.current) return;
-    if (res.error) { toast(t(res.error)); return; }
+    if (res.error) { toast(depositMessage(res, t)); return; }   // the same refusals as the chat, with what is recorded
     lock.current = true; setBusy(true);
     try { await db.update('bookings', b.id, res.patch); toast(said); setMode(null); } catch (e) { toast(db.plainError(e)); }
     lock.current = false; setBusy(false);

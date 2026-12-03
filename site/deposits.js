@@ -2,6 +2,7 @@
 // Plain functions, no screen: the screens and the tests use the same ones.
 // The fields come with migration 007 (sql/migrations/007_security_deposit.sql). A security deposit is never rent:
 // nothing here feeds "Income booked", "Money received" or "Still owed".
+import { fmt, fmtDay } from './lib.js?v028g18cxq';
 
 // Does the database have the fields? (The site shows the deposit tools only then.)
 export const depositsOn = bookings => (bookings || []).some(b => b && 'deposit_received_on' in b);
@@ -19,14 +20,45 @@ export function depositOf(b) {
     receivedOn: arrived ? b.deposit_received_on : null, settledOn: settled ? b.deposit_returned_on : null, method: (b && b.deposit_method) || null, note: (b && b.deposit_kept_note) || null };
 }
 
+// The ways a deposit can arrive: the only ones the database accepts (migration 007, bookings_deposit_method).
+export const DEPOSIT_METHODS = ['transfer', 'cash', 'card', 'card_hold'];
+const given = x => x !== null && x !== undefined;
+
+// A refusal says what is recorded: { error, vars } -> one sentence, translated by tr (the screens pass t).
+export const depositMessage = (r, tr) => { const s = (tr || (x => x))(r.error); return Object.keys(r.vars || {}).reduce((out, k) => out.split('{' + k + '}').join(String(r.vars[k])), s); };
+
 // The patch for "the deposit arrived". cents empty = the amount agreed.
+// A deposit already recorded is never replaced: 25,000 held became 5,000 when a second "arrived" came in by chat, and a
+// settled deposit was rewritten (review, 2 December 2026). The stay sheet only offers "It has arrived" when none is
+// recorded; the chat goes through here as well.
 export function depositReceived(b, { on, cents, method }) {
+  const d = depositOf(b);
+  if (d.receivedOn && d.settledOn) return { error: 'The security deposit of this stay was already settled: {n} received on {d}, settled on {s}. Nothing was changed.', vars: { n: fmt(d.got), d: fmtDay(d.receivedOn), s: fmtDay(d.settledOn) } };
+  if (d.receivedOn) return { error: 'This stay already holds a security deposit of {n}, received on {d}. Nothing was changed.', vars: { n: fmt(d.got), d: fmtDay(d.receivedOn) } };
+  if (b.status === 'cancelled') return { error: 'This stay is cancelled: no security deposit can arrive for it.' };
   const amount = cents === null || cents === undefined ? (b.deposit_cents || 0) : cents;
   if (!on) return { error: 'The day it arrived is missing.' };
   if (!(amount > 0)) return { error: 'The amount is missing.' };
-  const patch = { deposit_received_on: on, deposit_received_cents: amount, deposit_method: method || null };
+  const patch = { deposit_received_on: on, deposit_received_cents: amount, deposit_method: DEPOSIT_METHODS.includes(method) ? method : null };
   if (!(b.deposit_cents > 0)) patch.deposit_cents = amount;        // none was agreed on the stay: what arrived is the deposit
   return { patch };
+}
+// A "given back" card names what went back, or what was kept, or both. ONE rule for the card and the write: given back
+// = what he said went back, else what arrived less what was kept; kept = what he said was kept, else what arrived less
+// what went back. Neither said: neither is known (it is never taken as all given back).
+export function depositSplit(got, backCents, keptCents) {
+  return { back: given(backCents) ? backCents : given(keptCents) ? got - keptCents : null, kept: given(keptCents) ? keptCents : given(backCents) ? got - backCents : null };
+}
+// The patch for a "given back" card. Refused when its figures cannot be what happened.
+export function depositGivenBack(b, { on, backCents, keptCents, note }) {
+  const d = depositOf(b);
+  if (d.state !== 'held') return depositSettled(b, { on, keptCents: 0, note });                      // its own refusal
+  if ((given(backCents) && backCents < 0) || (given(keptCents) && keptCents < 0)) return { error: 'Type the amount as a plain number, like 25000' };
+  const s = depositSplit(d.got, backCents, keptCents);
+  if (s.back === null) return { error: 'How much was kept? Tap Kept on the card.' };
+  if (s.back > d.got) return { error: 'That is more than the deposit that arrived.' };
+  if (given(backCents) && given(keptCents) && s.back + s.kept !== d.got) return { error: 'Given back and kept do not add up to the {n} that arrived. Tap one of them to correct it.', vars: { n: fmt(d.got) } };
+  return depositSettled(b, { on, keptCents: s.kept, note });
 }
 // The patch for "it is settled": kept is what stays with the owner, the rest goes back.
 export function depositSettled(b, { on, keptCents, note }) {

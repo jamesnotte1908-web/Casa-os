@@ -4,14 +4,14 @@
 // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
 // word "Saved" is only ever shown after the database has answered that the write succeeded.
 // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
-import { html } from './h.js?vynkls1plc';
+import { html } from './h.js?v028g18cxq';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vynkls1plc';
-import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vynkls1plc';
-import * as db from './db.js?vynkls1plc';
-import * as ai from './ai.js?vynkls1plc';
-import { t, getLang } from './i18n.js?vynkls1plc';
-import { useVoice, fmtClock } from './voice.js?vynkls1plc';
+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?v028g18cxq';
+import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?v028g18cxq';
+import * as db from './db.js?v028g18cxq';
+import * as ai from './ai.js?v028g18cxq';
+import { t, getLang } from './i18n.js?v028g18cxq';
+import { useVoice, fmtClock } from './voice.js?v028g18cxq';
 import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -29,6 +29,9 @@ export function Chat2({ S, open, toast }) {
   const [sending, setSending] = useState(null);  // the message on its way: { id, text, attachment_path, local, failed }
   const [early, setEarlyState] = useState([]);   // cards of the message on its way: shown the moment the Worker has stored them
   const earlyRef = useRef([]);
+  // what he decided on a card (Saved, Undone, Dismissed), kept across a switch of villa: the switch clears the early cards,
+  // and a card he had confirmed came back as waiting, with Confirm, when the answer arrived (review, 2 December 2026)
+  const decidedRef = useRef(new Map());
   const setEarly = fn => { earlyRef.current = typeof fn === 'function' ? fn(earlyRef.current) : fn; if (alive.current) setEarlyState(earlyRef.current); };
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -67,6 +70,9 @@ export function Chat2({ S, open, toast }) {
   async function run(msg) {
     // Retry of the same message keeps the cards already shown (one may already be saved, with its Undo); a new message starts clean
     const forChat = chatId;
+    // a message that broke half way, followed by a new one instead of Retry or "Change it": its cards stay, a saved one with
+    // its Undo (they vanished with the new message)
+    if (sending && sending.failed && sending.id !== msg.id) keepShown(sending);
     setSending(Object.assign({}, msg, { failed: null })); setBusy(true); setStatus(''); if (!(sending && sending.id === msg.id)) setEarly([]);
     try {
       const r = await ai.chat({ workspaceId: S.ws.id, chatId, text: msg.text, lang, clientTurnId: msg.id, attachmentPath: msg.attachment_path || undefined }, line => { if (alive.current) setStatus(line); },
@@ -76,8 +82,8 @@ export function Chat2({ S, open, toast }) {
       // It used to be put into the chat on screen, with its card and Confirm.
       if (forChat !== chatRef.current) return;
       // A card the owner already confirmed or put aside while the assistant was still writing keeps that outcome.
-      const decided = new Map(earlyRef.current.filter(p => p.status !== 'pending').map(p => [p.id, p]));
-      const cards = (r.proposals || []).map(p => decided.has(p.id) ? Object.assign({}, p, { status: decided.get(p.id).status, result: decided.get(p.id).result }) : p);
+      const decided = new Map([...decidedRef.current].concat(earlyRef.current.filter(p => p.status !== 'pending').map(p => [p.id, p])));
+      const cards = (r.proposals || []).map(p => { const d = decided.get(p.id); return d ? Object.assign({}, p, { status: d.status }, d.result !== undefined ? { result: d.result } : {}) : p; });
       earlyRef.current.forEach(p => { if (!cards.some(c => c.id === p.id)) cards.push(p); }); // never drop a card that was shown
       setTurns(ts => (ts || []).filter(x => x.id !== r.turnId).concat([{ id: r.turnId || msg.id, at: msg.at, user_id: S.user.id, text: msg.text, attachment_path: msg.attachment_path || null, local: msg.local || null, reply: r.reply || '', question: r.question || null, status: 'done', proposals: cards, duplicate: r.duplicate || null, limit: r.limit || null }]));
       setSending(null); setEarly([]);
@@ -116,6 +122,7 @@ export function Chat2({ S, open, toast }) {
 
   // ---- a card's buttons: each one is a database function, and each card answers one tap at a time ----
   const patchProposal = (id, patch) => {
+    if (patch.status && patch.status !== 'pending') decidedRef.current.set(id, { status: patch.status, result: patch.result });
     setTurns(ts => (ts || []).map(turn => turn.proposals.some(p => p.id === id) ? Object.assign({}, turn, { proposals: turn.proposals.map(p => p.id === id ? Object.assign({}, p, patch) : p) }) : turn));
     if (earlyRef.current.some(p => p.id === id)) setEarly(list => list.map(p => p.id === id ? Object.assign({}, p, patch) : p));
   };

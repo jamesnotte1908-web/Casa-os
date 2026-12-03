@@ -1,0 +1,1665 @@
+diff --git a/PROGRESS.md b/PROGRESS.md
+index e64f74c..3dbe940 100644
+--- a/PROGRESS.md
++++ b/PROGRESS.md
+@@ -317,3 +317,5 @@ and refuses what `claude-sonnet-5-5` refuses. It proves the code. It does not pr
+ - 2026-12-03: Security deposits, the rest of the review's findings fixed (Worker `/health` `"v": 62`). The deposit card and its write use one rule: editing "Given back" works out "Kept" and the other way round; Confirm refuses more back than arrived, two figures that do not add up, a way of paying the database does not accept, a deposit for a cancelled stay, and a deposit already recorded (the refusal says what is recorded). A card without its stay offers the stays that fit. Stays that left or were cancelled while still holding a deposit are shown to the assistant on a line of their own and used only for deposit cards. "Why was part kept?" answered in a few words is taken as the reason in code. Undo and Put it back re-check the nights and the deposit before they change anything; Put it back adds a payment or an extra again. Tests: `tests/deposit-review-fixes.test.mjs` (20, all failing before). Its own independent review stopped on the usage limit and runs next.
+ - 2026-12-03 (photos of any document, part 3, corrections of review rounds 2 and 3; Worker `/health` `"v": 63`; off on live with the rest of the new assistant): a name printed on a document points to a stay only when it truly fits: "Mr Henderson" fits James Henderson; "MA HENDERSON", "MR JAMES", "Mr Oliver" (a first name alone, or a two-letter initial that does not match) do not, and the owner is asked. A name that fits two stays on the same dates with no villa read points to neither. Record of the rounds: `evals/results/docs-new-assistant-review3-2026-12-03.json`. Tests: `tests/chat-photo-documents-review2.test.mjs` (failing before). The round-3 review stopped on the usage limit and runs next.
+ - 2026-12-03: James ran migrations 005 (member guard) and 007 (security deposit columns) on live Supabase. The live schema number is now 7, and the "Security deposit" section shows on a stay. Nothing in the site switches at 7: the next switches are at 30, 40 and 52, so the new assistant stays off. Migrations 010 to 060 have not run on live.
++- 2026-12-03: Security deposits, third review (problems dep1 to dep14; tests in `tests/deposit-review3.test.mjs`, each failed on ab02ad5; the Worker `/health` number is left to the merge). In the live assistant: with a deposit card or question open, a rent or balance payment, or an expense with its own villa, type or payee, is its own card again; only the answer to the question, or a correction that speaks of the deposit, changes the deposit card (`depositFold` in the core). "No, we kept 2,000" is what was kept, and given back follows from what was held; when a figure could be either, it asks "Is the 2,000 € what was kept, or what was given back?". "Why was part of it kept?" takes as the reason only a reply that reads as a cause ("Actually nothing was kept", "wait", "Wrong family" go to the model). The only stay that fits is taken without asking only when he names no family. "Which stay?" for a deposit given back lists first the stays that left (latest first). A date still to come, or a given-back date before the deposit arrived, is asked about on the card and refused by the write (chat and stay sheet). "Kept" goes through the money parse, in extra cards too; a figure that is not a plain number, or a minus amount on an "arrived" card, is refused. A reply that says done, recorded or saved (also in French, Spanish, German, Dutch, and beside "not income" or "when you open") is replaced; a negation of the save itself stays. On the screens: a deposit held by a cancelled stay counts in "You are holding" and is to give back at once. Undo changes a record only while it still holds what the line wrote, otherwise it says what is recorded now (all Undo with a copy, not only deposits); Undo and Put it back check the nights whenever a stay would be live again, including a cancellation undone; Put it back writes what the check worked out on the stay as it is now.
++- 2026-12-03: Security deposits, corrections from the review of the third round (tests in `tests/deposit-review3.test.mjs`, each failed on the third round alone). The answer to the open deposit question ("How much arrived?", "How much was kept?", "Why was part of it kept?") stays on the deposit card even without a deposit word; a correction the model marks on a waiting "arrived" card changes that card whatever its words. "Why was part of it kept?" takes plain causes again ("all the wine glasses were broken", "the whole sofa was ruined", "they didn't return the keys"); only a denial, a question, filler, money words or a name of a stay or family is no reason, and a cause the model files as an expense with no amount becomes the reason. The check that replaces "saved" now looks only at a claim about this card: a warning ("do not confirm this, it is already recorded"), a past record, a condition or a third party's act reaches him unchanged, and the rest of the sentence stays. A date still to come stays on the card while "Which stay?" is asked first, and is asked about after; it is never cleared silently. A bank, a month, a payment or deposit word written with a capital (Santander, Jul, Transfer, Security) is no family name. Undo on a line saved before 2 December works again, as before; it is refused only when a newer chat line changed the same field since. "Kept for damage this year" now counts stays cancelled while they held the deposit, as "You are holding" does. Open for James: (1) "Kept this year" now includes cancelled stays, a change to a total shown; (2) Undo on a line saved before 2 December cannot see a change made on the record's own screen since, only a newer chat line.
+diff --git a/site/ai.js b/site/ai.js
+index 5fc04a3..24986ad 100644
+--- a/site/ai.js
++++ b/site/ai.js
+@@ -1,5 +1,5 @@
+ // Talks to the Cloudflare Worker (which talks to Gemini). Also image shrinking and voice recording.
+-import { token } from './db.js?v028g18cxq';
++import { token } from './db.js?vaj9a89tlo';
+ 
+ const cfg = window.CASA_CONFIG || {};
+ export const workerConfigured = () => cfg.WORKER_URL && !/YOUR-SUBDOMAIN/.test(cfg.WORKER_URL);
+diff --git a/site/app.js b/site/app.js
+index dbd4377..578e7b1 100644
+--- a/site/app.js
++++ b/site/app.js
+@@ -1,19 +1,19 @@
+ window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
+ // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
+-import { html, render } from './h.js?v028g18cxq';
++import { html, render } from './h.js?vaj9a89tlo';
+ import { useState, useEffect, useMemo } from 'preact/hooks';
+-import { fmtFull, today, ACCENTS } from './lib.js?v028g18cxq';
+-import * as db from './db.js?v028g18cxq';
+-import { workerConfigured, shrinkForUpload } from './ai.js?v028g18cxq';
+-import { useToast, Chips, Field, Guard } from './ui.js?v028g18cxq';
+-import { Today, Calendar, Todo, Accounts } from './screens.js?v028g18cxq';
+-import { Operations, StayOps, ensureStayTasks } from './ops.js?v028g18cxq';
+-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?v028g18cxq';
+-import { Chat } from './chat.js?v028g18cxq';
+-import { Chat2 } from './chat2.js?v028g18cxq';
+-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?v028g18cxq';
+-import { t, getLang, startAutoTranslate } from './i18n.js?v028g18cxq';
+-import './theme.js?v028g18cxq';
++import { fmtFull, today, ACCENTS } from './lib.js?vaj9a89tlo';
++import * as db from './db.js?vaj9a89tlo';
++import { workerConfigured, shrinkForUpload } from './ai.js?vaj9a89tlo';
++import { useToast, Chips, Field, Guard } from './ui.js?vaj9a89tlo';
++import { Today, Calendar, Todo, Accounts } from './screens.js?vaj9a89tlo';
++import { Operations, StayOps, ensureStayTasks } from './ops.js?vaj9a89tlo';
++import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vaj9a89tlo';
++import { Chat } from './chat.js?vaj9a89tlo';
++import { Chat2 } from './chat2.js?vaj9a89tlo';
++import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vaj9a89tlo';
++import { t, getLang, startAutoTranslate } from './i18n.js?vaj9a89tlo';
++import './theme.js?vaj9a89tlo';
+ 
+ const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
+ 
+diff --git a/site/assistant-core.js b/site/assistant-core.js
+index c258174..3ae0171 100644
+--- a/site/assistant-core.js
++++ b/site/assistant-core.js
+@@ -20,13 +20,15 @@ const tokens = s => fold(s).split(' ').filter(w => w && !STOP.has(w));
+ // ---------- language ----------
+ export const LANG = (l) => /fr/i.test(l || '') ? 'fr' : /es|span/i.test(l || '') ? 'es' : 'en';
+ const STR = {
+-  en: { how_much_arrived: 'How much arrived?', to_confirm: 'Here it is to confirm.', dep_which_in: 'Is the {n} € rent, or the security deposit?', dep_which_out: 'Is the {n} € an expense, or part of a security deposit given back?', dep_sum: 'Given back and kept do not add up to the {n} € held for this stay: check both.', dep_not_rent: 'A security deposit is not rent, so I have not recorded it as money received.', dep_not_expense: 'A security deposit given back is not an expense, so I have not recorded it as one.', dep_later: 'The app can follow security deposits once its database has been updated.', dep_when: 'Tell me when it arrives.', dep_mixed: 'A security deposit of {n} € was mentioned. It is not rent: check that this amount does not include it.', why_kept: 'Why was part of it kept?', how_much_kept: 'How much of it was kept?', which_villa: 'Which villa?', which_villa_for: 'Which villa is this for?', when_arrive: 'When do they arrive?', when_leave: 'When do they leave?', who_staying: 'Who is staying?', friend_or_paying: 'Friends, or paying guests?', rent: 'What is the rent for the stay?', agency: 'Through an agency, or direct?', commission: 'What commission does {a} take?', how_much: 'How much was it?', who_paid: 'Who did you pay?', how_paid: 'How did you pay?', how_they_paid: 'How did they pay?', who_paid_you: 'Who paid you?', how_much_received: 'How much did you receive?', payment_for: 'What is it for?', channel: 'Email or WhatsApp?', to_email: 'What is their email address?', to_phone: 'What is their WhatsApp number?', message: 'What should it say?', what_todo: 'What needs doing?', when_done: 'When should it be done?', who_does: 'Who should do it?', which_stay: 'Which stay?', service: 'What service?', which_day: 'Which day?', event: 'What is the event?', request: 'What did they ask for?', who_about: 'Who is this about?', remember_what: 'What should I remember?', new_status: 'What is the new status?', source: 'Where did it come from?', unknown_villa: 'I do not know a villa called “{v}”. Which one do you mean?', dates_reversed: 'Those dates are the wrong way round — the {a} to the {b}. What are the dates?', rent_implausible: '{n} € for one stay does not look right. What is the rent?', amount_implausible: '{n} € for one invoice does not look right. What is the total?', which_guest: 'Which {n}?', new_guest: 'New guest', not_decided: 'Not decided', tomorrow: 'Tomorrow', next_sat: 'Next Saturday', nights7: '7 nights', nights10: '10 nights', nights14: '14 nights', paying: 'Paying guests', friends: 'Friends or family', direct: 'Direct', cash: 'Cash', transfer: 'Transfer', card: 'Card', deposit: 'Deposit', balance: 'Balance', tip: 'Tip', this_week: 'This week', no_date: 'No date', nobody: 'Nobody yet', arrival_day: 'Arrival day', chef: 'Private chef', transfer_svc: 'Airport transfer', boat: 'Boat', bday: 'Birthday dinner', dinner: 'Private dinner', boat_trip: 'Boat trip', deposit_paid: 'Deposit paid', checked_in: 'Checked in', checked_out: 'Checked out', airbnb: 'Airbnb', agency_src: 'Agency', shared: 'Shared', email: 'Email', whatsapp: 'WhatsApp',
++  en: { how_much_arrived: 'How much arrived?', to_confirm: 'Here it is to confirm.', dep_which_in: 'Is the {n} € rent, or the security deposit?', dep_which_out: 'Is the {n} € an expense, or part of a security deposit given back?', dep_sum: 'Given back and kept do not add up to the {n} € held for this stay: check both.', dep_not_rent: 'A security deposit is not rent, so I have not recorded it as money received.', dep_not_expense: 'A security deposit given back is not an expense, so I have not recorded it as one.', dep_later: 'The app can follow security deposits once its database has been updated.', dep_when: 'Tell me when it arrives.', dep_mixed: 'A security deposit of {n} € was mentioned. It is not rent: check that this amount does not include it.', why_kept: 'Why was part of it kept?', how_much_kept: 'How much of it was kept?', dep_kept_or_back: 'Is the {n} € what was kept, or what was given back?', dep_future_in: '{d} is still to come, and a security deposit counts only once it has arrived. On which day did it arrive?', dep_future_back: '{d} is still to come, and a security deposit counts as given back only once it has gone back. On which day was it given back?', dep_back_before_in: 'It cannot have gone back on {d}, before it arrived on {a}. On which day was it given back?', which_villa: 'Which villa?', which_villa_for: 'Which villa is this for?', when_arrive: 'When do they arrive?', when_leave: 'When do they leave?', who_staying: 'Who is staying?', friend_or_paying: 'Friends, or paying guests?', rent: 'What is the rent for the stay?', agency: 'Through an agency, or direct?', commission: 'What commission does {a} take?', how_much: 'How much was it?', who_paid: 'Who did you pay?', how_paid: 'How did you pay?', how_they_paid: 'How did they pay?', who_paid_you: 'Who paid you?', how_much_received: 'How much did you receive?', payment_for: 'What is it for?', channel: 'Email or WhatsApp?', to_email: 'What is their email address?', to_phone: 'What is their WhatsApp number?', message: 'What should it say?', what_todo: 'What needs doing?', when_done: 'When should it be done?', who_does: 'Who should do it?', which_stay: 'Which stay?', service: 'What service?', which_day: 'Which day?', event: 'What is the event?', request: 'What did they ask for?', who_about: 'Who is this about?', remember_what: 'What should I remember?', new_status: 'What is the new status?', source: 'Where did it come from?', unknown_villa: 'I do not know a villa called “{v}”. Which one do you mean?', dates_reversed: 'Those dates are the wrong way round — the {a} to the {b}. What are the dates?', rent_implausible: '{n} € for one stay does not look right. What is the rent?', amount_implausible: '{n} € for one invoice does not look right. What is the total?', which_guest: 'Which {n}?', new_guest: 'New guest', not_decided: 'Not decided', tomorrow: 'Tomorrow', next_sat: 'Next Saturday', nights7: '7 nights', nights10: '10 nights', nights14: '14 nights', paying: 'Paying guests', friends: 'Friends or family', direct: 'Direct', cash: 'Cash', transfer: 'Transfer', card: 'Card', deposit: 'Deposit', balance: 'Balance', tip: 'Tip', this_week: 'This week', no_date: 'No date', nobody: 'Nobody yet', arrival_day: 'Arrival day', chef: 'Private chef', transfer_svc: 'Airport transfer', boat: 'Boat', bday: 'Birthday dinner', dinner: 'Private dinner', boat_trip: 'Boat trip', deposit_paid: 'Deposit paid', checked_in: 'Checked in', checked_out: 'Checked out', airbnb: 'Airbnb', agency_src: 'Agency', shared: 'Shared', email: 'Email', whatsapp: 'WhatsApp',
+     small_open: 'I am here — the question above is still waiting for your answer.', small_idle: 'Ready when you are — a booking, a payment, a photo of a document or a job.', contact_none: 'No number or email on file for {n}. Add them in the guest profile (Operations → stay → Guest profile).', contact_who: 'Who do you mean?', number: 'number', email_w: 'email', left_blank: '{f} — left blank', usd: 'Amount is in {c} — not converted', iva_mismatch: 'Base + IVA does not equal the total on this document', dep_before_arr: 'Departure must come after arrival', outside_stay: 'Date is outside the stay ({a} → {b}) — check it', dup_booking: 'A stay for {g} at {h} on these dates already exists', dup_invoice: 'Invoice {n} from {v} is already filed', keep_nights: 'Departure moved to {d} to keep {n} nights', cat_unknown: 'Category was not one I know', villa_unknown: 'Villa not recognised', missing_flag: 'Some details are still missing — it will be flagged for review' },
+-  fr: { how_much_arrived: 'Combien est arrivé ?', to_confirm: 'Voici, à confirmer.', dep_which_in: 'Les {n} € sont-ils un loyer, ou la caution ?', dep_which_out: 'Les {n} € sont-ils une dépense, ou une partie de caution rendue ?', dep_sum: 'Rendu et gardé ne font pas les {n} € détenus pour ce séjour : vérifiez les deux.', dep_not_rent: 'Une caution n’est pas un loyer : je ne l’ai pas enregistrée comme argent reçu.', dep_not_expense: 'Une caution rendue n’est pas une dépense : je ne l’ai pas enregistrée comme telle.', dep_later: 'L’app pourra suivre les cautions une fois sa base de données mise à jour.', dep_when: 'Dites-le-moi quand elle arrive.', dep_mixed: 'Une caution de {n} € a été mentionnée. Ce n’est pas un loyer : vérifiez que ce montant ne l’inclut pas.', why_kept: 'Pourquoi une partie a-t-elle été gardée ?', how_much_kept: 'Combien a été gardé ?', which_villa: 'Quelle villa ?', which_villa_for: 'Pour quelle villa ?', when_arrive: 'Quand arrivent-ils ?', when_leave: 'Quand partent-ils ?', who_staying: 'Qui séjourne ?', friend_or_paying: 'Des amis, ou des clients payants ?', rent: 'Quel est le loyer du séjour ?', agency: 'Via une agence, ou en direct ?', commission: 'Quelle commission prend {a} ?', how_much: 'Combien ?', who_paid: 'Qui avez-vous payé ?', how_paid: 'Comment avez-vous payé ?', how_they_paid: 'Comment ont-ils payé ?', who_paid_you: 'Qui vous a payé ?', how_much_received: 'Combien avez-vous reçu ?', payment_for: 'Pour quoi ?', channel: 'E-mail ou WhatsApp ?', to_email: 'Quelle est son adresse e-mail ?', to_phone: 'Quel est son numéro WhatsApp ?', message: 'Que doit dire le message ?', what_todo: 'Que faut-il faire ?', when_done: 'Pour quand ?', who_does: 'Qui s’en occupe ?', which_stay: 'Quel séjour ?', service: 'Quel service ?', which_day: 'Quel jour ?', event: 'Quel événement ?', request: 'Qu’ont-ils demandé ?', who_about: 'De qui s’agit-il ?', remember_what: 'Que dois-je retenir ?', new_status: 'Quel est le nouveau statut ?', source: 'D’où vient la réservation ?', unknown_villa: 'Je ne connais pas de villa « {v} ». Laquelle ?', dates_reversed: 'Les dates sont inversées — du {a} au {b}. Quelles sont les dates ?', rent_implausible: '{n} € pour un séjour semble faux. Quel est le loyer ?', amount_implausible: '{n} € pour une facture semble faux. Quel est le total ?', which_guest: 'Quel {n} ?', new_guest: 'Nouveau client', not_decided: 'Pas décidé', tomorrow: 'Demain', next_sat: 'Samedi prochain', nights7: '7 nuits', nights10: '10 nuits', nights14: '14 nuits', paying: 'Clients payants', friends: 'Amis ou famille', direct: 'Direct', cash: 'Espèces', transfer: 'Virement', card: 'Carte', deposit: 'Acompte', balance: 'Solde', tip: 'Pourboire', this_week: 'Cette semaine', no_date: 'Sans date', nobody: 'Personne pour l’instant', arrival_day: 'Jour d’arrivée', chef: 'Chef privé', transfer_svc: 'Transfert aéroport', boat: 'Bateau', bday: 'Dîner d’anniversaire', dinner: 'Dîner privé', boat_trip: 'Sortie en bateau', deposit_paid: 'Acompte reçu', checked_in: 'Arrivé', checked_out: 'Parti', airbnb: 'Airbnb', agency_src: 'Agence', shared: 'Partagé', email: 'E-mail', whatsapp: 'WhatsApp',
++  fr: { how_much_arrived: 'Combien est arrivé ?', to_confirm: 'Voici, à confirmer.', dep_which_in: 'Les {n} € sont-ils un loyer, ou la caution ?', dep_which_out: 'Les {n} € sont-ils une dépense, ou une partie de caution rendue ?', dep_sum: 'Rendu et gardé ne font pas les {n} € détenus pour ce séjour : vérifiez les deux.', dep_not_rent: 'Une caution n’est pas un loyer : je ne l’ai pas enregistrée comme argent reçu.', dep_not_expense: 'Une caution rendue n’est pas une dépense : je ne l’ai pas enregistrée comme telle.', dep_later: 'L’app pourra suivre les cautions une fois sa base de données mise à jour.', dep_when: 'Dites-le-moi quand elle arrive.', dep_mixed: 'Une caution de {n} € a été mentionnée. Ce n’est pas un loyer : vérifiez que ce montant ne l’inclut pas.', why_kept: 'Pourquoi une partie a-t-elle été gardée ?', how_much_kept: 'Combien a été gardé ?', dep_kept_or_back: 'Les {n} € sont-ils ce qui a été gardé, ou ce qui a été rendu ?', dep_future_in: 'Le {d} est encore à venir : une caution ne compte qu’une fois arrivée. Quel jour est-elle arrivée ?', dep_future_back: 'Le {d} est encore à venir : une caution ne compte comme rendue qu’une fois rendue. Quel jour a-t-elle été rendue ?', dep_back_before_in: 'Elle ne peut pas avoir été rendue le {d}, avant son arrivée le {a}. Quel jour a-t-elle été rendue ?', which_villa: 'Quelle villa ?', which_villa_for: 'Pour quelle villa ?', when_arrive: 'Quand arrivent-ils ?', when_leave: 'Quand partent-ils ?', who_staying: 'Qui séjourne ?', friend_or_paying: 'Des amis, ou des clients payants ?', rent: 'Quel est le loyer du séjour ?', agency: 'Via une agence, ou en direct ?', commission: 'Quelle commission prend {a} ?', how_much: 'Combien ?', who_paid: 'Qui avez-vous payé ?', how_paid: 'Comment avez-vous payé ?', how_they_paid: 'Comment ont-ils payé ?', who_paid_you: 'Qui vous a payé ?', how_much_received: 'Combien avez-vous reçu ?', payment_for: 'Pour quoi ?', channel: 'E-mail ou WhatsApp ?', to_email: 'Quelle est son adresse e-mail ?', to_phone: 'Quel est son numéro WhatsApp ?', message: 'Que doit dire le message ?', what_todo: 'Que faut-il faire ?', when_done: 'Pour quand ?', who_does: 'Qui s’en occupe ?', which_stay: 'Quel séjour ?', service: 'Quel service ?', which_day: 'Quel jour ?', event: 'Quel événement ?', request: 'Qu’ont-ils demandé ?', who_about: 'De qui s’agit-il ?', remember_what: 'Que dois-je retenir ?', new_status: 'Quel est le nouveau statut ?', source: 'D’où vient la réservation ?', unknown_villa: 'Je ne connais pas de villa « {v} ». Laquelle ?', dates_reversed: 'Les dates sont inversées — du {a} au {b}. Quelles sont les dates ?', rent_implausible: '{n} € pour un séjour semble faux. Quel est le loyer ?', amount_implausible: '{n} € pour une facture semble faux. Quel est le total ?', which_guest: 'Quel {n} ?', new_guest: 'Nouveau client', not_decided: 'Pas décidé', tomorrow: 'Demain', next_sat: 'Samedi prochain', nights7: '7 nuits', nights10: '10 nuits', nights14: '14 nuits', paying: 'Clients payants', friends: 'Amis ou famille', direct: 'Direct', cash: 'Espèces', transfer: 'Virement', card: 'Carte', deposit: 'Acompte', balance: 'Solde', tip: 'Pourboire', this_week: 'Cette semaine', no_date: 'Sans date', nobody: 'Personne pour l’instant', arrival_day: 'Jour d’arrivée', chef: 'Chef privé', transfer_svc: 'Transfert aéroport', boat: 'Bateau', bday: 'Dîner d’anniversaire', dinner: 'Dîner privé', boat_trip: 'Sortie en bateau', deposit_paid: 'Acompte reçu', checked_in: 'Arrivé', checked_out: 'Parti', airbnb: 'Airbnb', agency_src: 'Agence', shared: 'Partagé', email: 'E-mail', whatsapp: 'WhatsApp',
+     small_open: 'Je suis là — la question ci-dessus attend toujours votre réponse.', small_idle: 'Prêt quand vous voulez — une réservation, un paiement, la photo d’un document ou une tâche.', contact_none: 'Ni numéro ni e-mail pour {n}. Ajoutez-les dans sa fiche (Opérations → séjour → Fiche client).', contact_who: 'De qui parlez-vous ?', number: 'numéro', email_w: 'e-mail', left_blank: '{f} — non renseigné', usd: 'Montant en {c} — non converti', iva_mismatch: 'Base + IVA ne fait pas le total de ce document', dep_before_arr: 'Le départ doit suivre l’arrivée', outside_stay: 'Date hors séjour ({a} → {b}) — à vérifier', dup_booking: 'Un séjour pour {g} à {h} à ces dates existe déjà', dup_invoice: 'La facture {n} de {v} est déjà enregistrée', keep_nights: 'Départ déplacé au {d} pour garder {n} nuits', cat_unknown: 'Catégorie inconnue', villa_unknown: 'Villa non reconnue', missing_flag: 'Des détails manquent — sera marqué à vérifier' },
+-  es: { how_much_arrived: '¿Cuánto llegó?', to_confirm: 'Aquí está, para confirmar.', dep_which_in: '¿Los {n} € son alquiler, o la fianza?', dep_which_out: '¿Los {n} € son un gasto, o parte de una fianza devuelta?', dep_sum: 'Lo devuelto y lo retenido no suman los {n} € de esta estancia: revisa ambos.', dep_not_rent: 'Una fianza no es alquiler: no la he anotado como dinero recibido.', dep_not_expense: 'Una fianza devuelta no es un gasto: no la he anotado como gasto.', dep_later: 'La app podrá seguir las fianzas cuando se actualice su base de datos.', dep_when: 'Avísame cuando llegue.', dep_mixed: 'Se ha mencionado una fianza de {n} €. No es alquiler: comprueba que este importe no la incluye.', why_kept: '¿Por qué se quedó una parte?', how_much_kept: '¿Cuánto se quedó?', which_villa: '¿Qué villa?', which_villa_for: '¿Para qué villa?', when_arrive: '¿Cuándo llegan?', when_leave: '¿Cuándo se van?', who_staying: '¿Quién se aloja?', friend_or_paying: '¿Amigos o huéspedes que pagan?', rent: '¿Cuál es el alquiler de la estancia?', agency: '¿Por agencia o directo?', commission: '¿Qué comisión cobra {a}?', how_much: '¿Cuánto fue?', who_paid: '¿A quién pagaste?', how_paid: '¿Cómo pagaste?', how_they_paid: '¿Cómo pagaron?', who_paid_you: '¿Quién te pagó?', how_much_received: '¿Cuánto recibiste?', payment_for: '¿Para qué es?', channel: '¿Email o WhatsApp?', to_email: '¿Cuál es su correo?', to_phone: '¿Cuál es su número de WhatsApp?', message: '¿Qué debe decir?', what_todo: '¿Qué hay que hacer?', when_done: '¿Para cuándo?', who_does: '¿Quién lo hace?', which_stay: '¿Qué estancia?', service: '¿Qué servicio?', which_day: '¿Qué día?', event: '¿Qué evento es?', request: '¿Qué han pedido?', who_about: '¿De quién se trata?', remember_what: '¿Qué debo recordar?', new_status: '¿Cuál es el nuevo estado?', source: '¿De dónde viene la reserva?', unknown_villa: 'No conozco una villa llamada «{v}». ¿Cuál es?', dates_reversed: 'Las fechas están al revés — del {a} al {b}. ¿Qué fechas son?', rent_implausible: '{n} € por una estancia no parece correcto. ¿Cuál es el alquiler?', amount_implausible: '{n} € por una factura no parece correcto. ¿Cuál es el total?', which_guest: '¿Qué {n}?', new_guest: 'Huésped nuevo', not_decided: 'Sin decidir', tomorrow: 'Mañana', next_sat: 'Próximo sábado', nights7: '7 noches', nights10: '10 noches', nights14: '14 noches', paying: 'Huéspedes que pagan', friends: 'Amigos o familia', direct: 'Directo', cash: 'Efectivo', transfer: 'Transferencia', card: 'Tarjeta', deposit: 'Depósito', balance: 'Resto', tip: 'Propina', this_week: 'Esta semana', no_date: 'Sin fecha', nobody: 'Nadie aún', arrival_day: 'Día de llegada', chef: 'Chef privado', transfer_svc: 'Traslado aeropuerto', boat: 'Barco', bday: 'Cena de cumpleaños', dinner: 'Cena privada', boat_trip: 'Paseo en barco', deposit_paid: 'Depósito pagado', checked_in: 'Llegó', checked_out: 'Salió', airbnb: 'Airbnb', agency_src: 'Agencia', shared: 'Compartido', email: 'Email', whatsapp: 'WhatsApp',
++  es: { how_much_arrived: '¿Cuánto llegó?', to_confirm: 'Aquí está, para confirmar.', dep_which_in: '¿Los {n} € son alquiler, o la fianza?', dep_which_out: '¿Los {n} € son un gasto, o parte de una fianza devuelta?', dep_sum: 'Lo devuelto y lo retenido no suman los {n} € de esta estancia: revisa ambos.', dep_not_rent: 'Una fianza no es alquiler: no la he anotado como dinero recibido.', dep_not_expense: 'Una fianza devuelta no es un gasto: no la he anotado como gasto.', dep_later: 'La app podrá seguir las fianzas cuando se actualice su base de datos.', dep_when: 'Avísame cuando llegue.', dep_mixed: 'Se ha mencionado una fianza de {n} €. No es alquiler: comprueba que este importe no la incluye.', why_kept: '¿Por qué se quedó una parte?', how_much_kept: '¿Cuánto se quedó?', dep_kept_or_back: '¿Los {n} € son lo que se retuvo, o lo que se devolvió?', dep_future_in: 'El {d} todavía no ha llegado: una fianza cuenta solo cuando ha llegado. ¿Qué día llegó?', dep_future_back: 'El {d} todavía no ha llegado: una fianza cuenta como devuelta solo cuando se ha devuelto. ¿Qué día se devolvió?', dep_back_before_in: 'No puede haberse devuelto el {d}, antes de llegar el {a}. ¿Qué día se devolvió?', which_villa: '¿Qué villa?', which_villa_for: '¿Para qué villa?', when_arrive: '¿Cuándo llegan?', when_leave: '¿Cuándo se van?', who_staying: '¿Quién se aloja?', friend_or_paying: '¿Amigos o huéspedes que pagan?', rent: '¿Cuál es el alquiler de la estancia?', agency: '¿Por agencia o directo?', commission: '¿Qué comisión cobra {a}?', how_much: '¿Cuánto fue?', who_paid: '¿A quién pagaste?', how_paid: '¿Cómo pagaste?', how_they_paid: '¿Cómo pagaron?', who_paid_you: '¿Quién te pagó?', how_much_received: '¿Cuánto recibiste?', payment_for: '¿Para qué es?', channel: '¿Email o WhatsApp?', to_email: '¿Cuál es su correo?', to_phone: '¿Cuál es su número de WhatsApp?', message: '¿Qué debe decir?', what_todo: '¿Qué hay que hacer?', when_done: '¿Para cuándo?', who_does: '¿Quién lo hace?', which_stay: '¿Qué estancia?', service: '¿Qué servicio?', which_day: '¿Qué día?', event: '¿Qué evento es?', request: '¿Qué han pedido?', who_about: '¿De quién se trata?', remember_what: '¿Qué debo recordar?', new_status: '¿Cuál es el nuevo estado?', source: '¿De dónde viene la reserva?', unknown_villa: 'No conozco una villa llamada «{v}». ¿Cuál es?', dates_reversed: 'Las fechas están al revés — del {a} al {b}. ¿Qué fechas son?', rent_implausible: '{n} € por una estancia no parece correcto. ¿Cuál es el alquiler?', amount_implausible: '{n} € por una factura no parece correcto. ¿Cuál es el total?', which_guest: '¿Qué {n}?', new_guest: 'Huésped nuevo', not_decided: 'Sin decidir', tomorrow: 'Mañana', next_sat: 'Próximo sábado', nights7: '7 noches', nights10: '10 noches', nights14: '14 noches', paying: 'Huéspedes que pagan', friends: 'Amigos o familia', direct: 'Directo', cash: 'Efectivo', transfer: 'Transferencia', card: 'Tarjeta', deposit: 'Depósito', balance: 'Resto', tip: 'Propina', this_week: 'Esta semana', no_date: 'Sin fecha', nobody: 'Nadie aún', arrival_day: 'Día de llegada', chef: 'Chef privado', transfer_svc: 'Traslado aeropuerto', boat: 'Barco', bday: 'Cena de cumpleaños', dinner: 'Cena privada', boat_trip: 'Paseo en barco', deposit_paid: 'Depósito pagado', checked_in: 'Llegó', checked_out: 'Salió', airbnb: 'Airbnb', agency_src: 'Agencia', shared: 'Compartido', email: 'Email', whatsapp: 'WhatsApp',
+     small_open: 'Aquí estoy — la pregunta de arriba sigue esperando tu respuesta.', small_idle: 'Cuando quieras — una reserva, un pago, la foto de un documento o una tarea.', contact_none: 'No tengo número ni correo de {n}. Añádelos en su ficha (Operaciones → estancia → Ficha del huésped).', contact_who: '¿De quién hablas?', number: 'número', email_w: 'correo', left_blank: '{f} — sin rellenar', usd: 'Importe en {c} — sin convertir', iva_mismatch: 'Base + IVA no cuadra con el total del documento', dep_before_arr: 'La salida debe ser después de la llegada', outside_stay: 'Fecha fuera de la estancia ({a} → {b}) — revísala', dup_booking: 'Ya existe una estancia de {g} en {h} en esas fechas', dup_invoice: 'La factura {n} de {v} ya está registrada', keep_nights: 'Salida movida al {d} para mantener {n} noches', cat_unknown: 'Categoría desconocida', villa_unknown: 'Villa no reconocida', missing_flag: 'Faltan detalles — se marcará para revisar' }
+ };
++// a day as he says it ("27 July", "27 juillet", "27 de julio"), for a question; the ISO date if the runtime cannot
++const dayWords = (iso, lang) => { try { return new Intl.DateTimeFormat({ fr: 'fr-FR', es: 'es-ES' }[LANG(lang)] || 'en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(iso + 'T00:00:00Z')); } catch (e) { return iso; } };
+ export const S = (lang, key, vars) => { const l = LANG(lang); let s = (STR[l] && STR[l][key]) || STR.en[key] || key; Object.keys(vars || {}).forEach(k => { s = s.split('{' + k + '}').join(String(vars[k])); }); return s; };
+ 
+ // ---------- entities ----------
+@@ -59,7 +61,7 @@ export function buildContext(raw, thread, opts) {
+   const upcoming = b => b.status !== 'cancelled' && b.departure >= today;
+   const stayEnt = b => {
+     const h = houseById(b.house_id); const paid = (b.payments || []).filter(p => p.received).reduce((n, p) => n + (p.amount || 0), 0);
+-    return ent(b.id, b.guest_name, { kind: 'stay', guest_id: b.guest_id || null, house_id: b.house_id, house: h.short_name, arrival: b.arrival, departure: b.departure, check_in: (b.check_in_time || '15:00').slice(0, 5), check_out: (b.check_out_time || '11:00').slice(0, 5), guests: b.guest_count || null, friend: !!b.friend, status: b.status, ops_status: b.ops_status || null, source: b.source_channel || 'direct', agency_id: b.agency_id || null, rent: b.rent_cents / 100, paid: paid / 100, security_deposit: b.deposit_cents || b.deposit_received_on ? { agreed: (b.deposit_cents || 0) / 100, held: held(b) ? (b.deposit_received_cents == null ? b.deposit_cents || 0 : b.deposit_received_cents) / 100 : 0, back: b.deposit_returned_on ? true : undefined } : undefined, owed: Math.max(0, b.rent_cents - paid) / 100, payments: (b.payments || []).map(p => ({ id: p.id, label: p.label, amount: (p.amount || 0) / 100, received: p.received || null, due: p.due || null })) }, [h.short_name]);
++    return ent(b.id, b.guest_name, { kind: 'stay', guest_id: b.guest_id || null, house_id: b.house_id, house: h.short_name, arrival: b.arrival, departure: b.departure, check_in: (b.check_in_time || '15:00').slice(0, 5), check_out: (b.check_out_time || '11:00').slice(0, 5), guests: b.guest_count || null, friend: !!b.friend, status: b.status, ops_status: b.ops_status || null, source: b.source_channel || 'direct', agency_id: b.agency_id || null, rent: b.rent_cents / 100, paid: paid / 100, security_deposit: b.deposit_cents || b.deposit_received_on ? { agreed: (b.deposit_cents || 0) / 100, held: held(b) ? (b.deposit_received_cents == null ? b.deposit_cents || 0 : b.deposit_received_cents) / 100 : 0, back: b.deposit_returned_on ? true : undefined, received_on: held(b) ? b.deposit_received_on : undefined } : undefined, owed: Math.max(0, b.rent_cents - paid) / 100, payments: (b.payments || []).map(p => ({ id: p.id, label: p.label, amount: (p.amount || 0) / 100, received: p.received || null, due: p.due || null })) }, [h.short_name]);
+   };
+   const byArrival = (a, b) => a.arrival < b.arrival ? -1 : 1;
+   const stays = live.filter(upcoming).sort(byArrival).map(stayEnt);
+@@ -207,6 +209,35 @@ export function parseAnswer(field, raw, ctx) {
+ // ---------- state machine ----------
+ // state: { mode: 'idle'|'gathering'|'confirming', kind, draft, asked:[field], skipped:[field], field (when gathering), questions }
+ export const idleState = () => ({ mode: 'idle', kind: null, draft: null, asked: [], skipped: [], field: null, questions: 0 });
++// A reply to "Why was part of it kept?" that reads as a cause ("the broken glass table", "two missing pool towels",
++// "rotura de una mesa"). Not one that says nothing was kept or all of it went back, corrects the stay or the amount,
++// names a family, or is only a filler word ("wait", "ok", "hmm"): those go to the model, which may ask again.
++// Only those are refused: a word list that also held all, whole, full, other, family, back and "n't" sent "all the wine
++// glasses were broken", "stains on the family room sofa", "broken back door lock" and "they didn't return the keys" to
++// the model, which filed them as expenses, and the deposit card was lost (review, 3 December 2026).
++const DENY_RE = /\b(?:nothing|none|nope|nada|rien|nichts|niks|niets|niente|nulla|zero|nix|ninguno|ninguna|aucun|aucune|kein|keine|keinen|geen)\b|^no (?:damage|damages|breakage|problem|problems|issue|issues|reason)\b|\bno hubo\b|\bsin (?:danos|desperfectos|roturas)\b|\bpas de (?:degats?|dommages?|casse)\b|\b(?:\w*n t|not|never) (?:\w+ )?(?:kept|keep|retain|retained|deduct|deducted|withheld|withhold)\b/;
++const CORRECT_RE = /\b(?:wrong|mistake|mistaken|meant|sorry|actually|instead|oops|error|correction|equivocad[oa]|equivoque|perdon|erreur|pardon|trompe|trompee|falsch|fehler|verkeerd|verkeerde|fout|vergissing)\b|\b(?:another|other|different|otra|otro|autre|andere|anderen|ander|verkeerde)\s+(?:family|familia|famille|familie|stay|estancia|sejour|aufenthalt|verblijf|guests?|amount|figure|sum|number|deposit|one|importe|cantidad|montant|somme|betrag|bedrag)\b/;
++// "all of it back", "they got everything back", "se lo devolví todo", "tout a été rendu": the deposit going back, not a
++// cause; "they didn't return the keys" and "broken back door lock" are causes
++const ALL_BACK_RE = /\b(?:all|everything|whole|full|entire|it|todo|toda|tout|toute|alles|tutto)\b.{0,25}?\b(?:back|returned|refunded|rendu|rendue|rendus|devuelt[oa]s?|devolvi\w*|zuruck\w*|terug\w*)\b|\b(?:back|returned|refunded|rendu|rendue|devuelt[oa]|devolvi\w*|zuruck\w*|terug\w*)\b.{0,25}?\b(?:all|everything|whole|full|entire|todo|toda|tout|toute|alles|tutto|completo|completa|entera?|komplett|volledig)\b|\ball of it\b|\bthe whole thing\b|\bin full\b|\ben entier\b/;
++const MONEY_WORD_RE = /\b(?:amount|figure|sum|euros?|eur|thousand|mil|mille|tausend|duizend|money|importe|montant|betrag|bedrag|dinero|argent|geld)\b/;
++const FILLER_RE = /^(?:(?:wait|ok|okay|hm+|m+|um+|uh+|er+m?|so|well|yes|no|yeah|yep|yup|sure|what|why|huh|hold on|one (?:sec|second|moment|minute)|sec|just a (?:sec|second|moment|minute)|a moment|moment|attends?|attendez|euh|bon|alors|quoi|espera|momento|un momento|eh|pues|bueno|que|warte|also|ja|nein|was|wacht|even|nou|hi|hello|hey|thanks|thank you|hola|gracias|vale|si|merci|bonjour|salut|oui|non)\s*)+$/;
++// a denial, a correction or a filler: never the reason something was kept, whoever reads it (interpret, or the Worker
++// when the model filed the reply as an expense)
++function denies(text) {
++  const l = fold(text);
++  if (!l || /\?/.test(String(text)) || FILLER_RE.test(l)) return true;
++  if (/^\s*(?:no|non|nee|nein|nope)\s*[,.;:!—–-]/i.test(String(text))) return true;     // "No, it was the Joneses"
++  return DENY_RE.test(l) || CORRECT_RE.test(l) || ALL_BACK_RE.test(l);
++}
++// ...nor a reply that speaks of the deposit or the money itself
++export function notACause(text) { const l = fold(text); return denies(text) || SECURITY_RE.test(l) || BARE_DEPOSIT_RE.test(l) || MONEY_WORD_RE.test(l); }
++function readsAsCause(text, l, ctx) {
++  if (notACause(text) || /\d/.test(text)) return false;
++  if (wordAmounts(text).some(e => e >= 100)) return false;                    // "two thousand": an amount, not a cause
++  if (ctx && (resolve(text, 'stay', ctx).candidates.length || resolve(text, 'guest', ctx).candidates.length)) return false;   // a family
++  return true;
++}
+ export function interpret(state, userText, tapped, ctx) {
+   if (tapped && tapped.field) return { intent: 'answer', field: tapped.field, value: tapped.value };
+   const l = fold(userText); ctx = forKind(state.kind, ctx);
+@@ -215,7 +246,9 @@ export function interpret(state, userText, tapped, ctx) {
+     const words = l.split(' ').filter(Boolean).length;
+     // "Why was part of it kept?": a short reply without figures is the reason ("the broken glass table"). Decided here; the
+     // model filed it as an expense and the open deposit card was lost (review, 2 December 2026).
+-    if (state.field === 'kept_note' && words >= 1 && words <= 12 && !/\d/.test(userText) && !/\?\s*$/.test(userText) && !/^(hi|hello|hey|thanks|thank you|ok|okay|yes|no|hola|gracias|vale|si|merci|bonjour|salut|oui|non)$/.test(l)) return { intent: 'answer', field: 'kept_note', value: userText.trim() };
++    // Only a reply that reads as a cause: "Actually nothing was kept", "Wrong family, it was the Joneses", "nada, se lo
++    // devolví todo" or "wait" was taken word for word as the reason the 2,000 was kept (review, 3 December 2026).
++    if (state.field === 'kept_note' && words >= 1 && words <= 12 && readsAsCause(userText, l, ctx)) return { intent: 'answer', field: 'kept_note', value: userText.trim() };
+     const p = parseAnswer(state.field, userText.trim(), ctx);
+     const isAsk = p && typeof p === 'object' && p.ask;
+     const FREE = ['title', 'message', 'guest_name', 'vendor', 'request_text', 'service_name', 'event_name', 'preference_value', 'fact_label', 'note', 'description', 'assignee', 'people_name', 'subject', 'kept_note'];
+@@ -233,7 +266,11 @@ export function requiredFor(kind, f, ctx) {
+   const lang = ctx.language; const houses = () => ctx.houses.map(h => ({ id: h.id, label: h.short || h.label }));
+   // a deposit offers the stays that fit its step: holding one (given back), none yet or still to come (arrived). It
+   // offered the first three by arrival, also stays that already held theirs.
+-  const stays = () => (kind === 'security_deposit' ? ctx.stays.filter(s => depositFits(s, f.deposit_step)) : ctx.stays).slice(0, 3).map(s => ({ id: s.id, label: s.label + ' · ' + s.house }));
++  // Given back: first the stays that left still holding one (the most recent departure first), then cancelled ones, then
++  // the stays still in the villa. Three families in the villas filled the three buttons and the one that had left was
++  // not offered (review, 3 December 2026).
++  const backFirst = list => f.deposit_step !== 'returned' ? list : list.map((s, i) => ({ s, i, g: s.departure < ctx.today ? 0 : s.status === 'cancelled' ? 1 : 2 })).sort((a, b) => a.g - b.g || (a.g === 0 ? (a.s.departure < b.s.departure ? 1 : a.s.departure > b.s.departure ? -1 : 0) : a.i - b.i)).map(x => x.s);
++  const stays = () => (kind === 'security_deposit' ? backFirst(ctx.stays.filter(s => depositFits(s, f.deposit_step))) : ctx.stays).slice(0, 3).map(s => ({ id: s.id, label: s.label + ' · ' + s.house }));
+   const agreed = id => { const st = ctx.stays.find(s => s.id === id); return !!(st && st.security_deposit && st.security_deposit.agreed > 0); };
+   const L = k => S(lang, k);
+   const R = {
+@@ -418,16 +455,273 @@ export function securityDepositRead(text, euros, kind, opts) {
+   return { unsure: true };
+ }
+ // Rule 6: only the app says something is saved, after the write succeeded. A model reply on a card that says it is
+-// ("Saved the security deposit for the Smiths.", "Done, the deposit is recorded.") reached him before anything was
+-// written; only "I've/I have ..." was rewritten. A sentence with such a word and no negation or condition is replaced by
+-// a neutral one ("Nothing is saved until you tap Confirm." stays). A question is never a claim.
+-const SAVED_RE = /\b(?:saved|recorded|filed|logged|added|booked|done|stored|registered|noted|created|updated|sent)\b|\b(?:guardad[oa]s?|registrad[oa]s?|anotad[oa]s?|hecho|listo|(?:enregistr|not|ajout)é(?:e|es|s)?)(?![a-zàâçéèêëîïôûùüÿ])/i;
+-const NOT_CLAIM_RE = /\b(?:not|nothing|never|no|cannot|until|once|after|when|if|unless|pas|rien|jamais|nada|nunca|hasta|cuando)\b|n['’]t\b/i;
+-export function noSavedClaim(reply, lang) {
+-  let said = false;
+-  const out = String(reply || '').split(/(?<=[.!?])\s+/).filter(Boolean).map(p => { if (/\?\s*$/.test(p) || !SAVED_RE.test(p) || NOT_CLAIM_RE.test(p)) return p; const first = !said; said = true; return first ? S(lang, 'to_confirm') : null; }).filter(Boolean);
++// ("Saved the security deposit for the Smiths.", "Security deposit recorded.", "Deposit logged for the Smiths.", "I've
++// already recorded the Smiths' security deposit.", "C'est fait", "Fianza registrada", "ist gespeichert", "is opgeslagen")
++// reached him before anything was written, and he may skip Confirm (reviews of 3 December 2026). A save verb is a claim
++// about this card whatever stands around it: a noun before it ("Security deposit recorded"), a date, a weekday,
++// "already" or "before", or a "not" elsewhere in the sentence ("it is not counted as income"). It is not one when:
++//   - the save itself is negated ("Nothing is saved until you tap Confirm.", "I haven't recorded anything");
++//   - the save is still to come, or waits for his Confirm ("It will be saved", "Once you confirm, it is recorded as a
++//     security deposit", "recorded when you tap Confirm"), or sits inside an "if" ("tell me if anything needs to be done");
++//   - it is another party's own act ("the Joneses booked Blau", "sent by Blau Pools", "Blau Pools a envoyé la facture"):
++//     the app sends only messages, so an invoice, a payment or a deposit "sent" was sent by someone else;
++//   - it is another record, named by a figure that is not on this card ("The Smiths' 30,000 balance was already recorded
++//     on 2 June, so this 25,000 is the security deposit").
++// A question, or a sentence that warns against confirming, is never touched. The first claim becomes a neutral sentence,
++// the others are dropped; the parts of a sentence after ";" or ":" that claim nothing stay.
++const EN_SAVED = 'saved|recorded|filed|logged|added|booked|stored|registered|noted|created|updated|sent|entered|done';
++const OTHER_SAVED = 'c[\'’]est (?:bien )?fait|(?:ai|avons)(?:\\s+bien)?\\s+fait|enregistré(?:e|es|s)?|noté(?:e|es|s)?|ajouté(?:e|es|s)?|créé(?:e|es|s)?|envoyé(?:e|es|s)?|classé(?:e|es|s)?|guardé|guardad[oa]s?|registré|registrad[oa]s?|anoté|anotad[oa]s?|apunté|apuntad[oa]s?|(?<!de\\s)hecho|listo(?!\\s+para)|cread[oa]s?|añadid[oa]s?|enviad[oa]s?|archivad[oa]s?|gespeichert|erledigt|eingetragen|erfasst|notiert|gebucht|hinzugefügt|angelegt|gesendet|verschickt|aktualisiert|registriert|opgeslagen|geregistreerd|genoteerd|toegevoegd|geboekt|aangemaakt|verstuurd|verzonden|bijgewerkt|gedaan|vastgelegd';
++const SAVED_RE = new RegExp('(?<![a-zà-ÿ])(?:(' + EN_SAVED + ')|' + OTHER_SAVED + ')(?![a-zà-ÿ])', 'g');
++const SENT_RE = /^(?:sent|envoyée?s?|enviad[oa]s?|gesendet|verschickt|verstuurd|verzonden)$/;
++const MESSAGE_RE = /(?<![a-zà-ÿ])(?:messages?|e-?mails?|mail|whatsapp|texts?|sms|reply|reminder|courriel|réponse|mensajes?|correo|respuesta|nachricht|antwort|bericht|herinnering)(?![a-zà-ÿ])/;
++const SAVE_NEG = new Set('not no nothing never none nobody t cannot nada nunca ningún ninguna ninguno pas rien jamais n aucun aucune nicht nichts nie kein keine niet niets nooit geen'.split(' '));
++const SAVE_NONE = new Set('nothing anything nada rien nichts niets'.split(' '));
++// The negation must be attached to the save: right before it, past "is", "has been", "yet", "n'est", "ist noch"... ("It is
++// not saved yet", "Rien n'est enregistré", "I haven't recorded"), or the subject itself ("No payment from the Smiths has
++// been recorded", "Keine Kaution wurde gespeichert"). A "not" elsewhere exempts nothing: "The deposit, which is not income,
++// has been recorded" and "Done, it is not counted as income" are claims.
++const NEG_SKIP = new Set('is are was were been be being s re has have had ve having do does did yet still ever really est a ai as avons avez ont été ete se ha he han hemos sido está esta están estan es fue todavía todavia aún aun encore ist sind war wurde wurden worden habe hat haben hast noch zijn werd wordt heeft hebben heb nog er'.split(' '));
++const NEG_DET = new Set('no nothing none nobody neither kein keine keinen aucun aucune ningún ninguna ninguno nada rien geen niets nichts'.split(' '));
++const PRONOUN = new Set('i we it this that everything which they he she you'.split(' '));
++const negatedSave = before => {
++  for (let i = before.length - 1; i >= 0; i--) {
++    const x = before[i];
++    if (SAVE_NEG.has(x)) return true;
++    if (NEG_SKIP.has(x) || MODAL.has(x) || ADV.has(x)) continue;
++    return NEG_DET.has(before[0]) && i <= 5 && !before.slice(1, i + 1).some(y => PRONOUN.has(y));
++  }
++  return false;
++};
++// still to come, or may be: "it will be saved", "can be recorded", "va a ser guardado", "wird gespeichert"
++const MODAL = new Set('will would ll can could should must might may shall going sera seront serait va vont pourra pourrait puede podrá podría será serán sería voy vamos wird werden würde kann könnte zal zullen zou kunnen'.split(' '));
++// a condition: inside an "if" the save is not said to have happened; after "when", "once"... only when it waits for his Confirm
++const COND_IF = /(?<![a-zà-ÿ])(?:if|unless|whether|si|sauf si|a menos que|salvo que|falls|wenn|ob|tenzij|indien)(?![a-zà-ÿ])/;
++const COND_WHEN = /(?<![a-zà-ÿ])(?:when|whenever|once|as soon as|after|before|until|till|quand|lorsque|une fois|dès que|après|avant|jusqu|tant que|cuando|una vez|en cuanto|después|antes|hasta|sobald|nachdem|bevor|bis|als|wanneer|zodra|nadat|voordat|totdat)(?![a-zà-ÿ])/;
++const CONFIRM_RE = /confirm|bestätig|bevestig|appuy|(?<![a-zà-ÿ])tap|(?<![a-zà-ÿ])toque|(?<![a-zà-ÿ])pulse|(?<![a-zà-ÿ])tippen|(?<![a-zà-ÿ])tik(?![a-zà-ÿ])/;
++const COND_START = /^\s*(?:if|unless|once|when|whenever|as soon as|after|until|si|quand|lorsque|une fois|dès que|cuando|una vez|en cuanto|wenn|sobald|falls|nachdem|zodra|wanneer|als|nadat)(?![a-zà-ÿ])/i;
++// a sentence that warns against confirming ("do not confirm", "discard this card", "if this is the same one")
++const WARN_RE = /\b(?:do not|don['’]t|dont|never|please do not) confirm|\bdiscard (?:this|the|it)\b|\bbefore (?:you )?confirm|\bsame (?:one|invoice|payment|card|booking)\b|\bduplicate\b|\bdoublon\b|\bduplicad[oa]\b|\bne (?:le |la |les )?confirmez pas\b|\bno (?:lo |la )?confirmes\b|\bnicht bestätigen\b|\bniet bevestigen\b/i;
++const MONTHS = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|janv|févr|fevr|avr|mai|juin|juil|août|aout|déc|ene|abr|ago|dic|mär|mrz|okt|dez|mei|maart';
++const DAYS = 'monday|tuesday|wednesday|thursday|friday|saturday|sunday|lunes|martes|miércoles|jueves|viernes|sábado|domingo|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag';
++const DATE_SRC = '(?<![a-zà-ÿ0-9])\\d{1,2}(?:st|nd|rd|th|er|\\.)?\\s+(?:of\\s+|de\\s+)?(?:' + MONTHS + ')[a-zà-ÿ]*\\.?(?:\\s+\\d{4})?(?![0-9])|(?<![a-zà-ÿ])(?:' + MONTHS + ')[a-zà-ÿ]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?![0-9])|\\d{4}-\\d{2}-\\d{2}|(?<![0-9])\\d{1,2}[/.]\\d{1,2}(?:[/.]\\d{2,4})?(?![0-9])|(?<![a-zà-ÿ])(?:' + DAYS + ')(?![a-zà-ÿ])';
++const DATES_G = new RegExp(DATE_SRC, 'g');
++const BE = new Set('is are was were been be being s re got gets get'.split(' '));           // "it is recorded": this thing saved
++const HAVE = new Set('have has had ve having'.split(' '));
++const FIRST = new Set('i we it that this everything which'.split(' '));                    // "I have saved", "it has been"
++const ADV = new Set('now all just also both safely successfully properly correctly indeed everything already ya déjà bereits schon al bien'.split(' '));
++const AUX_HAVE = new Set('a ont as avez ha han has hat haben hast habt heeft hebben hebt'.split(' '));   // a third party's own act...
++const FIRST_O = new Set('j je nous on yo nosotros ich wir ik we'.split(' '));                // ...unless it is "on a", "wir haben"
++const ME = new Set('i we j je nous yo nosotros ich wir ik me mir moi mí mij us'.split(' '));
++// after a noun with no "is" or "has", these say the noun was saved ("Deposit logged for the Smiths."), not that it acted
++const NOT_OBJECT = new Set('for to as on in at into under with without from via today now yesterday this tonight successfully correctly properly already and but so here there too'.split(' '));
++const RECORD_W = /(?<![a-zà-ÿ])(?:deposits?|payments?|invoices?|expenses?|bookings?|stays?|cards?|jobs?|tasks?|notes?|records?|entr(?:y|ies)|fianzas?|cautions?|kautions?|borg|rent|balance)(?![a-zà-ÿ])/;
++const WAY = new Set('transfer transfers bank wire card cash cheque check bizum paypal revolut direct standing transferencia tarjeta efectivo virement carte espèces especes chèque überweisung uberweisung karte bar overboeking contant pin'.split(' '));
++const words0 = t => t.split(/[^a-zà-ÿ0-9]+/).filter(Boolean);
++// a figure (10 € or more) said before the verb that is on none of this card's fields: another record
++const otherFigure = (head, figs) => { const said = [...centsIn(head.replace(DATES_G, ' '))].filter(x => x >= 1000); return said.length > 0 && !said.some(x => figs.has(x)); };
++function claimInClause(c, figs) {
++  const l = c.toLowerCase().normalize('NFC');
++  let m; SAVED_RE.lastIndex = 0;
++  while ((m = SAVED_RE.exec(l))) {
++    const head = l.slice(0, m.index), tail = l.slice(m.index + m[0].length);
++    const before = words0(head), next = words0(tail)[0];
++    if (negatedSave(before) || SAVE_NONE.has(next)) continue;                                   // "nothing is saved", "I haven't saved"
++    const bare = before.filter(x => !ADV.has(x)), p = bare[bare.length - 1], q = bare[bare.length - 2];
++    if (bare.slice(-3).some(x => MODAL.has(x))) continue;                                         // "it will be saved"
++    if (COND_IF.test(head) || (COND_WHEN.test(head) && CONFIRM_RE.test(head))) continue;          // "if anything needs to be done"
++    const cw = tail.match(new RegExp(COND_IF.source + '|' + COND_WHEN.source));
++    if (cw && CONFIRM_RE.test(tail.slice(cw.index))) continue;                                    // "recorded once you confirm"
++    const me = before.some(x => ME.has(x));
++    // "sent": the app sends messages only ("This invoice was sent on 3 June", "the 25,000 the Smiths sent")
++    if (SENT_RE.test(m[0]) && before.length && !me && !MESSAGE_RE.test(l) && !bare.every(x => FIRST.has(x) || BE.has(x) || HAVE.has(x))) continue;
++    // another party's act: "sent by Blau Pools", "enviada por Blau Pools", "von Blau Pools gesendet" (not "by transfer")
++    const agent = tail.match(/^\s*(?:by|par|por|von|door)\s+(?:the |la |le |les |el |los |las |den |dem |der |die |de |het )?([a-zà-ÿ]+)/) || (m[1] ? null : head.match(/(?<![a-zà-ÿ])(?:von|door)\s+(?:den |dem |der |die |de |het )?([a-zà-ÿ]+)/));
++    if (agent && !WAY.has(agent[1]) && !ME.has(agent[1])) continue;
++    if (before.length && !me && otherFigure(head, figs)) continue;                                // another record, by its own figure
++    if (m[1]) {        // English: the verb first, I or we, is / has been, or a noun saved ("Security deposit recorded.")
++      if (!p || p === 'i' || p === 'we' || BE.has(p)) return true;
++      if (HAVE.has(p)) { if (!q || FIRST.has(q)) return true; continue; }                          // "Blau Pools has sent the invoice"
++      if (!next || NOT_OBJECT.has(next) || RECORD_W.test(head)) return true;
++      continue;                                                                                   // "the Joneses booked Blau"
++    }
++    if (p && AUX_HAVE.has(p) && q && !FIRST_O.has(q)) continue;                                // "Blau Pools a envoyé la facture"
++    return true;
++  }
++  return false;
++}
++// a part of a sentence (between ";" or ":"): a clause that starts with a condition on his Confirm governs the ones after it
++const claimIn = (part, figs) => { let governed = false; return part.split(/(?<!\d),|,(?!\d)|[—–]|\s+(?:and|but|so|y|pero|et|mais|donc|und|aber|maar|dus)\s+/i).some(c => { if (COND_START.test(c) && CONFIRM_RE.test(c.toLowerCase())) governed = true; return !governed && claimInClause(c, figs); }); };
++// figures: the amounts (in cents) on this card; a save of a record named by another figure is about that record
++export function noSavedClaim(reply, lang, figures) {
++  let said = false; const figs = new Set(figures || []);
++  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
++  const out = String(reply || '').split(/(?<=[.!?])\s+/).filter(Boolean).map(sentence => {
++    if (/\?\s*$/.test(sentence) || WARN_RE.test(sentence)) return sentence;
++    const parts = sentence.split(/\s*;\s*|(?<!\d)\s*:\s*(?!\d)/).filter(Boolean);
++    if (!parts.some(pt => claimIn(pt, figs))) return sentence;
++    return parts.map(pt => { if (!claimIn(pt, figs)) return cap(pt.trim()).replace(/([^.!?])$/, '$1.'); const first = !said; said = true; return first ? S(lang, 'to_confirm') : null; }).filter(Boolean).join(' ');
++  }).filter(Boolean);
+   return said ? out.join(' ') : String(reply || '');
+ }
++// the amounts on a card, in cents: its own fields, and for a security deposit what the stay agreed and holds
++function cardFigures(kind, f, ctx) {
++  const out = new Set(); const add = x => { if (typeof x === 'number' && Number.isFinite(x) && x !== 0) out.add(Math.round(Math.abs(x) * 100)); };
++  Object.keys(f || {}).forEach(k => add(f[k]));
++  const st = kind === 'security_deposit' && f.booking_id ? forKind(kind, ctx).stays.find(s => s.id === f.booking_id) : null;
++  const d = st && st.security_deposit;
++  if (d) { add(d.agreed); add(d.held); if (d.held && typeof f.kept === 'number') add(d.held - f.kept); if (d.held && typeof f.amount === 'number') add(d.held - f.amount); }
++  return out;
++}
++// Does he name a family in this message? The only stay that fits a deposit is taken without asking only when he names
++// nobody (rule 2). Only the message he just sent counts: the site sends the last chat lines with it, and a guest named
++// minutes earlier ("Remember the Kleins want Blau again next July") asked "Which stay?" with one button (review, 3
++// December 2026). A family is a name written with a capital where a family stands: beside family, Mr, Mrs, familia,
++// famille, Herr ("the Baker family", "Mr Klein", "familia Ruiz"), after "the" as a plural ("the Smiths", "the Joneses"),
++// after les / los / las ("les Dupont"), with a possessive ("the Bakers' deposit"), or given the money ("gave Klein his
++// deposit back", "returned it to Le Blanc"); or a guest of his records. A villa, agency, person or payee he has, a month,
++// a day, a bank ("by Bank Transfer", "through Santander", "from La Caixa") or a payment word is no family.
++const NOT_A_NAME = new Set(('january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec monday tuesday wednesday thursday friday saturday sunday mon tue tues wed thu thur thurs fri sat sun enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre ene abr ago dic lunes martes miercoles jueves viernes sabado domingo janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre janv fevr avr juil lundi mardi mercredi jeudi vendredi samedi dimanche januar februar marz juni juli oktober dezember montag dienstag mittwoch donnerstag freitag samstag sonntag januari februari maart mei augustus maandag dinsdag woensdag donderdag vrijdag zaterdag zondag ' +
++  'euro euros eur iban sepa swift bic bizum paypal revolut visa mastercard amex wise stripe n26 monzo apple google airbnb booking vrbo whatsapp gmail email accounts confirm ibiza eivissa spain christmas easter today tomorrow yesterday ' +
++  'bank banks banco banque transfer transfers transferencia virement uberweisung overboeking wire cash card credit debit cheque check iban santander bbva caixa caixabank sabadell bankinter ing openbank unicaja abanca kutxabank ibercaja hsbc barclays lloyds natwest santander deutsche commerzbank sparkasse rabobank abn amro bnp paribas societe generale lcl agricole ' +
++  'security deposit deposits bond fianza caution kaution borg garantie rent balance villa villas the a an and of for it its they them their that this there here what who everything nothing let he she we you me us our my your his her ' +
++  'la le el los las les de del della di du des da dos das van von der den ten ter').split(' '));
++const FAMILY_WORD = 'family|familia|famille|familie|mr|mrs|ms|miss|mister|sr|sra|senor|senora|monsieur|madame|mme|herr|frau|meneer|mevrouw|dhr|mevr';
++const CAPNAME = "[A-ZÀ-Ý][a-zà-ÿ'’-]{1,}";
++const PARTICLE = '(?:(?:la|le|el|de|del|della|di|du|da|dos|das|van|von|der|den|ten|ter)\\s+)?';   // "to Le Blanc", "from La Caixa"
++function namesFamily(text, ctx) {
++  const known = new Set();
++  for (const e of [].concat(ctx.houses || [], ctx.agencies || [], ctx.people || [], ctx.vendors || [])) for (const a of e.aliases || []) for (const w of a.split(' ')) known.add(w);
++  const isName = raw => { const w = fold(String(raw).replace(/['’]s?$/, '')).split(' ')[0]; return !!w && w.length >= 2 && !known.has(w) && !known.has(w.replace(/e?s$/, '')) && !NOT_A_NAME.has(w) && !NOT_A_NAME.has(w.replace(/e?s$/, '')) && !SECURITY_RE.test(w); };
++  const shapes = [
++    new RegExp('(' + CAPNAME + ')\\s+(?:' + FAMILY_WORD + ')\\b', 'gi'),                                   // "the Baker family"
++    new RegExp('\\b(?:' + FAMILY_WORD + ')\\.?\\s+(' + CAPNAME + ')', 'gi'),                               // "Mr Klein", "familia Ruiz"
++    new RegExp('\\b(?:[Tt]he|[Dd]ie|[Dd]en|[Dd]e)\\s+(' + "[A-ZÀ-Ý][a-zà-ÿ'’-]+?(?:e?s)" + ')(?![a-zà-ÿ])', 'g'),   // "the Smiths", "die Webers"
++    new RegExp('\\b(?:[Ll]es|[Ll]os|[Ll]as)\\s+(' + CAPNAME + ')', 'g'),                                 // "les Dupont", "los Smith"
++    new RegExp('(' + CAPNAME + ")(?:s['’]|['’]s)\\s", 'g'),                                                // "the Bakers' deposit"
++    new RegExp('\\b(?:gave|give|given|giving|returned|return|refunded|refund|paid|pay|sent|to|from|for|rendu|rendue|rembourse|devolvi|devuelto|zuruckgegeben|aan|van|voor|fur|pour|para)\\s+' + PARTICLE + '(' + CAPNAME + ')', 'gi'),   // "gave Klein", "to Le Blanc"
++  ];
++  const raw = stripLabel(text);
++  if (resolve(raw, 'guest', ctx).candidates.length) return true;                                       // a guest of his records
++  return shapes.some(re => { re.lastIndex = 0; let x; while ((x = re.exec(raw))) { if (/^[A-ZÀ-Ý]/.test(x[1]) && isName(x[1])) return true; } return false; });
++}
++// While a security deposit card or question is open, the model filed his message as a payment or an expense. The model's
++// kind, expense type and label do not decide: it filed "we kept 2,000 for the towels" as an expense with a type, and the
++// deposit card was lost (review, 3 December 2026). His words and the open question decide.
++// It is the deposit card when his words answer the open question (a figure to "How much arrived?" or "How much of it was
++// kept?"; a cause to "Why was part of it kept?", with or without figures; a day or a way of paying on an "arrived" card;
++// "no, it was 20,000"), when they speak of the deposit (deposit, kept, back, minus, and the same in his other languages),
++// or when the model marks a correction of the card that changes only the amount, the way paid or the day.
++// It is a record of its own when his words name another thing: another stay or guest, another villa, the rent or a
++// balance (50,000 of rent became the deposit that arrived), "also" / "another" / "and" bringing a new payment, or money
++// he paid out somewhere ("Paid 450 cash for pool chemicals at Blau": a deposit kept is not paid; one given back says so).
++// Returns null (a record of its own), { fields, draft } (the deposit card: these fields from his message, this draft),
++// or { ask } (which figure is meant cannot be told: asked, never guessed; the card is left as it was).
++const ALSO_RE = /\b(?:also|another|as well|too|aussi|egalement|tambien|ademas|auch|ook)\b/;
++const LEAD_AND_RE = /^(?:and|plus|y|et|und)\b/;
++const FOLD_RENT_RE = /\b(?:rent|rental|balance|instal+ments?|first payment|second payment|final payment|last payment|advance|payout|acompte|solde|loyer|senal|saldo|resto|alquiler|miete|anzahlung|restzahlung|huur|aanbetaling|commission|extras|tip)\b/;
++const PAY_OUT_RE = /\b(?:paid|pay|paying|spent|spend|bought|buy|pague|pagamos|gaste|gastamos|compre|compramos|paye|depense|achete|bezahlt|gezahlt|ausgegeben|gekauft|betaald|uitgegeven|gekocht)\b/;
++const PAY_IN_RE = /\b(?:received|receive|came in|come in|arrived|got|sent|transferred|wired|recibi\w*|llego|recu|recue|erhalten|bekommen|eingegangen|ontvangen)\b/;
++const FOR_RE = /\b(?:for|por|para|pour|fur|voor|aan)\b/;
++const ME_RE = /\b(?:i|we|ive|yo|nosotros|j ai|nous|on a|ich|wir|ik)\b/;
++const LEAD_WORDS = /^(?:(?:also|and|then|just|so|today|yesterday|y|et|und|ook|auch|aussi|tambien|hoy|ayer)\s*)*$/;
++const TO_GUEST_RE = /\b(?:gave|give|given|giving|paid|pay|paying|sent|send|transferred|wired|refunded)\s+(?:it\s+|that\s+)?(?:to\s+)?(?:them|him|her|the guests?|the family)\b/;
++const DAY_OR_WAY_RE = new RegExp('\\b(?:cash|transfer|bank|wire|card|cheque|check|bizum|paypal|revolut|efectivo|transferencia|tarjeta|especes|virement|carte|bar|uberweisung|karte|contant|overboeking|pin|today|yesterday|tonight|this morning|hoy|ayer|aujourd hui|hier|heute|gestern|vandaag|gisteren|' + fold(DAYS).replace(/ /g, '|') + ')\\b');
++const CORRECTION = new Set('no nope not actually sorry oops wait it its s was is that thats wrong i meant mean correction should be the amount figure in fact only just they he she we paid got received came arrived euros euro eur k thousand non pardon c est etait en fait perdon era es fue eigentlich nein war ist nee het'.split(' '));
++const NOT_TRUSTED = new Set(['booking_id', 'guest_name', 'vendor', 'house_id', 'currency', 'confidence', 'payment_label', 'category', 'description', 'note', 'kept_note']);
++// the amounts said in a part of his words, one per figure (cents), without days and times
++const amountsIn = part => { const t = String(part || '').toLowerCase().replace(DATES_G, ' ').replace(/(?<!\d)\d{1,2}[:h]\d{2}(?!\d)/g, ' '); const out = []; const re = new RegExp(NUMTOK, 'g'); let m; const k = keepNums(t); while ((m = re.exec(k))) out.push(Math.max(...centsIn(m[0]), 0)); for (const e of wordAmounts(t)) out.push(e * 100); return out.filter(x => x > 0); };
++function figureRole(text, euros) {
++  const c = Math.round(Math.abs(euros) * 100); const parts = clausesOf(text);
++  const home = parts.find(p => centsIn(p).has(c)); const scope = home ? [home] : parts;
++  const isB = t => BACK_RE.test(t) || /\bback\b/.test(t) || TO_GUEST_RE.test(t);
++  const k = scope.some(p => KEPT_RE.test(fold(p))), b = scope.some(p => isB(fold(p)));
++  if (k !== b) return k ? 'kept' : 'back';
++  if (k && home) {                                // "gave it back minus 2,000": the words beside the figure say which
++    const f = keepNums(home); const re = new RegExp(NUMTOK, 'g'); let m;
++    while ((m = re.exec(f))) {
++      if (!centsIn(m[0]).has(c)) continue;
++      const before = f.slice(0, m.index).split(' ').filter(Boolean).slice(-3).join(' '), next = f.slice(m.index + m[0].length).split(' ').filter(Boolean).slice(0, 2).join(' ');
++      if (KEPT_RE.test(before) || KEPT_RE.test(next)) return 'kept';
++      if (isB(next) || isB(before)) return 'back';
++    }
++  }
++  return null;
++}
++export function depositFold(state, parsed, text, ctx) {
++  const f0 = parsed.fields || {}, d0 = state.draft || {}, kind = parsed.kind;
++  if (state.mode === 'idle' || state.kind !== 'security_deposit' || !['record_payment', 'create_expense'].includes(kind)) return null;
++  const dctx = forKind('security_deposit', ctx), out = d0.deposit_step === 'returned', lang = ctx.language;
++  const st = dctx.stays.find(x => x.id === d0.booking_id) || null;
++  const w = fold(text), amt = typeof f0.amount === 'number' && Number.isFinite(f0.amount) ? Math.abs(f0.amount) : null;
++  const gathering = state.mode === 'gathering', field = state.field;
++  const parts = clausesOf(text), F = p => fold(p);
++  const depIn = p => SECURITY_RE.test(F(p)) || BARE_DEPOSIT_RE.test(F(p)) || KEPT_RE.test(F(p)) || BACK_RE.test(F(p)) || /\bback\b/.test(F(p)) || TO_GUEST_RE.test(F(p));
++  const hasFigure = p => amountsIn(p).some(x => x >= 1000);
++  // 1. another thing named: another stay or guest, another villa
++  if (has(f0.booking_id) && f0.booking_id !== d0.booking_id) return null;
++  if (![f0.guest_name, f0.vendor].filter(has).every(n => resolve(String(n), 'stay', dctx).id === d0.booking_id)) return null;
++  const villaOf = p => { const r = resolve(p, 'house', ctx); return r.id || null; };
++  if (st && parts.some(p => villaOf(p) && villaOf(p) !== st.house_id)) return null;
++  // the part of his words where the model's figure was said (or all of them)
++  const home = amt === null ? null : parts.find(p => centsIn(p).has(Math.round(amt * 100))) || null;
++  const scope = home ? [home] : parts;
++  // the rent or a balance, where the figure was said or in a part of its own that is not still to come ("The Rossis paid
++  // the balance, 30,000"); "25,000 by transfer, the rent comes next week" is the answer and a remark
++  const rentIn = p => FOLD_RENT_RE.test(F(p)) && !depIn(p);
++  if (scope.some(rentIn) || (home && bareAmount(home) && parts.some(p => p !== home && rentIn(p) && !NOT_YET_RE.test(F(p))))) return null;
++  // a new payment: "also paid 300", "another 450", "and 50,000 came in"; not "they also broke a lamp"
++  const brings = p => hasFigure(p) || PAY_OUT_RE.test(F(p)) || PAY_IN_RE.test(F(p));
++  if (scope.some(p => ALSO_RE.test(F(p)) && brings(p)) || (LEAD_AND_RE.test(w) && (!home || home === parts[0]) && brings(parts[0] || ''))) return null;
++  // money he paid out somewhere: paid / spent / bought by him, or with no one named, for something or with a way of paying
++  // or a villa ("Paid 450 for pool chemicals", "Paid the cleaner 300 for the extra cleaning"); never "paid back", nor money
++  // paid to this stay's guests, nor the guests' own payment ("they paid 2,000 for the window": that is what was kept). On an
++  // "arrived" card "Paid 25,000 by transfer" with no one named is their payment, the answer.
++  const paidOut = p => {
++    const x = F(p), m = x.match(PAY_OUT_RE); if (!m || depIn(p) || (d0.booking_id && resolve(p, 'stay', dctx).id === d0.booking_id)) return false;
++    const pre = x.slice(0, m.index).trim(), me = ME_RE.test(pre), bare = LEAD_WORDS.test(pre);
++    const where = DAY_OR_WAY_RE.test(x.replace(/\b(?:today|yesterday|tonight|this morning|hoy|ayer|aujourd hui|hier|heute|gestern|vandaag|gisteren)\b/g, ' ')) || !!villaOf(p), what = FOR_RE.test(x.slice(m.index));
++    return out ? (me || bare) && (where || what) : (me && (where || what)) || (bare && what);
++  };
++  if (scope.some(paidOut)) return null;
++  // 2. the deposit card: his words answer the open question, speak of the deposit, or the model marks a correction
++  const why = [f0.kept_note, f0.description, f0.note].find(has);
++  const keys = Object.keys(f0).filter(k => has(f0[k]) && !NOT_TRUSTED.has(k));
++  // his words speak of the deposit where the figure was said, or beside a bare figure ("20,000, the deposit"); "Paid the
++  // gardener 300, the deposit card is fine" does not make 300 the deposit
++  const speaks = scope.some(depIn) || (!!home && bareAmount(home) && parts.some(depIn));
++  const pure = !!w && w.split(' ').every(x => CORRECTION.has(x) || /^\d+$/.test(x));                    // "no, it was 20,000"
++  const asksFigure = gathering && amt !== null && (field === 'amount' || (field === 'kept' && out));
++  const cause = gathering && out && field === 'kept_note' && !denies(text) && !(amt === null && notACause(text));
++  const dayOrWay = amt === null && !hasFigure(text) && keys.length > 0 && keys.every(k => k === 'date' || (k === 'method' && !out)) && (DAY_OR_WAY_RE.test(w) || new RegExp(DATE_SRC).test(String(text).toLowerCase()));
++  const corrects = parsed.revises_draft === true && keys.every(k => ['amount', 'method', 'date'].includes(k));
++  if (!(speaks || pure || asksFigure || cause || dayOrWay || corrects)) return null;
++  const nf = {}, draft = Object.assign({}, d0);
++  if (d0.booking_id) nf.booking_id = d0.booking_id;
++  // a reason that splits what was kept ("1,500 for the broken lamp and 500 for the cleaning") is the reason, not a figure
++  const keptC = Math.round(Number(d0.kept || 0) * 100);
++  const reasonOnly = cause && (amt === null || (keptC > 0 && amountsIn(text).reduce((n, x) => n + x, 0) <= keptC));
++  if (amt !== null && !reasonOnly) {
++    // the answer to "How much arrived?" or "How much of it was kept?" with other figures beside it: which one is asked
++    const held = st && st.security_deposit ? st.security_deposit : {};
++    const known = new Set([amt, d0.amount, d0.kept, held.agreed, held.held].filter(x => typeof x === 'number').map(x => Math.round(Math.abs(x) * 100)));
++    const others = parts.filter(p => !NOT_YET_RE.test(F(p)) && !rentIn(p)).flatMap(amountsIn).filter(x => x >= 5000 && !known.has(x));
++    if (asksFigure && !speaks && others.length) return { ask: state.lastQuestion || S(lang, field === 'kept' ? 'how_much_kept' : 'how_much_arrived') };
++    if (!out) nf.amount = amt;
++    else {
++      // the figure is what was kept when his words say kept, keep, retained, minus; given back follows from what is held
++      const role = figureRole(text, amt) || (!gathering ? null : field === 'kept' ? 'kept' : field === 'amount' ? 'back' : null);
++      if (!role) return { ask: S(lang, 'dep_kept_or_back', { n: amt }) };
++      if (role === 'kept') { nf.kept = amt; draft.amount = null; }
++      if (role === 'back') { nf.amount = amt; draft.kept = null; }
++    }
++  }
++  // the reason: his own reply to "Why was part of it kept?", or the model's words; never a denial or a correction
++  const reason = cause ? String(text).trim() : has(why) && !denies(why) ? String(why) : null;
++  if (out && reason) nf.kept_note = reason;
++  if (!out && has(f0.method)) nf.method = f0.method;
++  if (has(f0.date)) nf.date = f0.date;
++  return { fields: nf, draft };
++}
+ const answerOnly = reply => ({ proposal: { kind: 'answer', reply, summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, state: idleState() });
+ 
+ // ---------- post-model pipeline ----------
+@@ -485,7 +779,24 @@ export function finalize(parsed, state, ctx, thread, opts) {
+     const r = named || resolveInThread(thread, 'stay', sctx);
+     const pool = kind === 'security_deposit' ? sctx.stays.filter(st => depositFits(st, merged.deposit_step)) : sctx.stays;
+     if (r.id) { merged.booking_id = r.id; if (named && parsed.__ask && parsed.__ask.field === 'booking_id') delete parsed.__ask; }   // its own guest's name names one stay: nothing to ask
+-    else if (r.candidates.length > 1) parsed.__ask = { field: 'booking_id', text: S(lang, 'which_stay'), options: r.candidates.map(c => ({ id: c.id, label: c.label + ' · ' + c.hint })) }; else if (!named && pool.length === 1) merged.booking_id = pool[0].id;
++    else if (r.candidates.length > 1) parsed.__ask = { field: 'booking_id', text: S(lang, 'which_stay'), options: r.candidates.map(c => ({ id: c.id, label: c.label + ' · ' + c.hint })) };
++    // the only stay that fits is taken only when he names no family: "The Smiths 25,000 security deposit came in" went on
++    // the Youngs' stay, the only one with none yet, when the model left the name out (review, 3 December 2026). Only his
++    // current message counts (a guest named minutes earlier about something else asked "Which stay?"); once "Which stay?"
++    // was asked for this card, a reply that does not answer it does not take the only stay either.
++    else if (!named && pool.length === 1 && !(kind === 'security_deposit' && (namesFamily(rawU, sctx) || (state.asked || []).includes('booking_id')))) merged.booking_id = pool[0].id;
++  }
++  // A deposit is recorded once it has moved: "I will give the Fords their deposit back on Monday" was a finished card dated
++  // Monday, and given back cannot come before it arrived (review, 3 December 2026). The date is asked. While another
++  // question is open ("Which stay?") the date he gave stays on the draft, so it is asked as soon as that one is answered:
++  // it was wiped without a word, the card finished without a date and Confirm wrote it as given back today. It is taken off
++  // only when it is asked (below); a card that cannot ask any more keeps it, and the write refuses it.
++  let depDateAsk = null;
++  if (kind === 'security_deposit' && has(merged.date) && ctx.today) {
++    const out = merged.deposit_step === 'returned', st = merged.booking_id ? sctx.stays.find(x => x.id === merged.booking_id) : null;
++    const inOn = st && st.security_deposit && st.security_deposit.received_on;
++    const why = merged.date > ctx.today ? S(lang, out ? 'dep_future_back' : 'dep_future_in', { d: dayWords(merged.date, lang) }) : out && inOn && merged.date < inOn ? S(lang, 'dep_back_before_in', { d: dayWords(merged.date, lang), a: dayWords(inOn, lang) }) : null;
++    if (why && !parsed.__ask) parsed.__ask = depDateAsk = { field: 'date', text: why, options: [] };
+   }
+   // villa named anywhere in this conversation beats an inferred one
+   if (['create_booking', 'create_expense', 'create_task', 'record_payment', 'add_note'].includes(kind)) { const r = resolveInThread(thread, 'house', ctx); if (r.id) merged.house_id = r.id; else if (!merged.house_id && ctx.active_house_id) merged.house_id = ctx.active_house_id; }
+@@ -525,12 +836,15 @@ export function finalize(parsed, state, ctx, thread, opts) {
+     question = nextQuestion(kind, v.fields, nextState, ctx) || (modelQ && requiredFor(kind, v.fields, ctx).some(r => r[0] === modelQ.field) ? modelQ : null);
+   }
+   if (question && nextState.questions >= 6) { question = null; v.unresolved.push(S(lang, 'missing_flag')); }
++  if (question && question === depDateAsk) v.fields.date = null;            // the date still to come is asked: off the card
++  else if (depDateAsk) v.unresolved.push(depDateAsk.text);                 // it cannot be asked any more: said on the card
+   const done = !question;
+   if (question) { nextState.field = question.field; nextState.lastQuestion = question.text; nextState.asked.push(question.field); nextState.questions += 1; }
+   else nextState.mode = 'confirming';
+   // never claim to have saved (rule 6): "I've saved" becomes "I am preparing"; any other sentence that says it is saved,
+-  // recorded, filed, logged, added, booked or done becomes a neutral one
+-  let reply = noSavedClaim(String(parsed.reply || '').replace(/\b(I['’]?ve|I have|have) (sent|saved|added|created|recorded|booked)\b/i, 'I am preparing'), lang);
++  // recorded, filed, logged, added, booked or done becomes a neutral one; a save of another record, named by a figure that
++  // is not on this card, is about that record
++  let reply = noSavedClaim(String(parsed.reply || '').replace(/\b(I['’]?ve|I have|have) (sent|saved|added|created|recorded|booked)\b/i, 'I am preparing'), lang, cardFigures(kind, v.fields, ctx));
+   // the question goes to the end; what came before it stays ("The total is under a stain, I cannot read it." used to be
+   // replaced by "How much was it?" alone, so he did not learn why he was asked)
+   if (question && (!reply || /\?\s*$/.test(reply))) { const before = reply.replace(/[^.!?]*\?\s*$/, '').trim(); reply = before && before !== reply ? before + ' ' + question.text : question.text; }
+diff --git a/site/chat.js b/site/chat.js
+index 376f009..3e83d58 100644
+--- a/site/chat.js
++++ b/site/chat.js
+@@ -1,14 +1,14 @@
+ // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
+-import { html } from './h.js?v028g18cxq';
++import { html } from './h.js?vaj9a89tlo';
+ import { useState, useEffect, useRef } from 'preact/hooks';
+-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?v028g18cxq';
+-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v028g18cxq';
+-import { clashesFor, ClashSheet } from './forms.js?v028g18cxq';
+-import * as db from './db.js?v028g18cxq';
+-import * as ai from './ai.js?v028g18cxq';
+-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v028g18cxq';
+-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v028g18cxq';
+-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v028g18cxq';
++import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vaj9a89tlo';
++import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vaj9a89tlo';
++import { clashesFor, ClashSheet } from './forms.js?vaj9a89tlo';
++import * as db from './db.js?vaj9a89tlo';
++import * as ai from './ai.js?vaj9a89tlo';
++import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vaj9a89tlo';
++import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vaj9a89tlo';
++import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vaj9a89tlo';
+ 
+ function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
+ const MAX_Q = 6;
+@@ -108,14 +108,14 @@ function fieldRows(S, p) {
+     if (f.deposit_step === 'returned') {
+       // one rule for these rows and for the write (site/deposits.js): given back = what he said went back, else what
+       // arrived less what was kept; kept = what he said was kept, else what arrived less what went back
+-      const c = x => x != null ? Math.round(x * 100) : null;
++      const c = x => x == null ? null : typeof x === 'number' && Number.isFinite(x) ? Math.round(x * 100) : NaN;
+       const s = d && d.receivedOn ? depositSplit(d.got, c(f.amount), c(f.kept)) : { back: c(f.amount), kept: c(f.kept) };
+-      add('amount', 'Given back', s.back != null ? fmt(s.back) : 'Not set', 'money');
+-      add('kept', 'Kept', s.kept != null ? fmt(s.kept) : 'Not set', 'money');
++      add('amount', 'Given back', Number.isFinite(s.back) ? fmt(s.back) : 'Not set', 'money');
++      add('kept', 'Kept', Number.isFinite(s.kept) ? fmt(s.kept) : 'Not set', 'money');
+       if (s.kept > 0) add('kept_note', 'Why kept', f.kept_note || 'Not set', 'text');
+       add('date', 'Given back on', fmtFull(f.date || today()), 'date');
+     } else {
+-      add('amount', 'Arrived', f.amount != null ? fmt(Math.round(f.amount * 100)) : d && d.agreed ? fmt(d.agreed) : 'Not set', 'money');
++      add('amount', 'Arrived', f.amount != null ? (Number.isFinite(f.amount) ? fmt(Math.round(f.amount * 100)) : 'Not set') : d && d.agreed ? fmt(d.agreed) : 'Not set', 'money');
+       add('date', 'Arrived on', fmtFull(f.date || today()), 'date');
+       // only the ways the database accepts (migration 007): "direct debit" from the model is shown as not set
+       const how = DEPOSIT_METHODS.includes(f.method) ? f.method : null;
+@@ -459,8 +459,8 @@ export function Chat({ S, open, toast }) {
+         if (!depositsOn(S.bookings)) { toast(t('Security deposits can be followed once the database has been updated.')); return; }
+         // the same functions as the stay sheet: what the card shows is what is written, or nothing is (site/deposits.js)
+         const r = f.deposit_step === 'returned'
+-          ? depositGivenBack(b, { on: f.date || T, backCents: f.amount != null ? Math.round(f.amount * 100) : null, keptCents: f.kept != null ? Math.round(f.kept * 100) : null, note: f.kept_note })
+-          : depositReceived(b, { on: f.date || T, cents: f.amount != null ? Math.round(Math.abs(f.amount) * 100) : null, method: f.method || null });
++          ? depositGivenBack(b, { on: f.date || T, backCents: f.amount != null ? Math.round(f.amount * 100) : null, keptCents: f.kept != null ? Math.round(f.kept * 100) : null, note: f.kept_note, today: T })
++          : depositReceived(b, { on: f.date || T, cents: f.amount != null ? Math.round(f.amount * 100) : null, method: f.method || null, today: T });
+         if (r.error) { toast(depositMessage(r, t)); return; }
+         await db.update('bookings', b.id, r.patch);
+         ref = { type: 'booking', id: b.id, undo: Object.fromEntries(Object.keys(r.patch).map(k => [k, k === 'deposit_kept_cents' ? (b[k] || 0) : b[k] === undefined ? null : b[k]])), redo: r.patch };
+@@ -619,17 +619,53 @@ export function Chat({ S, open, toast }) {
+   // A stay put on nights again (Undo of a change, Put it back) is a new write to the calendar: the nights must still be
+   // free. The same words as Put back on the Removed screen (site/forms.js). skip: stays this step cancels again.
+   const nightsTaken = (b, v, skip) => { const taken = clashesFor(S.bookings, v.house_id || b.house_id, v.arrival || b.arrival, v.departure || b.departure, b.id).filter(x => !(skip || []).includes(x.id)); return taken.length ? t('Those nights are taken now by') + ' ' + taken[0].guest_name + '. ' + t('Change that stay first.') : null; };
++  // Does this step make a stay live on its nights: new nights or another villa, or a status that brings it back from
++  // cancelled? A stay cancelled by chat came back as confirmed over the family booked on its nights since, because only
++  // dates and villa were checked (review, 3 December 2026).
++  const LIVE = ['option', 'confirmed', 'in_stay'];
++  const goesLive = (b, v) => LIVE.includes(v.status !== undefined ? v.status : b.status) && (!LIVE.includes(b.status) || ['arrival', 'departure', 'house_id'].some(k => v[k] && v[k] !== b[k]));
+   const CANNOT_PUT_BACK = 'This cannot be put back. Tell me again and confirm the new card.';
++  // Undo and Put it back change a record only while it still holds what the line left there (the database gives a time
++  // back as 08:00:00 for 08:00). Otherwise they say what is recorded now and change nothing: Undo of an older chat line
++  // erased a newer settlement made on the stay sheet, and a newer arrival (review, 3 December 2026).
++  const empty = x => x === null || x === undefined || x === '';
++  const same = (a, b) => empty(a) ? empty(b) : !empty(b) && (String(a) === String(b) || (/^\d\d:\d\d/.test(String(a)) && String(a).slice(0, 5) === String(b).slice(0, 5)));
++  const tableOf = ref => ref.type === 'booking' ? 'bookings' : ref.type === 'task' ? 'tasks' : 'expenses';
++  const FIELD_NAME = { arrival: 'First night', departure: 'Last day', status: 'Status', house_id: 'Villa', guest_name: 'Name', guest_count: 'Guests', rent_cents: 'Rent', commission_cents: 'Commission', check_in_time: 'Check-in time', check_out_time: 'Check-out time', title: 'Job', due: 'Due', assignee: 'Who', category: 'Type', gross_cents: 'Total', vendor: 'Paid to', date: 'Date', method: 'Paid by', description: 'Description', friend: 'Friends or family' };
++  const recordNow = (ref, cur, expected) => {
++    if (!cur) return t('That record is no longer there. Nothing was changed.');
++    if (ref.type === 'booking' && Object.keys(expected).some(k => /^deposit_/.test(k))) {
++      const d = depositOf(cur);
++      const what = d.settledOn && d.receivedOn ? depositMessage({ error: 'Its security deposit is settled: {n} received on {d}, {b} given back on {s}, {k} kept.', vars: { n: fmt(d.got), d: fmtDay(d.receivedOn), b: fmt(d.back), s: fmtDay(d.settledOn), k: fmt(d.kept) } }, t)
++        : d.receivedOn ? depositMessage({ error: 'It holds a security deposit of {n}, received on {d}.', vars: { n: fmt(d.got), d: fmtDay(d.receivedOn) } }, t)
++        : t('No security deposit is recorded as arrived for it.');
++      return t('This stay was changed after this line.') + ' ' + what + ' ' + t('Nothing was changed.');
++    }
++    const show = (k, v) => empty(v) ? t('not set') : /_cents$/.test(k) ? fmt(v) : k === 'house_id' ? ((S.houses.find(h => h.id === v) || {}).short_name || String(v)) : /^(arrival|departure|due|date)$/.test(k) ? fmtDay(v) : String(v);
++    const now = Object.keys(expected).filter(k => !same(expected[k], cur[k])).map(k => t(FIELD_NAME[k] || k.replace(/_/g, ' ')) + ': ' + show(k, cur[k]));
++    return (now.length ? t('This was changed after this line. Now') + ' ' + now.join(', ') + '.' : t('This was changed after this line.')) + ' ' + t('Nothing was changed.');
++  };
+   async function undoInner(msg) {
+     const ref = msg.body.ref; if (!ref) return;
+-    if (ref.undo && ref.type === 'booking') {
+-      const b = S.bookings.find(x => x.id === ref.id && !x.deleted_at);
+-      // "arrived" taken back while the deposit is settled would leave a deposit given back that never arrived
+-      if (b && 'deposit_received_on' in ref.undo && !ref.undo.deposit_received_on && depositOf(b).settledOn) { toast(t('Undo the deposit given back first.')); return; }
+-      const taken = b && (ref.undo.arrival || ref.undo.departure || ref.undo.house_id) ? nightsTaken(b, ref.undo) : null;
+-      if (taken) { toast(taken); return; }
++    if (ref.undo) {
++      const cur = (S[tableOf(ref)] || []).find(x => x.id === ref.id && !x.deleted_at);
++      if (!ref.redo) {
++        // A line saved before 2 December 2026, 20:01 kept no copy of what it wrote, so it cannot be compared with the
++        // record. Its Undo stays as it was (refusing it removed a feature without asking James), except over a newer chat
++        // change of the same fields, which it would erase; a change made since on the record's own screen cannot be seen.
++        const later = (S.messages || []).concat(local || []).find(m => m.id !== msg.id && m.kind === 'saved' && m.body && !m.body.voided && m.body.ref && m.body.ref.id === ref.id && tableOf(m.body.ref) === tableOf(ref) && Object.keys(m.body.ref.undo || m.body.ref.redo || {}).some(k => k in ref.undo) && String(m.created_at || '') > String(msg.created_at || ''));
++        if (!cur || later) { toast(recordNow(ref, cur, ref.undo)); return; }
++      } else if (!cur || Object.keys(ref.redo).some(k => !same(ref.redo[k], cur[k]))) { toast(recordNow(ref, cur, ref.redo)); return; }
++      if (ref.type === 'booking') {
++        // "arrived" taken back while the deposit is settled would leave a deposit given back that never arrived
++        if ('deposit_received_on' in ref.undo && !ref.undo.deposit_received_on && depositOf(cur).settledOn) { toast(t('Undo the deposit given back first.')); return; }
++        const taken = goesLive(cur, ref.undo) ? nightsTaken(cur, ref.undo) : null;
++        if (taken) { toast(taken); return; }
++      }
++      await db.update(tableOf(ref), ref.id, ref.undo); await patch(msg.id, { body: Object.assign({}, msg.body, { voided: true }) }); toast(t('Change reversed')); return;
+     }
+-    if (ref.undo) { await db.update(ref.type === 'booking' ? 'bookings' : ref.type === 'task' ? 'tasks' : 'expenses', ref.id, ref.undo); await patch(msg.id, { body: Object.assign({}, msg.body, { voided: true }) }); toast(t('Change reversed')); return; }
++    // the stays a booking replaced come back on their nights only while those are free
++    if (ref.type === 'booking') for (const u of ref.uncancel || []) { const ub = S.bookings.find(x => x.id === u.id && !x.deleted_at); const taken = ub && goesLive(ub, { status: u.status }) ? nightsTaken(ub, { status: u.status }, [ref.id]) : null; if (taken) { toast(taken); return; } }
+     if (ref.type === 'expense') await db.softDelete('expenses', ref.id);
+     if (ref.type === 'booking') { await db.softDelete('bookings', ref.id); for (const u of ref.uncancel || []) await db.update('bookings', u.id, { status: u.status }); }
+     if (ref.type === 'ops') await db.remove(ref.tbl, ref.rid);
+@@ -652,15 +688,21 @@ export function Chat({ S, open, toast }) {
+     // expense kept its old values.) A change saved before this carries no copy of itself and cannot be put back.
+     if (ref.undo) {
+       if (!ref.redo) { toast(t('This change cannot be put back. Tell me again what should change.')); return; }
++      const cur = (S[tableOf(ref)] || []).find(x => x.id === ref.id && !x.deleted_at);
++      if (!cur) { toast(recordNow(ref, cur, ref.undo)); return; }
+       // Put it back is a new write: the same checks as Confirm (two families were put on the same nights, a deposit step
+-      // went on again over what was recorded since)
+-      const b = ref.type === 'booking' ? S.bookings.find(x => x.id === ref.id && !x.deleted_at) : null;
+-      if (b && 'deposit_returned_on' in ref.redo) { const r = depositGivenBack(b, { on: ref.redo.deposit_returned_on, backCents: ref.redo.deposit_returned_cents, keptCents: ref.redo.deposit_kept_cents, note: ref.redo.deposit_kept_note }); if (r.error) { toast(depositMessage(r, t)); return; } }
+-      else if (b && 'deposit_received_on' in ref.redo) { const r = depositReceived(b, { on: ref.redo.deposit_received_on, cents: ref.redo.deposit_received_cents, method: ref.redo.deposit_method }); if (r.error) { toast(depositMessage(r, t)); return; } }
+-      const taken = b && (ref.redo.arrival || ref.redo.departure || ref.redo.house_id) ? nightsTaken(b, ref.redo) : null;
++      // went on again over what was recorded since). What is written is what the check just worked out on the stay as it
++      // is now: the stored copy put back a deposit of 25,000 as agreed over the 30,000 agreed since (review, 3 December 2026).
++      let write = ref.redo;
++      if (ref.type === 'booking' && 'deposit_returned_on' in ref.redo) { const r = depositGivenBack(cur, { on: ref.redo.deposit_returned_on, backCents: ref.redo.deposit_returned_cents, keptCents: ref.redo.deposit_kept_cents, note: ref.redo.deposit_kept_note, today: T }); if (r.error) { toast(depositMessage(r, t)); return; } write = r.patch; }
++      else if (ref.type === 'booking' && 'deposit_received_on' in ref.redo) { const r = depositReceived(cur, { on: ref.redo.deposit_received_on, cents: ref.redo.deposit_received_cents, method: ref.redo.deposit_method, today: T }); if (r.error) { toast(depositMessage(r, t)); return; } write = r.patch; }
++      else if (Object.keys(ref.undo).some(k => !same(ref.undo[k], cur[k]))) { toast(recordNow(ref, cur, ref.undo)); return; }
++      const taken = ref.type === 'booking' && goesLive(cur, write) ? nightsTaken(cur, write) : null;
+       if (taken) { toast(taken); return; }
+-      await db.update(ref.type === 'booking' ? 'bookings' : ref.type === 'task' ? 'tasks' : 'expenses', ref.id, ref.redo);
+-      await patch(msg.id, { body: Object.assign({}, msg.body, { voided: false }) }); toast(t('Put back')); return;
++      await db.update(tableOf(ref), ref.id, write);
++      // the line now holds what was written and what was there before, so a later Undo puts back exactly that
++      const undo = Object.fromEntries(Object.keys(write).map(k => [k, k === 'deposit_kept_cents' ? (cur[k] || 0) : cur[k] === undefined ? null : cur[k]]));
++      await patch(msg.id, { body: Object.assign({}, msg.body, { voided: false, ref: Object.assign({}, ref, { undo, redo: write }) }) }); toast(t('Put back')); return;
+     }
+     // only what can really go on again: a payment or an extra kept its own copy at Confirm (one saved before that has
+     // none). A guest service, a status, a preference, a contact or a villa note cannot: it says so and stays withdrawn.
+diff --git a/site/chat2.js b/site/chat2.js
+index ba87122..e9ffb02 100644
+--- a/site/chat2.js
++++ b/site/chat2.js
+@@ -4,14 +4,14 @@
+ // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
+ // word "Saved" is only ever shown after the database has answered that the write succeeded.
+ // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
+-import { html } from './h.js?v028g18cxq';
++import { html } from './h.js?vaj9a89tlo';
+ import { useState, useEffect, useRef } from 'preact/hooks';
+-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?v028g18cxq';
+-import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?v028g18cxq';
+-import * as db from './db.js?v028g18cxq';
+-import * as ai from './ai.js?v028g18cxq';
+-import { t, getLang } from './i18n.js?v028g18cxq';
+-import { useVoice, fmtClock } from './voice.js?v028g18cxq';
++import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vaj9a89tlo';
++import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vaj9a89tlo';
++import * as db from './db.js?vaj9a89tlo';
++import * as ai from './ai.js?vaj9a89tlo';
++import { t, getLang } from './i18n.js?vaj9a89tlo';
++import { useVoice, fmtClock } from './voice.js?vaj9a89tlo';
+ import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
+ 
+ const MAX_PDF = 8 * 1024 * 1024;
+diff --git a/site/db.js b/site/db.js
+index f8a5ebc..e1a9edf 100644
+--- a/site/db.js
++++ b/site/db.js
+@@ -1,7 +1,7 @@
+ // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
+ import { createClient } from '@supabase/supabase-js';
+-import { uid } from './lib.js?v028g18cxq';
+-import { t } from './i18n.js?v028g18cxq';
++import { uid } from './lib.js?vaj9a89tlo';
++import { t } from './i18n.js?vaj9a89tlo';
+ 
+ const cfg = window.CASA_CONFIG || {};
+ export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+diff --git a/site/deposit-ui.js b/site/deposit-ui.js
+index bb23acf..89d8a88 100644
+--- a/site/deposit-ui.js
++++ b/site/deposit-ui.js
+@@ -3,13 +3,13 @@
+ // What a deposit IS and every figure comes from site/deposits.js; nothing is worked out here. The fields come with
+ // migration 007: until it has run, depositsOn() is false and none of this is shown.
+ // A security deposit is never rent: it is in no income, received, owed or net figure.
+-import { html } from './h.js?v028g18cxq';
++import { html } from './h.js?vaj9a89tlo';
+ import { useState, useRef } from 'preact/hooks';
+-import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?v028g18cxq';
+-import { Chips, DateField, Field } from './ui.js?v028g18cxq';
+-import * as db from './db.js?v028g18cxq';
+-import { t } from './i18n.js?v028g18cxq';
+-import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?v028g18cxq';
++import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?vaj9a89tlo';
++import { Chips, DateField, Field } from './ui.js?vaj9a89tlo';
++import * as db from './db.js?vaj9a89tlo';
++import { t } from './i18n.js?vaj9a89tlo';
++import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?vaj9a89tlo';
+ 
+ const METHODS = [['transfer', 'Transfer'], ['cash', 'Cash'], ['card', 'Card'], ['card_hold', 'Hold on a card']];
+ const methodName = m => { const x = METHODS.find(y => y[0] === m); return x ? t(x[1]) : ''; };
+@@ -39,8 +39,8 @@ export function DepositSection({ S, b, toast }) {
+   }
+   const amountIn = v.amount && String(v.amount).trim() ? parseMoney(v.amount) : null;
+   const keptIn = v.kept && String(v.kept).trim() ? parseMoney(v.kept) : 0;
+-  const saveIn = () => { if (v.amount && String(v.amount).trim() && !(amountIn > 0)) { toast(t('Type the amount as a plain number, like 25000')); return; } write(depositReceived(b, { on: v.on, cents: amountIn, method: v.method }), t('Security deposit marked as received')); };
+-  const saveOut = () => { if (v.kept && String(v.kept).trim() && (keptIn === null || keptIn < 0)) { toast(t('Type the amount as a plain number, like 25000')); return; } write(depositSettled(b, { on: v.on, keptCents: keptIn || 0, note: v.note }), keptIn > 0 ? t('Security deposit settled') : t('Security deposit given back')); };
++  const saveIn = () => { if (v.amount && String(v.amount).trim() && !(amountIn > 0)) { toast(t('Type the amount as a plain number, like 25000')); return; } write(depositReceived(b, { on: v.on, cents: amountIn, method: v.method, today: T }), t('Security deposit marked as received')); };
++  const saveOut = () => { if (v.kept && String(v.kept).trim() && (keptIn === null || keptIn < 0)) { toast(t('Type the amount as a plain number, like 25000')); return; } write(depositSettled(b, { on: v.on, keptCents: keptIn || 0, note: v.note, today: T }), keptIn > 0 ? t('Security deposit settled') : t('Security deposit given back')); };
+   const tag = TAG[d.state];
+   return html`<section class="card deposit" style="padding:14px 16px;">
+     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;"><h3 class="eyebrow" style="margin:0;">${t('Security deposit')}</h3>${tag ? html`<span class="deptag" style=${'white-space:nowrap;font-size:12px;font-weight:800;padding:3px 8px;border-radius:6px;background:' + tag[0] + ';color:' + tag[1]}>${t(tag[2])}</span>` : null}</div>
+@@ -95,7 +95,7 @@ export function DepositsCard({ S, open }) {
+   if (!sum.held.length && !sum.toCome.length && !kept) return null;
+   return html`<section class="card deposits"><h2 class="eyebrow">${t('Security deposits')}</h2>
+     <div class="kpi"><span>${t('You are holding')}</span><span class="big">${fmt(sum.heldCents)}</span></div>
+-    ${sum.held.map(x => { const left = x.b.departure < T; return html`<${Row} key=${x.b.id} S=${S} x=${x} open=${open} amount=${x.d.holding} warn=${left} note=${left ? t('left on') + ' ' + fmtDay(x.b.departure) + ' · ' + t('to give back') : t('held since') + ' ' + fmtDay(x.d.receivedOn)} />`; })}
++    ${sum.held.map(x => { const off = x.b.status === 'cancelled', left = off || x.b.departure < T; return html`<${Row} key=${x.b.id} S=${S} x=${x} open=${open} amount=${x.d.holding} warn=${left} note=${off ? t('cancelled') + ' · ' + t('to give back') : left ? t('left on') + ' ' + fmtDay(x.b.departure) + ' · ' + t('to give back') : t('held since') + ' ' + fmtDay(x.d.receivedOn)} />`; })}
+     ${sum.toCome.length ? html`<div class="kpi" style="margin-top:12px;"><span>${t('Not received yet')}</span><span class="big soft">${fmt(sum.toComeCents)}</span></div>
+       ${sum.toCome.map(x => html`<${Row} key=${x.b.id} S=${S} x=${x} open=${open} amount=${x.d.agreed} warn=${x.b.arrival <= T} note=${x.b.arrival <= T ? t('in the villa now') : t('arrives on') + ' ' + fmtDay(x.b.arrival)} />`)}` : null}
+     ${kept ? html`<div class="kpi" style="margin-top:12px;border-bottom:none;padding-bottom:0;"><span>${t('Kept for damage this year')}</span><span class="amt">${fmt(kept)}</span></div>` : null}
+@@ -111,7 +111,7 @@ export function DepositAlerts({ S, open }) {
+   const sum = depositsSummary(S.bookings.filter(b => inScope(S, b)), T, 14);
+   if (!sum.toGive.length && !sum.toCome.length) return null;
+   return html`<section class="card depalert" style="background:#FBF4E7;border-color:#E8D9B8;"><h2 class="eyebrow" style="color:#8A6A2A;margin-bottom:6px;">${t('Security deposits')}</h2>
+-    ${sum.toGive.map(x => html`<p key=${'g' + x.b.id} style="margin:0 0 8px;font-size:16px;color:#4A3F28;cursor:pointer;" onClick=${() => open({ kind: 'booking', id: x.b.id })}><b>${t('Give back')} ${fmt(x.d.holding)}</b> · ${x.b.guest_name}, ${villa(S, x.b)} · ${t('they left {n} ago').replace('{n}', days(diff(x.b.departure, T)))}</p>`)}
++    ${sum.toGive.map(x => html`<p key=${'g' + x.b.id} style="margin:0 0 8px;font-size:16px;color:#4A3F28;cursor:pointer;" onClick=${() => open({ kind: 'booking', id: x.b.id })}><b>${t('Give back')} ${fmt(x.d.holding)}</b> · ${x.b.guest_name}, ${villa(S, x.b)} · ${x.b.status === 'cancelled' ? t('the stay was cancelled') : t('they left {n} ago').replace('{n}', days(diff(x.b.departure, T)))}</p>`)}
+     ${sum.toCome.map(x => html`<p key=${'c' + x.b.id} style="margin:0 0 8px;font-size:16px;color:#4A3F28;cursor:pointer;" onClick=${() => open({ kind: 'booking', id: x.b.id })}><b>${fmt(x.d.agreed)} ${t('not received')}</b> · ${x.b.guest_name}, ${villa(S, x.b)} · ${x.b.arrival <= T ? t('in the villa now') : t('they arrive in {n}').replace('{n}', days(diff(T, x.b.arrival)))}</p>`)}
+   </section>`;
+ }
+diff --git a/site/deposits.js b/site/deposits.js
+index 469e428..fc4e134 100644
+--- a/site/deposits.js
++++ b/site/deposits.js
+@@ -2,7 +2,7 @@
+ // Plain functions, no screen: the screens and the tests use the same ones.
+ // The fields come with migration 007 (sql/migrations/007_security_deposit.sql). A security deposit is never rent:
+ // nothing here feeds "Income booked", "Money received" or "Still owed".
+-import { fmt, fmtDay } from './lib.js?v028g18cxq';
++import { fmt, fmtDay } from './lib.js?vaj9a89tlo';
+ 
+ // Does the database have the fields? (The site shows the deposit tools only then.)
+ export const depositsOn = bookings => (bookings || []).some(b => b && 'deposit_received_on' in b);
+@@ -31,13 +31,22 @@ export const depositMessage = (r, tr) => { const s = (tr || (x => x))(r.error);
+ // A deposit already recorded is never replaced: 25,000 held became 5,000 when a second "arrived" came in by chat, and a
+ // settled deposit was rewritten (review, 2 December 2026). The stay sheet only offers "It has arrived" when none is
+ // recorded; the chat goes through here as well.
+-export function depositReceived(b, { on, cents, method }) {
++// A figure that is not a plain number of cents ("2,000" as text, NaN) is refused, never written as 0 or as 2 euros; a
++// minus amount too: the card showed "Arrived -25.000" and +25,000 was written (review, 3 December 2026).
++const badCents = x => given(x) && !(typeof x === 'number' && Number.isFinite(x) && x >= 0);
++const PLAIN = { error: 'Type the amount as a plain number, like 25000' };
++// Money is recorded once it has moved: a deposit given back "on Monday" was written today and "You are holding" dropped
++// at once (review, 3 December 2026). today: YYYY-MM-DD; the screens pass it (the stay sheet's date box also stops it).
++const future = (on, today) => !!(on && today && on > today);
++export function depositReceived(b, { on, cents, method, today }) {
+   const d = depositOf(b);
+   if (d.receivedOn && d.settledOn) return { error: 'The security deposit of this stay was already settled: {n} received on {d}, settled on {s}. Nothing was changed.', vars: { n: fmt(d.got), d: fmtDay(d.receivedOn), s: fmtDay(d.settledOn) } };
+   if (d.receivedOn) return { error: 'This stay already holds a security deposit of {n}, received on {d}. Nothing was changed.', vars: { n: fmt(d.got), d: fmtDay(d.receivedOn) } };
+   if (b.status === 'cancelled') return { error: 'This stay is cancelled: no security deposit can arrive for it.' };
++  if (badCents(cents)) return PLAIN;
+   const amount = cents === null || cents === undefined ? (b.deposit_cents || 0) : cents;
+   if (!on) return { error: 'The day it arrived is missing.' };
++  if (future(on, today)) return { error: '{d} is still to come: a security deposit is recorded once it has arrived. On which day did it arrive?', vars: { d: fmtDay(on) } };
+   if (!(amount > 0)) return { error: 'The amount is missing.' };
+   const patch = { deposit_received_on: on, deposit_received_cents: amount, deposit_method: DEPOSIT_METHODS.includes(method) ? method : null };
+   if (!(b.deposit_cents > 0)) patch.deposit_cents = amount;        // none was agreed on the stay: what arrived is the deposit
+@@ -50,21 +59,24 @@ export function depositSplit(got, backCents, keptCents) {
+   return { back: given(backCents) ? backCents : given(keptCents) ? got - keptCents : null, kept: given(keptCents) ? keptCents : given(backCents) ? got - backCents : null };
+ }
+ // The patch for a "given back" card. Refused when its figures cannot be what happened.
+-export function depositGivenBack(b, { on, backCents, keptCents, note }) {
++export function depositGivenBack(b, { on, backCents, keptCents, note, today }) {
+   const d = depositOf(b);
+-  if (d.state !== 'held') return depositSettled(b, { on, keptCents: 0, note });                      // its own refusal
+-  if ((given(backCents) && backCents < 0) || (given(keptCents) && keptCents < 0)) return { error: 'Type the amount as a plain number, like 25000' };
++  if (d.state !== 'held') return depositSettled(b, { on, keptCents: 0, note, today });                // its own refusal
++  if (badCents(backCents) || badCents(keptCents)) return PLAIN;
+   const s = depositSplit(d.got, backCents, keptCents);
+   if (s.back === null) return { error: 'How much was kept? Tap Kept on the card.' };
+   if (s.back > d.got) return { error: 'That is more than the deposit that arrived.' };
+   if (given(backCents) && given(keptCents) && s.back + s.kept !== d.got) return { error: 'Given back and kept do not add up to the {n} that arrived. Tap one of them to correct it.', vars: { n: fmt(d.got) } };
+-  return depositSettled(b, { on, keptCents: s.kept, note });
++  return depositSettled(b, { on, keptCents: s.kept, note, today });
+ }
+ // The patch for "it is settled": kept is what stays with the owner, the rest goes back.
+-export function depositSettled(b, { on, keptCents, note }) {
++export function depositSettled(b, { on, keptCents, note, today }) {
+   const d = depositOf(b); const kept = keptCents || 0;
+   if (d.state !== 'held') return { error: 'There is no deposit being held for this stay.' };
+   if (!on) return { error: 'The day it was given back is missing.' };
++  if (future(on, today)) return { error: '{d} is still to come: a security deposit is recorded as given back once it has been given back. On which day was it given back?', vars: { d: fmtDay(on) } };
++  if (d.receivedOn && on < d.receivedOn) return { error: 'It cannot have been given back on {s}, before it arrived on {d}. On which day was it given back?', vars: { s: fmtDay(on), d: fmtDay(d.receivedOn) } };
++  if (badCents(keptCents)) return PLAIN;
+   if (kept < 0 || kept > d.got) return { error: 'You cannot keep more than the deposit that arrived.' };
+   if (kept > 0 && !String(note || '').trim()) return { error: 'Say in a few words why something was kept.' };
+   return { patch: { deposit_returned_on: on, deposit_returned_cents: d.got - kept, deposit_kept_cents: kept, deposit_kept_note: kept > 0 ? String(note).trim() : null } };
+@@ -78,14 +90,19 @@ export const depositNotReceived = () => Object.assign(depositNotSettled(), { dep
+ //   toCome: stays arriving within soonDays (or already there) whose agreed deposit has not arrived
+ //   toGive: guests who have left and whose deposit is still being held
+ //   kept(from, to): what was kept in a period
++//   A deposit held is counted whatever the stay's status: a stay cancelled after its deposit arrived still holds the
++//   guests' money (the chat offers to give it back), and it was missing from "You are holding" and from "Give back"
++//   (review, 3 December 2026). Such a stay is to give back at once: its guests are not coming. What was kept from it is
++//   counted in "Kept" too: 3,000 kept for a window broken before the cancellation was missing from "Kept for damage this
++//   year" once that stay could be settled from "Give back" (review of the correction, 3 December 2026).
+ export function depositsSummary(bookings, today, soonDays) {
+-  const live = (bookings || []).filter(b => b && !b.deleted_at && b.status !== 'cancelled' && b.source !== 'income');
+-  const rows = live.map(b => ({ b, d: depositOf(b) }));
++  const all = (bookings || []).filter(b => b && !b.deleted_at && b.source !== 'income').map(b => ({ b, d: depositOf(b) }));
++  const rows = all.filter(x => x.b.status !== 'cancelled');
+   const plus = n => { const t = new Date(today + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+   const soon = plus(soonDays === undefined ? 30 : soonDays);
+-  const held = rows.filter(x => x.d.state === 'held');
++  const held = all.filter(x => x.d.state === 'held');
+   const toCome = rows.filter(x => x.d.state === 'due' && x.b.arrival <= soon && x.b.departure >= today).sort((a, c) => a.b.arrival < c.b.arrival ? -1 : 1);
+-  const toGive = held.filter(x => x.b.departure < today).sort((a, c) => a.b.departure < c.b.departure ? -1 : 1);
++  const toGive = held.filter(x => x.b.departure < today || x.b.status === 'cancelled').sort((a, c) => a.b.departure < c.b.departure ? -1 : 1);
+   return { held, heldCents: held.reduce((n, x) => n + x.d.holding, 0), toCome, toComeCents: toCome.reduce((n, x) => n + x.d.agreed, 0), toGive,
+-    kept: (from, to) => rows.filter(x => x.d.kept > 0 && x.d.settledOn >= from && x.d.settledOn <= to).reduce((n, x) => n + x.d.kept, 0) };
++    kept: (from, to) => all.filter(x => x.d.kept > 0 && x.d.settledOn >= from && x.d.settledOn <= to).reduce((n, x) => n + x.d.kept, 0) };
+ }
+diff --git a/site/forms.js b/site/forms.js
+index 34f7501..b3d7eea 100644
+--- a/site/forms.js
++++ b/site/forms.js
+@@ -1,18 +1,18 @@
+ // Booking form, expense form, detail sheets, clash resolution, settings.
+-import { html } from './h.js?v028g18cxq';
+-import { DefaultTasksSettings } from './ops.js?v028g18cxq';
++import { html } from './h.js?vaj9a89tlo';
++import { DefaultTasksSettings } from './ops.js?vaj9a89tlo';
+ import { useState, useEffect } from 'preact/hooks';
+-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?v028g18cxq';
+-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v028g18cxq';
+-import { t, getLang, setLang } from './i18n.js?v028g18cxq';
+-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v028g18cxq';
++import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vaj9a89tlo';
++import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vaj9a89tlo';
++import { t, getLang, setLang } from './i18n.js?vaj9a89tlo';
++import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vaj9a89tlo';
+ function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
+-import { applyTheme } from './theme.js?v028g18cxq';
+-import * as db from './db.js?v028g18cxq';
+-import { DepositSection } from './deposit-ui.js?v028g18cxq';
+-import { depositsOn } from './deposits.js?v028g18cxq';
+-import { runningVersion } from './update.js?v028g18cxq';
+-import { shrinkImage } from './ai.js?v028g18cxq';
++import { applyTheme } from './theme.js?vaj9a89tlo';
++import * as db from './db.js?vaj9a89tlo';
++import { DepositSection } from './deposit-ui.js?vaj9a89tlo';
++import { depositsOn } from './deposits.js?vaj9a89tlo';
++import { runningVersion } from './update.js?vaj9a89tlo';
++import { shrinkImage } from './ai.js?vaj9a89tlo';
+ 
+ const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
+ 
+diff --git a/site/i18n.js b/site/i18n.js
+index d1e4236..3ac4315 100644
+--- a/site/i18n.js
++++ b/site/i18n.js
+@@ -58,6 +58,9 @@ D.es = Object.assign({"Photograph a document": "Fotografiar un documento", "Say
+ // the security deposit review of 2 December: what a deposit card, Undo and Put it back refuse (existing entries win)
+ D.fr = Object.assign({ "This stay already holds a security deposit of {n}, received on {d}. Nothing was changed.": "Ce séjour a déjà une caution de {n}, reçue le {d}. Rien n’a été modifié.", "The security deposit of this stay was already settled: {n} received on {d}, settled on {s}. Nothing was changed.": "La caution de ce séjour est déjà réglée : {n} reçus le {d}, réglée le {s}. Rien n’a été modifié.", "This stay is cancelled: no security deposit can arrive for it.": "Ce séjour est annulé : aucune caution ne peut arriver pour lui.", "How much was kept? Tap Kept on the card.": "Combien a été gardé ? Touchez Gardé sur la carte.", "Given back and kept do not add up to the {n} that arrived. Tap one of them to correct it.": "Rendu et gardé ne font pas les {n} reçus. Touchez l’un des deux pour le corriger.", "That is more than the deposit that arrived.": "C’est plus que la caution reçue.", "Undo the deposit given back first.": "Annulez d’abord la caution rendue.", "This cannot be put back. Tell me again and confirm the new card.": "Ceci ne peut pas être remis. Redites-le-moi et confirmez la nouvelle carte.", "Pick which stay this is for — tap Stay on the card": "Choisissez le séjour — touchez Séjour sur la carte" }, D.fr);
+ D.es = Object.assign({ "This stay already holds a security deposit of {n}, received on {d}. Nothing was changed.": "Esta estancia ya tiene una fianza de {n}, recibida el {d}. No se ha cambiado nada.", "The security deposit of this stay was already settled: {n} received on {d}, settled on {s}. Nothing was changed.": "La fianza de esta estancia ya está liquidada: {n} recibidos el {d}, liquidada el {s}. No se ha cambiado nada.", "This stay is cancelled: no security deposit can arrive for it.": "Esta estancia está cancelada: no puede llegar ninguna fianza para ella.", "How much was kept? Tap Kept on the card.": "¿Cuánto se retuvo? Toca Retenido en la tarjeta.", "Given back and kept do not add up to the {n} that arrived. Tap one of them to correct it.": "Lo devuelto y lo retenido no suman los {n} recibidos. Toca uno de los dos para corregirlo.", "That is more than the deposit that arrived.": "Es más que la fianza recibida.", "Undo the deposit given back first.": "Deshaz primero la fianza devuelta.", "This cannot be put back. Tell me again and confirm the new card.": "Esto no se puede volver a poner. Dímelo otra vez y confirma la nueva tarjeta.", "Pick which stay this is for — tap Stay on the card": "Elige la estancia — toca Estancia en la tarjeta" }, D.es);
++// the security deposit review of 3 December: days still to come, Undo of a record changed since (existing entries win)
++D.fr = Object.assign({ "This stay was changed after this line.": "Ce séjour a été modifié après cette ligne.", "Its security deposit is settled: {n} received on {d}, {b} given back on {s}, {k} kept.": "Sa caution est réglée : {n} reçus le {d}, {b} rendus le {s}, {k} gardés.", "It holds a security deposit of {n}, received on {d}.": "Il a une caution de {n}, reçue le {d}.", "No security deposit is recorded as arrived for it.": "Aucune caution n’est notée comme arrivée pour lui.", "Nothing was changed.": "Rien n’a été modifié.", "That record is no longer there. Nothing was changed.": "Cette fiche n’existe plus. Rien n’a été modifié.", "This was changed after this line. Now": "Ceci a été modifié après cette ligne. Maintenant", "not set": "non renseigné", "Last day": "Dernier jour", "Villa": "Villa", "Commission": "Commission", "Type": "Type", "Total": "Total", "Date": "Date", "Description": "Description", "Friends or family": "Amis ou famille", "This was changed after this line.": "Ceci a été modifié après cette ligne.", "{d} is still to come: a security deposit is recorded once it has arrived. On which day did it arrive?": "Le {d} est encore à venir : une caution est notée une fois arrivée. Quel jour est-elle arrivée ?", "{d} is still to come: a security deposit is recorded as given back once it has been given back. On which day was it given back?": "Le {d} est encore à venir : une caution est notée comme rendue une fois rendue. Quel jour a-t-elle été rendue ?", "It cannot have been given back on {s}, before it arrived on {d}. On which day was it given back?": "Elle ne peut pas avoir été rendue le {s}, avant son arrivée le {d}. Quel jour a-t-elle été rendue ?", "cancelled": "annulé", "the stay was cancelled": "le séjour a été annulé", "Change reversed": "Changement annulé" }, D.fr);
++D.es = Object.assign({ "This stay was changed after this line.": "Esta estancia se cambió después de esta línea.", "Its security deposit is settled: {n} received on {d}, {b} given back on {s}, {k} kept.": "Su fianza está liquidada: {n} recibidos el {d}, {b} devueltos el {s}, {k} retenidos.", "It holds a security deposit of {n}, received on {d}.": "Tiene una fianza de {n}, recibida el {d}.", "No security deposit is recorded as arrived for it.": "No consta que haya llegado ninguna fianza para ella.", "Nothing was changed.": "No se ha cambiado nada.", "That record is no longer there. Nothing was changed.": "Ese registro ya no existe. No se ha cambiado nada.", "This was changed after this line. Now": "Esto se cambió después de esta línea. Ahora", "not set": "sin indicar", "Last day": "Último día", "Villa": "Villa", "Total": "Total", "Friends or family": "Amigos o familia", "This was changed after this line.": "Esto se cambió después de esta línea.", "{d} is still to come: a security deposit is recorded once it has arrived. On which day did it arrive?": "El {d} todavía no ha llegado: una fianza se anota cuando ha llegado. ¿Qué día llegó?", "{d} is still to come: a security deposit is recorded as given back once it has been given back. On which day was it given back?": "El {d} todavía no ha llegado: una fianza se anota como devuelta cuando se ha devuelto. ¿Qué día se devolvió?", "It cannot have been given back on {s}, before it arrived on {d}. On which day was it given back?": "No puede haberse devuelto el {s}, antes de llegar el {d}. ¿Qué día se devolvió?", "cancelled": "cancelada", "the stay was cancelled": "la estancia se canceló", "Change reversed": "Cambio deshecho" }, D.es);
+ export const VOICE_LOCALE = { en: 'en-GB', fr: 'fr-FR', es: 'es-ES' };
+ export function getLang() { return localStorage.getItem('casa.lang') || 'en'; }
+ export function setLang(l) { localStorage.setItem('casa.lang', l); window.dispatchEvent(new Event('casa:lang')); }
+diff --git a/site/index.html b/site/index.html
+index 46a03cf..b7ac276 100644
+--- a/site/index.html
++++ b/site/index.html
+@@ -7,10 +7,10 @@
+ <title>Casa OS</title>
+ <meta name="theme-color" content="#F6F3EE" />
+ <link rel="manifest" href="./manifest.webmanifest" />
+-<link rel="icon" href="./favicon.ico?v028g18cxq" sizes="32x32" />
+-<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?v028g18cxq" />
+-<link rel="icon" type="image/png" sizes="192x192" href="./favicon-192.png?v028g18cxq" />
+-<link rel="icon" type="image/svg+xml" href="./icon.svg?v028g18cxq" />
++<link rel="icon" href="./favicon.ico?vaj9a89tlo" sizes="32x32" />
++<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?vaj9a89tlo" />
++<link rel="icon" type="image/png" sizes="192x192" href="./favicon-192.png?vaj9a89tlo" />
++<link rel="icon" type="image/svg+xml" href="./icon.svg?vaj9a89tlo" />
+ <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+ <meta name="mobile-web-app-capable" content="yes" />
+ <meta name="apple-mobile-web-app-capable" content="yes" />
+@@ -18,19 +18,19 @@
+ <link rel="preconnect" href="https://fonts.googleapis.com" />
+ <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+ <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+-<link rel="stylesheet" href="./styles.css?v028g18cxq" />
++<link rel="stylesheet" href="./styles.css?vaj9a89tlo" />
+ <link rel="preconnect" href="https://esm.sh" crossorigin />
+-<link rel="modulepreload" href="./h.js?v028g18cxq" />
+-<link rel="modulepreload" href="./lib.js?v028g18cxq" />
+-<link rel="modulepreload" href="./i18n.js?v028g18cxq" />
+-<link rel="modulepreload" href="./theme.js?v028g18cxq" />
+-<link rel="modulepreload" href="./db.js?v028g18cxq" />
+-<link rel="modulepreload" href="./ai.js?v028g18cxq" />
+-<link rel="modulepreload" href="./ui.js?v028g18cxq" />
+-<link rel="modulepreload" href="./forms.js?v028g18cxq" />
+-<link rel="modulepreload" href="./screens.js?v028g18cxq" />
+-<link rel="modulepreload" href="./ops.js?v028g18cxq" />
+-<link rel="modulepreload" href="./chat.js?v028g18cxq" />
++<link rel="modulepreload" href="./h.js?vaj9a89tlo" />
++<link rel="modulepreload" href="./lib.js?vaj9a89tlo" />
++<link rel="modulepreload" href="./i18n.js?vaj9a89tlo" />
++<link rel="modulepreload" href="./theme.js?vaj9a89tlo" />
++<link rel="modulepreload" href="./db.js?vaj9a89tlo" />
++<link rel="modulepreload" href="./ai.js?vaj9a89tlo" />
++<link rel="modulepreload" href="./ui.js?vaj9a89tlo" />
++<link rel="modulepreload" href="./forms.js?vaj9a89tlo" />
++<link rel="modulepreload" href="./screens.js?vaj9a89tlo" />
++<link rel="modulepreload" href="./ops.js?vaj9a89tlo" />
++<link rel="modulepreload" href="./chat.js?vaj9a89tlo" />
+ <link rel="modulepreload" href="https://esm.sh/preact@10.24.3/es2022/preact.mjs" />
+ <link rel="modulepreload" href="https://esm.sh/preact@10.24.3/es2022/hooks.mjs" />
+ <link rel="modulepreload" href="https://esm.sh/htm@3.1.1" />
+@@ -45,7 +45,7 @@
+ </head>
+ <body>
+ <div id="root"><div class="boot">Loading Casa OS…</div></div>
+-<script src="./config.js?v028g18cxq"></script>
+-<script type="module" src="./app.js?v028g18cxq"></script>
++<script src="./config.js?vaj9a89tlo"></script>
++<script type="module" src="./app.js?vaj9a89tlo"></script>
+ </body>
+ </html>
+diff --git a/site/ops.js b/site/ops.js
+index 33043c8..cf8c7e8 100644
+--- a/site/ops.js
++++ b/site/ops.js
+@@ -1,15 +1,15 @@
+ // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
+-import { html } from './h.js?v028g18cxq';
++import { html } from './h.js?vaj9a89tlo';
+ import { useState, useEffect } from 'preact/hooks';
+-import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?v028g18cxq';
+-import { shrinkImage } from './ai.js?v028g18cxq';
+-import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?v028g18cxq';
++import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?vaj9a89tlo';
++import { shrinkImage } from './ai.js?vaj9a89tlo';
++import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vaj9a89tlo';
+ // the ONE test for "those nights are taken" and its question (forms.js uses this file too; each only calls the other from inside a function, so the order of loading does not matter)
+-import { clashesFor, ClashSheet } from './forms.js?v028g18cxq';
+-import { t } from './i18n.js?v028g18cxq';
+-import * as db from './db.js?v028g18cxq';
+-import { DepositSection } from './deposit-ui.js?v028g18cxq';
+-import { depositsOn } from './deposits.js?v028g18cxq';
++import { clashesFor, ClashSheet } from './forms.js?vaj9a89tlo';
++import { t } from './i18n.js?vaj9a89tlo';
++import * as db from './db.js?vaj9a89tlo';
++import { DepositSection } from './deposit-ui.js?vaj9a89tlo';
++import { depositsOn } from './deposits.js?vaj9a89tlo';
+ import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
+ const plainErr = e => db.plainError(e);
+ const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
+diff --git a/site/screens.js b/site/screens.js
+index 857d7ef..0490920 100644
+--- a/site/screens.js
++++ b/site/screens.js
+@@ -1,13 +1,13 @@
+ // Today, Calendar, To do, Accounts.
+-import { html } from './h.js?v028g18cxq';
++import { html } from './h.js?vaj9a89tlo';
+ import { useState, useEffect, useRef } from 'preact/hooks';
+-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?v028g18cxq';
+-import { Chips, KpiRows, DateField, fitText } from './ui.js?v028g18cxq';
+-import { clashesFor, statusWord } from './forms.js?v028g18cxq';
+-import * as db from './db.js?v028g18cxq';
+-import { turnoverFor, stayBundle } from './ops.js?v028g18cxq';
+-import { t, tr } from './i18n.js?v028g18cxq';
+-import { DepositsCard, DepositAlerts } from './deposit-ui.js?v028g18cxq';
++import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vaj9a89tlo';
++import { Chips, KpiRows, DateField, fitText } from './ui.js?vaj9a89tlo';
++import { clashesFor, statusWord } from './forms.js?vaj9a89tlo';
++import * as db from './db.js?vaj9a89tlo';
++import { turnoverFor, stayBundle } from './ops.js?vaj9a89tlo';
++import { t, tr } from './i18n.js?vaj9a89tlo';
++import { DepositsCard, DepositAlerts } from './deposit-ui.js?vaj9a89tlo';
+ function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
+ 
+ const live = list => list.filter(x => !x.deleted_at);
+diff --git a/site/settings2.js b/site/settings2.js
+index 14e3ac0..ce522ec 100644
+--- a/site/settings2.js
++++ b/site/settings2.js
+@@ -1,11 +1,11 @@
+ // Casa OS — Settings for what the new assistant knows and costs: Contacts, Notes and standing rules, Assistant usage.
+ // These are the same tables the assistant reads (contacts, notes) and the usage log the Worker writes (ai_usage),
+ // so what the owner sees here is exactly what the assistant works with. Shown once the migrations have run.
+-import { html } from './h.js?v028g18cxq';
++import { html } from './h.js?vaj9a89tlo';
+ import { useState, useEffect } from 'preact/hooks';
+-import { Sheet, Chips, Field } from './ui.js?v028g18cxq';
+-import * as db from './db.js?v028g18cxq';
+-import { t } from './i18n.js?v028g18cxq';
++import { Sheet, Chips, Field } from './ui.js?vaj9a89tlo';
++import * as db from './db.js?vaj9a89tlo';
++import { t } from './i18n.js?vaj9a89tlo';
+ 
+ const KINDS = [['staff', 'Staff'], ['vendor', 'Supplier'], ['guest', 'Guest'], ['owner', 'Owner'], ['other', 'Other']];
+ const kindLabel = k => k === 'agency' ? 'Agency' : (KINDS.find(x => x[0] === k) || ['', 'Other'])[1];
+diff --git a/site/ui.js b/site/ui.js
+index 3fdb637..44c9b08 100644
+--- a/site/ui.js
++++ b/site/ui.js
+@@ -1,7 +1,7 @@
+ // Shared bits: sheets, chips, fields, confirm.
+-import { html } from './h.js?v028g18cxq';
++import { html } from './h.js?vaj9a89tlo';
+ import { useState, useEffect } from 'preact/hooks';
+-import { today } from './lib.js?v028g18cxq';
++import { today } from './lib.js?vaj9a89tlo';
+ 
+ // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
+ // A form half filled in must not vanish by a slip of the thumb; it is closed with its own button.
+diff --git a/site/voice.js b/site/voice.js
+index 8d0161c..a34c4e9 100644
+--- a/site/voice.js
++++ b/site/voice.js
+@@ -2,8 +2,8 @@
+ // reads them before anything is sent. The phone's own speech recognition is used where it exists; otherwise the
+ // recording goes to the Worker (/ai/transcribe).
+ import { useState, useEffect, useRef } from 'preact/hooks';
+-import * as ai from './ai.js?v028g18cxq';
+-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v028g18cxq';
++import * as ai from './ai.js?vaj9a89tlo';
++import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vaj9a89tlo';
+ 
+ export const fmtClock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+ 
+diff --git a/tests/deposit-review3.test.mjs b/tests/deposit-review3.test.mjs
+new file mode 100644
+index 0000000..b5dc9ac
+--- /dev/null
++++ b/tests/deposit-review3.test.mjs
+@@ -0,0 +1,546 @@
++// The third review of security deposits in the assistant he uses today (/ai/intake) and on the screens (review of
++// 3 December 2026, problems dep1 to dep14). Each test failed on the code before these corrections (ab02ad5). Three
++// parts: the shared core (site/assistant-core.js) with the deposit functions (site/deposits.js), the Worker
++// (/ai/intake), and the real chat screen (site/chat.js).
++import { test, after } from 'node:test';
++import assert from 'node:assert/strict';
++import { site } from './helpers/site.mjs';
++import { bootApp, card, HOUSE, WS, USER } from './helpers/app.mjs';
++import { fakeNet, call, toolReply, intakeBody } from './helpers/worker.mjs';
++import { normalise } from '../worker/src/normalise.js';
++
++const core = await site('assistant-core.js');
++const { buildContext, finalize, idleState, interpret } = core;
++const D = await site('deposits.js');
++
++// ---------------------------------------------------------------- the core and the deposit functions
++const TODAY = '2026-07-20';
++const houses = [{ id: 'h1', name: 'Can Blau', short_name: 'Blau' }, { id: 'h2', name: 'Villa Sol', short_name: 'Sol' }, { id: 'h3', name: 'Es Pins', short_name: 'Pins' }];
++const D7 = { deposit_received_on: null, deposit_received_cents: null, deposit_method: null, deposit_returned_on: null, deposit_returned_cents: null, deposit_kept_cents: 0, deposit_kept_note: null };
++const HELD = { deposit_received_on: '2026-06-01', deposit_received_cents: 2500000, deposit_method: 'transfer' };
++const bk = (id, guest, house, arrival, departure, extra) => Object.assign({ id, guest_name: guest, house_id: house, arrival, departure, status: 'confirmed', rent_cents: 9600000, payments: [], source: 'chat', deposit_cents: 2500000 }, D7, extra || {});
++const ctxOf = (bookings, language) => buildContext({ today: TODAY, language: language || 'English', activeHouse: null, houses, agencies: [], bookings, expenses: [], tasks: [], facts: [], guests: [] }, []);
++const fin = (kind, fields, text, bookings, reply, language) => finalize({ kind, fields, reply: reply || '', summary: '' }, idleState(), ctxOf(bookings, language), [{ role: 'user', text }], {}).proposal;
++const labels = q => (q && q.options || []).map(o => o.label || o);
++
++test('dep4: "Why was part of it kept?" takes as the reason only a reply that reads as a cause', () => {
++  const ctx = ctxOf([bk('b2', 'Rossi family', 'h1', '2026-07-01', '2026-07-15', HELD), bk('j1', 'Jones family', 'h2', '2026-07-02', '2026-07-12', HELD)]);
++  const state = { mode: 'gathering', kind: 'security_deposit', draft: { booking_id: 'b2', deposit_step: 'returned', amount: 23000, kept: 2000 }, asked: ['kept_note'], skipped: [], field: 'kept_note', questions: 1 };
++  for (const reply of ['Actually nothing was kept', 'They got all of it back', 'Wrong family, it was the Joneses', 'Sorry I meant the whole deposit went back', 'nada, se lo devolví todo', 'rien, tout a été rendu', 'Nichts, alles zurückgegeben', 'wait', 'ok', 'no']) {
++    const r = interpret(state, reply, null, ctx);
++    assert.ok(!(r.intent === 'answer' && r.field === 'kept_note'), JSON.stringify(reply) + ' is not why 2,000 was kept: ' + JSON.stringify(r));
++  }
++  for (const reply of ['the broken glass table', 'two missing pool towels', 'rotura de una mesa', 'a stained sofa cover']) {
++    assert.deepEqual(interpret(state, reply, null, ctx), { intent: 'answer', field: 'kept_note', value: reply }, reply + ' is the reason');
++  }
++});
++
++test('dep5: a family named in his words that is no usable stay is asked about, never put on the only stay that fits', () => {
++  const smith = bk('s1', 'Smith family', 'h1', '2026-07-04', '2026-07-18');
++  const young = bk('u1', 'Young family', 'h2', '2026-07-25', '2026-08-01');
++  const zane = bk('z1', 'Zane family', 'h1', '2026-07-22', '2026-07-30', { deposit_received_on: '2026-07-01', deposit_received_cents: 2500000, deposit_method: 'transfer' });
++  const a = fin('security_deposit', { deposit_step: 'received', amount: 25000, method: 'transfer' }, 'The Smiths 25,000 security deposit came in by transfer', [smith, young, zane]);
++  assert.notEqual(a.fields.booking_id, 'u1', 'the Smiths\' 25,000 is not put on the Youngs\' stay');
++  assert.equal(a.question && a.question.field, 'booking_id');
++  const rossi = bk('r1', 'Rossi family', 'h1', '2026-07-01', '2026-07-12', { deposit_received_on: '2026-07-01', deposit_received_cents: 2500000, deposit_method: 'transfer' });
++  const b = fin('security_deposit', { deposit_step: 'returned', kept: 0 }, 'Gave the Bakers their security deposit back, all of it', [rossi, young]);
++  assert.notEqual(b.fields.booking_id, 'r1', 'the Bakers\' deposit is not given back on the Rossis\' stay');
++  assert.equal(b.question && b.question.field, 'booking_id');
++  // nobody named: the only stay that fits is still the one
++  const c = fin('security_deposit', { deposit_step: 'returned', kept: 0 }, 'Gave the security deposit back, all of it', [rossi, young]);
++  assert.deepEqual([c.fields.booking_id, c.question], ['r1', null]);
++});
++
++test('dep6: "Which stay?" for a deposit given back offers first the stays that left and still hold one', () => {
++  const all = [bk('a', 'Abbott family', 'h1', '2026-07-15', '2026-07-29', HELD), bk('b', 'Baker family', 'h2', '2026-07-16', '2026-07-30', HELD), bk('c', 'Clark family', 'h3', '2026-07-18', '2026-08-01', HELD),
++    bk('lund', 'Lund family', 'h1', '2026-06-20', '2026-07-05', HELD), bk('moss', 'Moss family', 'h2', '2026-06-25', '2026-07-12', HELD)];
++  const p = fin('security_deposit', { deposit_step: 'returned', kept: 0 }, 'Gave the security deposit back, all of it', all);
++  assert.equal(p.question && p.question.field, 'booking_id');
++  const opts = labels(p.question);
++  assert.match(opts[0] || '', /^Moss family/, 'the last family to leave first: ' + opts.join(' | '));
++  assert.match(opts[1] || '', /^Lund family/, opts.join(' | '));
++});
++
++test('dep9: a deposit given back or arrived on a day still to come, or given back before it arrived, is asked about and refused', () => {
++  const ford = bk('f1', 'Ford family', 'h1', '2026-07-05', '2026-07-18', { deposit_received_on: '2026-07-01', deposit_received_cents: 2500000, deposit_method: 'transfer' });
++  const later = fin('security_deposit', { booking_id: 'f1', guest_name: 'Ford family', deposit_step: 'returned', date: '2026-07-27' }, 'I will give the Fords their security deposit back on Monday', [ford]);
++  assert.equal(later.done, false, 'not a finished card'); assert.equal(later.question && later.question.field, 'date');
++  assert.match(later.reply, /^27 July is still to come/);
++  assert.match(fin('security_deposit', { booking_id: 'f1', guest_name: 'Ford family', deposit_step: 'returned', date: '2026-07-27' }, 'Le 27 juillet je rends la caution aux Ford', [ford], '', 'French').reply, /^Le 27 juillet est encore à venir/);
++  const early = fin('security_deposit', { booking_id: 'f1', guest_name: 'Ford family', deposit_step: 'returned', kept: 0, date: '2026-06-25' }, 'Gave the Fords their security deposit back on 25 June', [ford]);
++  assert.equal(early.question && early.question.field, 'date'); assert.match(early.reply, /before it arrived/);
++  const young = bk('u1', 'Young family', 'h2', '2026-07-25', '2026-08-01');
++  const inn = fin('security_deposit', { booking_id: 'u1', guest_name: 'Young family', deposit_step: 'received', amount: 25000, method: 'transfer', date: '2026-07-24' }, 'The Youngs will pay their 25,000 security deposit on Friday', [young]);
++  assert.equal(inn.question && inn.question.field, 'date');
++  // the write refuses them too, whichever screen asks
++  assert.match(D.depositGivenBack(ford, { on: '2026-07-27', backCents: 2500000, keptCents: null, today: TODAY }).error || '', /still to come/);
++  assert.match(D.depositGivenBack(ford, { on: '2026-06-25', backCents: 2500000, keptCents: null, today: TODAY }).error || '', /before it arrived/);
++  assert.match(D.depositReceived(young, { on: '2026-07-24', cents: 2500000, method: 'cash', today: TODAY }).error || '', /still to come/);
++  assert.ok(D.depositGivenBack(ford, { on: '2026-07-20', backCents: 2500000, keptCents: null, today: TODAY }).patch, 'today is fine');
++});
++
++test('dep10: a deposit held by a cancelled stay counts in "You are holding" and in "Give back"', () => {
++  const neri = bk('c1', 'Neri family', 'h1', '2026-07-01', '2026-07-10', Object.assign({ status: 'cancelled' }, HELD));
++  const later = bk('c2', 'Lima family', 'h1', '2026-09-01', '2026-09-10', Object.assign({ status: 'cancelled' }, HELD));
++  const adams = bk('p1', 'Adams family', 'h1', '2026-07-01', '2026-07-08', HELD);
++  const sum = D.depositsSummary([neri, later, adams], TODAY, 30);
++  assert.equal(sum.heldCents, 7500000);
++  assert.deepEqual(sum.toGive.map(x => x.b.id).sort(), ['c1', 'c2', 'p1'], 'a cancelled stay\'s guests are not coming: theirs is to give back');
++  assert.ok(!sum.toCome.some(x => x.b.status === 'cancelled'), 'nothing is to come from a cancelled stay');
++});
++
++test('dep11: "kept" goes through the money parse; a figure that is not a plain number is refused', () => {
++  assert.equal(normalise({ kind: 'security_deposit', fields: { kept: '2,000' } }).fields.kept, 2000);
++  assert.equal(normalise({ kind: 'security_deposit', fields: { kept: '2.000' } }).fields.kept, 2000);
++  assert.equal(normalise({ kind: 'note', fields: {}, extra_proposals: [{ kind: 'security_deposit', fields: { kept: '1.500' } }] }).extra_proposals[0].fields.kept, 1500);
++  const rossi = bk('r1', 'Rossi family', 'h1', '2026-07-01', '2026-07-12', HELD);
++  for (const keptCents of [NaN, '200000', Infinity]) {
++    const r = D.depositGivenBack(rossi, { on: TODAY, backCents: null, keptCents, note: 'towels', today: TODAY });
++    assert.ok(r.error && !r.patch, String(keptCents) + ' is refused: ' + JSON.stringify(r));
++  }
++  assert.ok(D.depositGivenBack(rossi, { on: TODAY, backCents: NaN, keptCents: null, today: TODAY }).error);
++  assert.ok(D.depositReceived(bk('u1', 'Young family', 'h2', '2026-07-25', '2026-08-01'), { on: TODAY, cents: -2500000, method: 'cash', today: TODAY }).error, 'a minus amount is refused');
++});
++
++test('dep12: a reply on a card never says it is saved, in any language; a sentence that does not say so is left alone', () => {
++  const smith = bk('b1', 'Smith family', 'h1', '2026-07-18', '2026-08-01');
++  const make = (reply, language) => fin('security_deposit', { booking_id: 'b1', deposit_step: 'received', amount: 25000, method: 'transfer' }, 'The Smiths paid their 25,000 security deposit by transfer', [smith], reply, language).reply;
++  const claims = [
++    ['English', 'Recorded the Smiths\' 25,000 security deposit; it is not counted as income.'],
++    ['English', 'Done, it will show under Security deposits when you open Accounts.'],
++    ['English', 'Saved it for the Smiths, so you don\'t need to do anything else.'],
++    ['English', 'Saved the security deposit for the Smiths.'], ['English', 'Done, the deposit is recorded.'], ['English', 'Logged it.'],
++    ['English', 'The job is filed.'], ['English', 'Added the job for Toni.'], ['English', 'All booked.'],
++    ['French', 'C\'est fait : la caution des Smith est bien là.'], ['French', 'La caution des Smith est enregistrée.'],
++    ['Spanish', 'Guardé la fianza de los Smith.'], ['Spanish', 'Listo, la fianza está registrada.'],
++    ['German', 'Erledigt, die Kaution der Smiths ist gespeichert.'],
++    ['Dutch', 'De borg van de Smiths is opgeslagen.'],
++  ];
++  for (const [language, reply] of claims) {
++    const out = make(reply, language);
++    assert.ok(!out.includes(reply), language + ': ' + JSON.stringify(reply) + ' reached him as ' + JSON.stringify(out));
++    assert.ok(out.length > 0, 'a neutral sentence takes its place');
++  }
++  const allowed = [
++    ['English', 'Nothing is saved until you tap Confirm.'],
++    ['English', 'I have not saved anything.'],
++    ['English', 'Is this the security deposit for the Smiths?'],
++    ['English', 'Here is the card for the Smiths\' 25,000 security deposit. It is not counted as income.'],
++    ['English', 'Tap Confirm when it is right.'],
++    ['French', 'Rien n\'est enregistré tant que vous n\'avez pas confirmé.'],
++    ['French', 'Voici la caution des Smith à confirmer.'],
++    ['Spanish', 'De hecho, la fianza es de 25.000.'],
++    ['Spanish', 'Listo para confirmar.'],
++    ['Spanish', 'No se ha guardado nada todavía.'],
++    ['German', 'Nichts ist gespeichert, bis Sie bestätigen.'],
++    ['Dutch', 'Er is nog niets opgeslagen.'],
++  ];
++  for (const [language, reply] of allowed) assert.equal(make(reply, language), reply, language + ': ' + reply);
++});
++
++// ---------------------------------------------------------------- the review of these corrections (3 December 2026)
++// Each of these failed on the first correction (fix4/deposits.patch on ab02ad5).
++test('review 2: "Why was part of it kept?" takes plain causes, also with all, whole, full, other, family, back or n\'t', () => {
++  const ctx = ctxOf([bk('b2', 'Rossi family', 'h1', '2026-07-01', '2026-07-15', HELD)]);
++  const state = { mode: 'gathering', kind: 'security_deposit', draft: { booking_id: 'b2', deposit_step: 'returned', amount: 23000, kept: 2000 }, asked: ['kept_note'], skipped: [], field: 'kept_note', questions: 1 };
++  for (const reply of ['all the wine glasses were broken', 'the whole sofa was ruined', 'they didn\'t return the keys', 'broken back door lock', 'stains on the family room sofa', 'cleaning the full house after the party', 'the other bathroom mirror is cracked', 'rotura de todo el juego de copas']) {
++    assert.deepEqual(interpret(state, reply, null, ctx), { intent: 'answer', field: 'kept_note', value: reply }, reply + ' is the reason');
++  }
++  for (const reply of ['They got everything back', 'another family', 'another amount', 'hmm', '?', 'we didn\'t keep anything', 'niks', 'no damage at all']) {
++    const r = interpret(state, reply, null, ctx);
++    assert.ok(!(r.intent === 'answer' && r.field === 'kept_note'), JSON.stringify(reply) + ' is not a reason: ' + JSON.stringify(r));
++  }
++});
++
++test('review 2: a warning about something recorded before, or a third party\'s own act, reaches him unchanged; the rest of a claim\'s sentence stays', () => {
++  const { noSavedClaim } = core;
++  const allowed = [
++    'If this is the same Blau Pools invoice already filed on 2 June, discard this card.',
++    'The Smiths\' 30,000 balance was already recorded on 2 June, so this 25,000 is the security deposit, not rent.',
++    'This invoice was sent on 3 June, but I cannot read the total.',
++    'Check the dates: the Joneses booked Blau for the same week, so this would not fit.',
++    'A payment of 25,000 was recorded for the Smiths yesterday; if this is the same one, do not confirm.',
++    'The Smiths booked Blau through Airbnb.',
++    'This invoice was sent by Blau Pools.',
++    'Once you confirm, it is recorded as a security deposit, not as rent.',
++    'It will be saved when you tap Confirm.',
++    'Is the 2,000 € what was kept, or what was given back?',
++    'Here is the card for the Rossis\' security deposit: 23,000 € given back and 2,000 € kept for the broken towels.',
++    'Check the amount before you confirm.',
++    'The rent is 96,000 €, and 30,000 € of it has been paid.',
++  ];
++  for (const reply of allowed) assert.equal(noSavedClaim(reply, 'English'), reply, reply);
++  const out = noSavedClaim('Recorded the Smiths\' 25,000 security deposit; it is not counted as income.', 'English');
++  assert.equal(out, 'Here it is to confirm. It is not counted as income.', 'the claim goes, the rest of the sentence stays');
++});
++
++test('review 2: a date still to come stays asked when "Which stay?" comes first; the card never finishes with today\'s date', () => {
++  const two = [bk('f1', 'Ford family', 'h1', '2026-07-05', '2026-07-18', HELD), bk('l1', 'Ford family', 'h2', '2026-06-25', '2026-07-04', HELD)];
++  const ctx = ctxOf(two);
++  const thread = [{ role: 'user', text: 'I will give the Fords their security deposit back on Monday, all of it' }];
++  const f1 = finalize({ kind: 'security_deposit', fields: { deposit_step: 'returned', kept: 0, date: '2026-07-27' }, reply: '', summary: '' }, idleState(), ctx, thread, {});
++  assert.equal(f1.proposal.question && f1.proposal.question.field, 'booking_id');
++  const ap = core.applyAnswer(Object.assign({}, f1.state, { field: 'booking_id' }), 'booking_id', 'f1', ctx);
++  const f2 = finalize({ kind: ap.state.kind, reply: '', fields: {}, field_sources: [] }, ap.state, ctx, thread.concat([{ role: 'assistant', text: 'Which stay?' }, { role: 'user', text: 'Ford family · Blau' }]), {});
++  assert.equal(f2.proposal.done, false, 'not a finished card');
++  assert.equal(f2.proposal.question && f2.proposal.question.field, 'date');
++  assert.match(f2.proposal.reply, /^27 July is still to come/);
++  assert.equal(f2.proposal.fields.date, null, 'off the card while it is asked');
++});
++
++test('review 2: a bank, a month or a deposit word written with a capital is no family; the only stay that fits is taken', () => {
++  const rossi = bk('r1', 'Rossi family', 'h1', '2026-07-01', '2026-07-12', HELD);
++  const young = bk('u1', 'Young family', 'h2', '2026-07-25', '2026-08-01');
++  for (const said of ['Gave the security deposit back today, all of it, by Bank Transfer', 'Gave the deposit back on 18 Jul, all of it', 'The Security Deposit went back this morning, all of it', 'Returned the security deposit in full through Santander']) {
++    const p = fin('security_deposit', { deposit_step: 'returned', kept: 0, date: '2026-07-19' }, said, [rossi, young]);
++    assert.deepEqual([p.fields.booking_id, p.question], ['r1', null], said);
++  }
++  // a family is still asked about
++  for (const said of ['Gave Klein his security deposit back, all of it', 'Gave the Bakers their security deposit back, all of it', 'Gave the Baker family their security deposit back']) {
++    const p = fin('security_deposit', { deposit_step: 'returned', kept: 0 }, said, [rossi, young]);
++    assert.equal(p.question && p.question.field, 'booking_id', said);
++  }
++});
++
++test('review 2: what was kept from a stay cancelled while it held the deposit counts in "Kept for damage this year"', () => {
++  const neri = bk('n1', 'Neri family', 'h1', '2026-08-20', '2026-08-27', Object.assign({ status: 'cancelled' }, HELD));
++  const r = D.depositSettled(neri, { on: '2026-07-19', keptCents: 300000, note: 'broken window', today: TODAY });
++  const sum = D.depositsSummary([Object.assign({}, neri, r.patch)], TODAY, 30);
++  assert.equal(sum.kept('2026-01-01', '2026-12-31'), 300000);
++  assert.equal(sum.heldCents, 0);
++});
++
++// ---------------------------------------------------------------- the Worker
++// the real Worker in this process: only its database and the model are played by the test; the site's requests pass
++async function viaWorker(body, model) {
++  const siteFetch = globalThis.fetch;
++  const net = fakeNet({ model: b => toolReply(model(b)) });
++  const fake = globalThis.fetch;
++  globalThis.fetch = (input, init) => { const url = typeof input === 'string' ? input : input.url; return /^https:\/\/(sb\.test|api\.anthropic\.com|generativelanguage)/.test(url) ? fake(input, init) : siteFetch(input, init); };
++  try { const r = await call('/ai/intake', body); assert.equal(r.status, 200, JSON.stringify(r.json)); return { json: r.json, net }; }
++  finally { net.restore(); globalThis.fetch = siteFetch; }
++}
++const P = (kind, fields, extra) => Object.assign({ kind, reply: '', summary: '', done: true, confidence: 0.9, fields, field_sources: [], unresolved: [] }, extra || {});
++// what the site sends (context(), site/chat.js) on 29 November 2026
++const sent = (id, guest, arrival, departure, more) => Object.assign({ id, guest, house: 'Blau', villa: 'Blau', arrival, departure, status: 'confirmed', deposit_cents: 2500000, deposit_received_on: null, deposit_received_cents: null, deposit_returned_on: null, payments: [] }, more || {});
++const ctxWith = bookings => Object.assign({}, intakeBody('').context, { deposits_on: true, bookings });
++const W_ROSSI = sent('s2', 'Rossi family', '2026-11-01', '2026-11-15', { deposit_received_on: '2026-10-30', deposit_received_cents: 2500000 });
++const W_SMITH = sent('s1', 'Smith family', '2026-11-27', '2026-12-11', { deposit_cents: 0 });
++const kinds = json => (json.proposals || [json.proposal]).filter(Boolean).map(p => p.kind + ':' + (p.fields || {}).amount);
++const askedHow = (said, more) => intakeBody(said, Object.assign({ context: ctxWith([W_SMITH]), draft: { booking_id: 's1', guest_name: 'Smith family', deposit_step: 'received', amount: null, method: 'transfer' }, draftKind: 'security_deposit', typedWhileOpen: 'amount', askedFields: ['amount'], questionsAsked: 1,
++  messages: [{ role: 'user', text: 'The Smiths paid their security deposit by transfer' }, { role: 'assistant', text: 'How much arrived?' }, { role: 'user', text: said }] }, more || {}));
++
++test('dep1: while "How much arrived?" is open, a payment of rent is its own card; the answer to the question is the deposit', async () => {
++  const a = await viaWorker(askedHow('The Smiths also paid 50,000 of the rent today by transfer'), () => P('record_payment', { guest_name: 'Smith family', booking_id: 's1', amount: 50000, method: 'transfer', payment_label: 'Rent' }));
++  assert.deepEqual(kinds(a.json), ['record_payment:50000'], '50,000 of rent is not the security deposit');
++  const b = await viaWorker(askedHow('And 50,000 of the rent came in by transfer'), () => P('record_payment', { amount: 50000, method: 'transfer', payment_label: 'Rent' }));
++  assert.deepEqual(kinds(b.json), ['record_payment:50000']);
++  const c = await viaWorker(askedHow('25,000 by transfer'), () => P('record_payment', { amount: 25000, method: 'transfer' }));
++  assert.equal(c.json.proposal.kind, 'security_deposit'); assert.equal(c.json.proposal.fields.amount, 25000, 'the answer to the question asked');
++});
++
++test('dep2: while a deposit question is open, an expense of its own stays its own card', async () => {
++  const said = 'Also paid 300 cash for pool chemicals at Blau';
++  const one = intakeBody(said, { context: ctxWith([W_ROSSI]), draft: { booking_id: 's2', guest_name: 'Rossi family', deposit_step: 'returned', amount: 23000, kept: 2000 }, draftKind: 'security_deposit', typedWhileOpen: 'kept_note', askedFields: ['kept_note'], questionsAsked: 1,
++    messages: [{ role: 'user', text: 'Gave the Rossis 23,000 of their security deposit back' }, { role: 'assistant', text: 'Why was part of it kept?' }, { role: 'user', text: said }] });
++  const a = await viaWorker(one, () => P('create_expense', { amount: 300, method: 'cash', category: 'pool', house_id: 'h1', description: 'Pool chemicals', date: '2026-11-29' }));
++  assert.deepEqual(kinds(a.json), ['create_expense:300']);
++  const said2 = 'Paid 450 cash for pool chemicals at Blau today';
++  const two = intakeBody(said2, { context: ctxWith([W_ROSSI]), draft: { booking_id: 's2', guest_name: 'Rossi family', deposit_step: 'returned', amount: null, kept: null }, draftKind: 'security_deposit', typedWhileOpen: 'kept', askedFields: ['kept'], questionsAsked: 1,
++    messages: [{ role: 'user', text: 'Gave the Rossis their security deposit back but kept some' }, { role: 'assistant', text: 'How much of it was kept?' }, { role: 'user', text: said2 }] });
++  const b = await viaWorker(two, () => P('create_expense', { amount: 450, method: 'cash', category: 'pool', house_id: 'h1', description: 'Pool chemicals', date: '2026-11-29' }));
++  assert.deepEqual(kinds(b.json), ['create_expense:450']);
++});
++
++test('dep3: "no, we kept 2,000" on a card is what was kept; a figure that could be either is asked about', async () => {
++  const onCard = said => intakeBody(said, { context: ctxWith([W_ROSSI]), draft: { booking_id: 's2', guest_name: 'Rossi family', deposit_step: 'returned', amount: 25000, kept: 0 }, draftKind: 'security_deposit',
++    messages: [{ role: 'user', text: 'Gave the Rossis their security deposit back, 25,000' }, { role: 'assistant', text: '(showed a card to confirm: Security deposit settled · Rossi family · Blau)' }, { role: 'user', text: said }] });
++  const a = await viaWorker(onCard('no, we kept 2,000 for the broken towels'), () => P('create_expense', { vendor: 'Rossi family', amount: 2000, description: 'broken towels', method: 'transfer' }, { revises_draft: true }));
++  const f = a.json.proposal.fields;
++  assert.equal(a.json.proposal.kind, 'security_deposit');
++  assert.deepEqual([f.kept, f.kept_note], [2000, 'broken towels']);
++  assert.ok(f.amount == null || f.amount === 23000, 'given back follows from what was held: ' + f.amount);
++  const b = await viaWorker(onCard('no, it was 2,000'), () => P('create_expense', { vendor: 'Rossi family', amount: 2000 }, { revises_draft: true }));
++  const text = JSON.stringify(b.json);
++  assert.match(text, /what was kept, or what was given back\?/, 'asked: ' + text);
++  assert.ok(!(b.json.proposal && b.json.proposal.kind === 'security_deposit' && b.json.proposal.fields.amount === 2000), '2,000 is not taken as given back');
++});
++
++// the review of these corrections (3 December 2026)
++const askedKept = (said, field, question, draft) => intakeBody(said, { context: ctxWith([W_ROSSI]), draft: Object.assign({ booking_id: 's2', guest_name: 'Rossi family', deposit_step: 'returned', amount: null, kept: null }, draft || {}), draftKind: 'security_deposit', typedWhileOpen: field, askedFields: [field], questionsAsked: 1,
++  messages: [{ role: 'user', text: 'Gave the Rossis their security deposit back but kept some' }, { role: 'assistant', text: question }, { role: 'user', text: said }] });
++
++test('review 2: the answer to the open deposit question stays on the deposit card, with or without a deposit word', async () => {
++  const a = await viaWorker(askedKept('2,000 for the broken towels', 'kept', 'How much of it was kept?'), () => P('create_expense', { amount: 2000, description: 'broken towels', date: '2026-11-29' }));
++  assert.deepEqual(kinds(a.json), ['security_deposit:null'], 'no expense card');
++  assert.deepEqual([a.json.proposal.fields.kept, a.json.proposal.fields.kept_note], [2000, 'broken towels']);
++  const b = await viaWorker(askedKept('2,000 for the damage to the terrace', 'kept', 'How much of it was kept?'), () => P('record_payment', { amount: 2000, description: 'damage to the terrace', date: '2026-11-29' }));
++  assert.equal(b.json.proposal.kind, 'security_deposit', 'no payment card');
++  assert.deepEqual([b.json.proposal.fields.kept, b.json.proposal.fields.kept_note], [2000, 'damage to the terrace']);
++  const c = await viaWorker(askedHow('25,000 by transfer, the rent comes next week'), () => P('record_payment', { amount: 25000, method: 'transfer', date: '2026-11-29' }));
++  assert.deepEqual(kinds(c.json), ['security_deposit:25000'], 'the rent still to come does not make this answer rent');
++});
++
++test('review 2: a correction the model marks on a waiting "arrived" card changes that card, whatever words it has', async () => {
++  for (const [said, f] of [['It was 20,000 in cash', { amount: 20000, method: 'cash' }], ['Make it 20,000', { amount: 20000 }], ['Sorry, 20,000 by transfer', { amount: 20000, method: 'transfer' }]]) {
++    const body = intakeBody(said, { context: ctxWith([W_SMITH]), draft: { booking_id: 's1', guest_name: 'Smith family', deposit_step: 'received', amount: 25000, method: 'transfer', date: '2026-11-29' }, draftKind: 'security_deposit',
++      messages: [{ role: 'user', text: 'The Smiths paid their 25,000 security deposit by transfer' }, { role: 'assistant', text: '(showed a card to confirm: Security deposit received · Smith family · Blau)' }, { role: 'user', text: said }] });
++    const r = await viaWorker(body, () => P('record_payment', Object.assign({ guest_name: 'Smith family', booking_id: 's1' }, f), { revises_draft: true }));
++    assert.deepEqual(kinds(r.json), ['security_deposit:20000'], said);
++    assert.equal(r.json.proposal.fields.method, f.method || 'transfer', said);
++    assert.equal(r.json.proposal.revises_open_card, true, 'it replaces the waiting card');
++  }
++});
++
++test('review 2: a cause the model files as an expense with no amount is the reason on the deposit card; a denial never is', async () => {
++  const said = '2 wine glasses and the glass table were broken';
++  const a = await viaWorker(askedKept(said, 'kept_note', 'Why was part of it kept?', { amount: 23000, kept: 2000 }), () => P('create_expense', { description: said, date: '2026-11-29' }));
++  assert.equal(a.json.proposal.kind, 'security_deposit', 'the deposit card is not lost');
++  assert.deepEqual([a.json.proposal.fields.kept, a.json.proposal.fields.kept_note], [2000, said]);
++  const no = 'Actually nothing was kept, they got all of it back';
++  const b = await viaWorker(askedKept(no, 'kept_note', 'Why was part of it kept?', { amount: 23000, kept: 2000 }), () => P('create_expense', { description: no, date: '2026-11-29' }));
++  assert.notEqual((b.json.proposal.fields || {}).kept_note, no, 'a denial is not why 2,000 was kept');
++});
++
++// ---------------------------------------------------------------- the chat screen
++const T = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
++const plus = n => { const d = new Date(T + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
++const held = d => ({ deposit_received_on: plus(d), deposit_received_cents: 2500000, deposit_method: 'transfer' });
++const row = (id, guest, a, d, more) => Object.assign({ id, workspace_id: WS, house_id: HOUSE, guest_name: guest, status: 'confirmed', friend: false, arrival: plus(a), departure: plus(d), rent_cents: 9600000, commission_bps: null, commission_cents: 0, deposit_cents: 2500000, payments: [], extras: [], source: 'chat', guest_count: 4 }, D7, more || {});
++let next = null;
++// chat lines saved before 2 December 2026, 20:01, as they were stored then: a copy of the old values, none of the new
++const oldLine = (n, at, id, guest, undo) => ({ id: '00000000-0000-4000-8000-00000000f00' + n, created_at: at, workspace_id: WS, user_id: USER.id, role: 'app', kind: 'saved', house_id: null, chat_id: null, body: { chip: 'Changed · ' + guest, ref: { type: 'booking', id, undo }, text: '' } });
++const app = await bootApp({ intake: () => next(), tables: { bookings: [
++  row('p1', 'Perez family', 10, 17, { deposit_cents: 0 }), row('q1', 'Quinn family', -10, -2, held(-12)), row('r1', 'Ruiz family', 20, 27),
++  row('n1', 'Nash family', 30, 37), row('f1', 'Ford family', -8, -1, held(-9)), row('y1', 'Young family', 40, 47),
++  row('g1', 'Gil family', 60, 67), row('k1', 'Klein family', 100, 107), row('o1', 'Ortiz family', 120, 127, { guest_count: 10 }), row('o2', 'Olsen family', 130, 137, { guest_count: 12 })],
++  messages: [oldLine(1, '2026-12-01T10:00:00.000Z', 'o1', 'Ortiz family', { guest_count: 8 }), oldLine(2, '2026-12-01T10:05:00.000Z', 'o2', 'Olsen family', { guest_count: 8 }), oldLine(3, '2026-12-01T10:10:00.000Z', 'o2', 'Olsen family', { guest_count: 10 })] } });
++const db = await site('db.js');
++after(() => app.close());
++
++const toast = () => (app.$('.toast') || {}).textContent || '';
++const cur = () => app.cards().slice(-1)[0];
++const rowOf = (c, label) => [...c.querySelectorAll('.fld')].find(f => ((f.querySelector('.k') || {}).textContent || '').trim() === label);
++const val = label => { const r = rowOf(cur(), label); return r ? r.querySelector('.v').textContent.trim() : null; };
++const bookingOf = id => app.db.bookings.find(b => b.id === id);
++async function show(proposal) { next = () => proposal; const n = app.cards().length; await app.send('next'); await app.until(() => app.cards().length > n, 'the card'); await app.idle(); }
++async function edit(label, value) {
++  app.click(rowOf(cur(), label));
++  const box = await app.until(() => cur().querySelector('input.input'), 'the box of ' + label);
++  box.value = value; box.dispatchEvent(new app.win.Event('blur'));
++  await app.until(() => !cur().querySelector('input.input'), 'the box closed'); await app.sleep(40);
++}
++async function confirm() { app.click(cur().querySelector('.btn.primary')); await app.sleep(100); }
++async function discard() { app.click(app.cardButton(cur(), /^Discard$/)); await app.sleep(40); }
++const refused = re => app.until(() => re.test(toast()), 'the refusal ' + re);
++const lineButton = (chipRe, btnRe) => { const chip = app.$$('.savedchip').filter(b => chipRe.test(b.textContent)).pop(); const msg = chip && chip.closest('.msg'); return msg ? [...msg.querySelectorAll('button')].find(b => btnRe.test((b.textContent || '').trim())) : null; };
++async function tap(chipRe, btnRe) { app.click(await app.until(() => lineButton(chipRe, btnRe), btnRe + ' on ' + chipRe)); await app.sleep(150); }
++const dep = (id, step, more) => card('security_deposit', Object.assign({ booking_id: id, deposit_step: step, date: T }, more || {}), 'Security deposit · ' + id);
++const sheet = async (id, patch) => { await db.update('bookings', id, patch); await app.sleep(200); };   // what the stay sheet or the booking form writes
++
++test('dep13: Put it back writes what the check worked out on the stay as it is now, not the old copy', async () => {
++  await show(dep('p1', 'received', { amount: 25000, method: 'transfer' })); await confirm();
++  await app.until(() => bookingOf('p1').deposit_received_cents === 2500000, 'arrived');
++  assert.equal(bookingOf('p1').deposit_cents, 2500000, 'none was agreed: what arrived is the deposit');
++  await tap(/Security deposit received €25\.000 · Perez family/, /^Undo this$/); await app.until(() => bookingOf('p1').deposit_received_on === null, 'taken back');
++  await sheet('p1', { deposit_cents: 3000000 });                         // the booking form: 30,000 agreed since
++  await tap(/Security deposit received €25\.000 · Perez family/, /^Put it back$/);
++  await app.until(() => bookingOf('p1').deposit_received_on, 'put back');
++  assert.deepEqual([bookingOf('p1').deposit_cents, bookingOf('p1').deposit_received_cents], [3000000, 2500000], 'the 30,000 agreed since stays');
++});
++
++test('dep7: Undo changes a record only while it still holds what the line wrote; otherwise it says what is recorded now', async () => {
++  // a settlement made again on the stay sheet after the chat's
++  await show(dep('q1', 'returned', { amount: null, kept: 3000, kept_note: 'broken lamp' })); await confirm();
++  await app.until(() => bookingOf('q1').deposit_kept_cents === 300000, 'settled');
++  const qb = bookingOf('q1');
++  await sheet('q1', D.depositNotSettled());
++  await sheet('q1', D.depositSettled(Object.assign({}, qb, D.depositNotSettled()), { on: plus(-1), keptCents: 150000, note: 'two towels' }).patch);
++  await tap(/Security deposit settled, kept €3\.000 · Quinn family/, /^Undo this$/);
++  await refused(/This stay was changed after this line\. Its security deposit is settled: .*€1\.500 kept\. Nothing was changed\./);
++  assert.deepEqual([bookingOf('q1').deposit_returned_on, bookingOf('q1').deposit_kept_cents, bookingOf('q1').deposit_kept_note], [plus(-1), 150000, 'two towels']);
++  // an arrival recorded again on the stay sheet
++  await show(dep('r1', 'received', { amount: 25000, method: 'transfer' })); await confirm();
++  await app.until(() => bookingOf('r1').deposit_received_cents === 2500000, 'arrived');
++  await sheet('r1', D.depositNotReceived());
++  await sheet('r1', D.depositReceived(bookingOf('r1'), { on: plus(-3), cents: 2000000, method: 'cash' }).patch);
++  await tap(/Security deposit received €25\.000 · Ruiz family/, /^Undo this$/);
++  await refused(/It holds a security deposit of €20\.000/);
++  assert.deepEqual([bookingOf('r1').deposit_received_cents, bookingOf('r1').deposit_method], [2000000, 'cash']);
++  // any change with an Undo, not only deposits
++  await show(card('update_booking', { booking_id: 'g1', guest_count: 6 }, 'Gil family: 6 guests')); await confirm();
++  await app.until(() => bookingOf('g1').guest_count === 6, 'changed');
++  await sheet('g1', { guest_count: 8 });
++  await tap(/Changed · Gil family/, /^Undo this$/);
++  await refused(/This was changed after this line\. Now Guests: 8\. Nothing was changed\./);
++  assert.equal(bookingOf('g1').guest_count, 8);
++});
++
++test('dep8: Undo of a cancellation checks the nights: a family booked on them since is not doubled', async () => {
++  await show(card('update_booking', { booking_id: 'k1', status: 'cancelled' }, 'Cancel the Klein stay')); await confirm();
++  await app.until(() => bookingOf('k1').status === 'cancelled', 'cancelled');
++  await show(card('create_booking', { house_id: HOUSE, arrival: plus(100), departure: plus(107), guest_name: 'Weber family', friend: false, rent: 90000, status: 'confirmed' }, 'Weber family')); await confirm();
++  await app.until(() => app.db.bookings.some(b => b.guest_name === 'Weber family' && !b.deleted_at), 'the Webers booked');
++  await tap(/Changed · Klein family/, /^Undo this$/);
++  await refused(/Those nights are taken now by Weber family\. Change that stay first\./);
++  assert.equal(bookingOf('k1').status, 'cancelled', 'two families are not confirmed on the same nights');
++});
++
++test('dep14: a minus amount typed on an "arrived" card is refused, never written as another figure', async () => {
++  await show(dep('n1', 'received', { amount: 25000, method: 'transfer' }));
++  await edit('Arrived', '-25000');
++  await confirm(); await refused(/Type the amount as a plain number/);
++  assert.equal(bookingOf('n1').deposit_received_on, null, 'nothing written');
++  await discard();
++});
++
++test('dep9: a deposit given back, or arrived, on a day still to come is refused on the card', async () => {
++  const before = D.depositsSummary(app.db.bookings, T, 30).heldCents;
++  await show(dep('f1', 'returned', { amount: 25000, kept: 0, date: plus(6) })); await confirm();
++  await refused(/still to come/);
++  assert.equal(bookingOf('f1').deposit_returned_on, null);
++  assert.equal(D.depositsSummary(app.db.bookings, T, 30).heldCents, before, '"You are holding" does not drop before it went back');
++  await discard();
++  await show(dep('y1', 'received', { amount: 25000, method: 'transfer', date: plus(3) })); await confirm();
++  await refused(/still to come/);
++  assert.equal(bookingOf('y1').deposit_received_on, null);
++  await discard();
++});
++
++test('review 2: a chat line saved before the app kept a copy can still be undone, but never over a newer chat change of the same field', async () => {
++  const nth = async (chipRe, n) => { const chip = await app.until(() => app.$$('.savedchip').filter(b => chipRe.test(b.textContent))[n], 'line ' + n + ' of ' + chipRe); const btn = [...chip.closest('.msg').querySelectorAll('button')].find(b => /^Undo this$/.test((b.textContent || '').trim())); assert.ok(btn, 'its Undo button'); app.click(btn); await app.sleep(150); };
++  await nth(/Changed · Ortiz family/, 0);
++  await app.until(() => bookingOf('o1').guest_count === 8, 'the Ortiz change reversed');
++  // the older Olsen line: a newer chat line changed the same field since
++  await nth(/Changed · Olsen family/, 0);
++  await refused(/This was changed after this line\. Now Guests: 12\. Nothing was changed\./);
++  assert.equal(bookingOf('o2').guest_count, 12);
++  await nth(/Changed · Olsen family/, 1);
++  await app.until(() => bookingOf('o2').guest_count === 10, 'the newest Olsen change reversed');
++});
++
++// ---------------------------------------------------------------- the review of the second correction (3 December 2026)
++// Each of these failed on the second correction (fix4/deposits-2.patch on ab02ad5). While a deposit card or question is
++// open, his words and the open question decide, never the model's kind, expense type or label; a reply that says the card
++// is recorded never reaches him; only his current message says whether he names a family.
++test('review 3: a reply that says the deposit is recorded never reaches him, terse, dated or with "already"; a negation of the save itself does', () => {
++  const smith = bk('b1', 'Smith family', 'h1', '2026-07-10', '2026-07-24');
++  const make = (reply, language) => finalize({ kind: 'security_deposit', fields: { booking_id: 'b1', deposit_step: 'received', amount: 25000, method: 'transfer', date: '2026-07-14' }, reply, summary: '' }, idleState(), ctxOf([smith], language),
++    [{ role: 'user', text: 'The Smiths paid their 25,000 security deposit by transfer on Tuesday' }], {}).proposal.reply;
++  const claims = [
++    ['English', 'Security deposit recorded.'], ['English', 'Smiths\' deposit saved.'], ['English', 'Deposit logged for the Smiths.'],
++    ['English', 'Security deposit added to the Smith stay.'], ['English', 'Smith family security deposit recorded as received.'],
++    ['English', 'Recorded the Smiths\' 25,000 security deposit that arrived on 14 July.'], ['English', 'I recorded the security deposit the Smiths paid on Tuesday.'],
++    ['English', 'I\'ve already recorded the Smiths\' security deposit.'], ['English', 'Security deposit of 25,000 recorded for the Smiths on 14 Jul.'],
++    ['English', 'The deposit was recorded as received from the Smiths before their arrival.'], ['English', 'Saved the 25,000 deposit the Smiths sent on Tuesday, it is not income.'],
++    ['English', 'Done, it is not counted as income.'], ['English', 'Security deposit recorded, not as rent.'], ['English', 'Deposit recorded when the Smiths arrived.'],
++    ['English', 'The Smiths\' security deposit was already recorded on Tuesday.'], ['English', 'If you want, I have saved it.'],
++    ['English', 'The deposit that is not income has been recorded.'], ['English', 'The deposit, which is not income, has been recorded.'],
++    ['Spanish', 'Fianza registrada.'], ['Spanish', 'Registré la fianza de los Smith del 14 de julio.'], ['Spanish', 'Registré la fianza por transferencia.'],
++    ['French', 'Caution enregistrée pour les Smith.'], ['German', 'Kaution gespeichert.'], ['Dutch', 'Borg opgeslagen.'],
++  ];
++  for (const [language, reply] of claims) {
++    const out = make(reply, language);
++    assert.ok(!out.includes(reply), language + ': ' + JSON.stringify(reply) + ' reached him as ' + JSON.stringify(out));
++  }
++  for (const [language, reply] of [['English', 'Nothing is saved until you confirm.'], ['English', 'I haven\'t recorded anything yet.'], ['English', 'It is not saved yet.'],
++    ['English', 'It will be recorded once you tap Confirm.'], ['English', 'The Smiths\' 30,000 balance was recorded on 2 June, so this 25,000 is the security deposit.'],
++    ['English', 'No payment from the Smiths has been recorded yet.'],
++    ['French', 'Rien n\'est enregistré avant votre confirmation.']]) assert.equal(make(reply, language), reply, language + ': ' + reply);
++});
++
++test('review 3: through the Worker, a finished deposit card that says it is recorded reaches the phone without that claim', async () => {
++  for (const reply of ['Security deposit recorded.', 'Deposit logged for the Smiths.', 'I\'ve already recorded the Smiths\' security deposit.']) {
++    const r = await viaWorker(intakeBody('The Smiths paid their 25,000 security deposit by transfer', { context: ctxWith([W_SMITH]) }), () => P('security_deposit', { booking_id: 's1', deposit_step: 'received', amount: 25000, method: 'transfer' }, { reply }));
++    assert.equal(r.json.proposal.kind, 'security_deposit');
++    assert.ok(!/recorded|logged|saved/i.test(r.json.proposal.reply), JSON.stringify(reply) + ' reached the phone as ' + JSON.stringify(r.json.proposal.reply));
++  }
++});
++
++test('review 3: an answer to "How much of it was kept?" stays on the deposit card whatever expense type or words the model gives it', async () => {
++  for (const [said, fields] of [
++    ['2,000 for the broken towels', { amount: 2000, description: 'broken towels', category: 'laundry_linen' }],
++    ['2,000 for the extra cleaning after the party', { amount: 2000, description: 'extra cleaning after the party' }],
++    ['2,000 for the extra cleaning after the party', { amount: 2000, description: 'extra cleaning after the party', category: 'cleaning' }],
++    ['2,000, they also broke a lamp', { amount: 2000, description: 'broken lamp' }],
++    ['We kept 2,000 for the damage to the terrace', { amount: 2000, description: 'damage to the terrace', category: 'maintenance_repairs' }],
++  ]) {
++    const r = await viaWorker(askedKept(said, 'kept', 'How much of it was kept?'), () => P('create_expense', fields));
++    assert.deepEqual(kinds(r.json), ['security_deposit:null'], said + ': no expense card');
++    assert.equal(r.json.proposal.fields.kept, 2000, said);
++  }
++  // a villa the model guessed does not make the answer to "How much arrived?" a payment of its own
++  const a = await viaWorker(askedHow('25,000 by transfer this morning'), () => P('record_payment', { amount: 25000, method: 'transfer', house_id: 'h-sol' }));
++  assert.deepEqual(kinds(a.json), ['security_deposit:25000']);
++});
++
++const onWaitingBack = said => intakeBody(said, { context: ctxWith([W_ROSSI]), draft: { booking_id: 's2', guest_name: 'Rossi family', deposit_step: 'returned', amount: 25000, kept: 0 }, draftKind: 'security_deposit',
++  messages: [{ role: 'user', text: 'Gave the Rossis their security deposit back, 25,000' }, { role: 'assistant', text: '(showed a card to confirm: Security deposit settled · Rossi family · Blau)' }, { role: 'user', text: said }] });
++test('review 3: "no, we kept 2,000 for the broken towels" on a waiting card is what was kept, whatever expense type the model gives', async () => {
++  for (const category of ['laundry_linen', 'maintenance_repairs', 'cleaning']) {
++    const r = await viaWorker(onWaitingBack('no, we kept 2,000 for the broken towels'), () => P('create_expense', { vendor: 'Rossi family', amount: 2000, description: 'broken towels', method: 'transfer', category }, { revises_draft: true }));
++    assert.equal(r.json.proposal.kind, 'security_deposit', category);
++    assert.deepEqual([r.json.proposal.fields.kept, r.json.proposal.fields.kept_note], [2000, 'broken towels'], category);
++    assert.equal(r.json.proposal.revises_open_card, true, 'it replaces the waiting card');
++  }
++});
++
++test('review 3: a waiting "arrived" card corrected only in the way paid or the day stays that card', async () => {
++  for (const [said, f, key, val] of [['Not by transfer, it was cash.', { method: 'cash' }, 'method', 'cash'], ['It arrived yesterday, not today.', { date: '2026-11-28' }, 'date', '2026-11-28']]) {
++    const body = intakeBody(said, { context: ctxWith([W_SMITH]), draft: { booking_id: 's1', guest_name: 'Smith family', deposit_step: 'received', amount: 25000, method: 'transfer', date: '2026-11-29' }, draftKind: 'security_deposit',
++      messages: [{ role: 'user', text: 'The Smiths paid their 25,000 security deposit by transfer' }, { role: 'assistant', text: '(showed a card to confirm: Security deposit received · Smith family · Blau)' }, { role: 'user', text: said }] });
++    const r = await viaWorker(body, () => P('record_payment', Object.assign({ booking_id: 's1', guest_name: 'Smith family' }, f), { revises_draft: true }));
++    assert.deepEqual(kinds(r.json), ['security_deposit:25000'], said);
++    assert.equal(r.json.proposal.fields[key], val, said);
++    assert.equal(r.json.proposal.revises_open_card, true, 'it replaces the waiting card');
++  }
++});
++
++test('review 3: a reason for what was kept that splits the figure is the reason; what was kept stays', async () => {
++  const said = '1,500 for the broken lamp and 500 for the cleaning';
++  const r = await viaWorker(askedKept(said, 'kept_note', 'Why was part of it kept?', { amount: 23000, kept: 2000 }), () => P('create_expense', { amount: 1500, description: 'broken lamp' }));
++  assert.deepEqual(kinds(r.json), ['security_deposit:23000'], 'no expense card');
++  assert.deepEqual([r.json.proposal.fields.kept, r.json.proposal.fields.kept_note], [2000, said]);
++});
++
++test('review 3: while a deposit question is open, the rent, a new payment, another villa or money he paid out somewhere is its own card', async () => {
++  const ctx2 = bookings => Object.assign(ctxWith(bookings), { houses: [{ id: 'h1', name: 'Can Blau', short: 'Blau' }, { id: 'h2', name: 'Villa Sol', short: 'Sol' }] });
++  const kept = said => Object.assign(askedKept(said, 'kept', 'How much of it was kept?'), { context: ctx2([W_ROSSI]) });
++  for (const [said, model] of [
++    ['The Rossis paid the balance, 30,000', P('record_payment', { guest_name: 'Rossi family', amount: 30000 })],
++    ['Also 300 for the gardener', P('create_expense', { amount: 300, description: 'gardener' })],
++    ['And 400 came in for the chef', P('record_payment', { amount: 400 })],
++    ['2,000 for the broken pool lights at Sol', P('create_expense', { amount: 2000, description: 'pool lights' })],
++    ['Paid 450 by card at Blau for the pool', P('create_expense', { amount: 450, method: 'card' })],
++    ['Paid 450 for pool chemicals', P('create_expense', { amount: 450, description: 'pool chemicals' })],
++    ['Paid the cleaner 300 for the extra cleaning', P('create_expense', { amount: 300, description: 'extra cleaning' })],
++  ]) {
++    const r = await viaWorker(kept(said), () => model);
++    assert.notEqual(r.json.proposal.kind, 'security_deposit', said + ' is a record of its own');
++  }
++  // what was kept and what went back cannot be told: asked, the card is left as it was
++  const b = await viaWorker(onWaitingBack('no, it was 2,000'), () => P('record_payment', { guest_name: 'Rossi family', amount: 2000 }, { revises_draft: true }));
++  assert.match(b.json.proposal.reply, /what was kept, or what was given back\?/);
++});
++
++test('review 3: only his current message says whether he names a family; a bank such as La Caixa is no family', () => {
++  const rossi = bk('r1', 'Rossi family', 'h1', '2026-07-01', '2026-07-12', HELD);
++  const klein = bk('k1', 'Klein family', 'h1', '2026-05-01', '2026-05-10', { status: 'completed', deposit_received_on: '2026-04-25', deposit_received_cents: 2500000, deposit_method: 'transfer', deposit_returned_on: '2026-05-12', deposit_returned_cents: 2500000 });
++  const ctx = buildContext({ today: TODAY, language: 'English', activeHouse: null, houses, agencies: [], bookings: [rossi, klein], expenses: [], tasks: [], facts: [], guests: [{ id: 'g1', name: 'Klein family', preferences: [] }] }, []);
++  const back = thread => finalize({ kind: 'security_deposit', fields: { deposit_step: 'returned', kept: 0 }, reply: '', summary: '' }, idleState(), ctx, thread, {}).proposal;
++  for (const thread of [
++    [{ role: 'user', text: 'Remember the Kleins want Blau again next July' }, { role: 'assistant', text: '(saved: Klein family · wants Blau next July)' }, { role: 'user', text: 'Gave the security deposit back, all of it' }],
++    [{ role: 'user', text: 'Gave the security deposit back from La Caixa, all of it' }],
++    [{ role: 'user', text: 'Returned the security deposit to La Caixa account, all of it' }],
++  ]) { const p = back(thread); assert.deepEqual([p.fields.booking_id, p.question], ['r1', null], thread[thread.length - 1].text); }
++  // a family named in this message is still asked about
++  const k = back([{ role: 'user', text: 'Gave the Kleins their security deposit back, all of it' }]);
++  assert.equal(k.question && k.question.field, 'booking_id');
++  const l = back([{ role: 'user', text: 'Gave the security deposit back to Le Blanc, all of it' }]);
++  assert.equal(l.question && l.question.field, 'booking_id', 'Le Blanc is a family');
++  // "Which stay?" asked for this card (the Bakers, no stay of theirs): a reply that does not answer it takes no stay
++  const asked = { mode: 'gathering', kind: 'security_deposit', draft: { deposit_step: 'returned', kept: 0 }, asked: ['booking_id'], skipped: [], field: 'booking_id', questions: 1 };
++  const b = finalize({ kind: 'security_deposit', fields: { date: '2026-07-19' }, reply: '', summary: '' }, asked, ctx,
++    [{ role: 'user', text: 'Gave the Bakers their security deposit back, all of it' }, { role: 'assistant', text: 'Which stay?' }, { role: 'user', text: 'It was yesterday' }], {}).proposal;
++  assert.equal(b.fields.booking_id || null, null, 'the Bakers\' deposit is not put on the Rossis\' stay (the Worker asks "Which stay?" again)');
++});
+diff --git a/tools/site.lock b/tools/site.lock
+index 51d38b1..adc973d 100644
+--- a/tools/site.lock
++++ b/tools/site.lock
+@@ -1,4 +1,4 @@
+ {
+-  "token": "028g18cxq",
+-  "hash": "a22ddac37d582a57bf68ad15b661f7a42d13132fc3455bbb2968b9c9b53d765b"
++  "token": "aj9a89tlo",
++  "hash": "7ddff924cb218b4e6ea3f11db9d8903fa51de5f1ce75ddcecb77d5f3835dc9c6"
+ }
+diff --git a/worker/src/normalise.js b/worker/src/normalise.js
+index 81fa13b..6b29857 100644
+--- a/worker/src/normalise.js
++++ b/worker/src/normalise.js
+@@ -2,8 +2,9 @@
+ // Pure functions, no network, so the tests can import them.
+ import { parseMoney } from '../../site/assistant-core.js';
+ 
+-// amounts in euros
+-export const MONEY_FIELDS = ['rent', 'deposit', 'amount', 'net', 'vat', 'price', 'cost', 'extra_cost', 'extra_price'];
++// amounts in euros. 'kept' (of a security deposit) too: sent as the text "2,000" it reached the card as text, the card
++// showed nothing and Confirm wrote nothing kept; "2.000" became 2 euros (review, 3 December 2026).
++export const MONEY_FIELDS = ['rent', 'deposit', 'amount', 'kept', 'net', 'vat', 'price', 'cost', 'extra_cost', 'extra_price'];
+ // plain numbers that are not money
+ export const NUMBER_FIELDS = ['commission_pct', 'vat_pct', 'guest_count', 'nights'];
+ 
+@@ -34,7 +35,7 @@ export function normalise(p) {
+   p.fields = p.fields && typeof p.fields === 'object' ? p.fields : {};
+   for (const k of Object.keys(p.fields)) { const v = p.fields[k]; if (v === '' || v === 'null' || v === 'YYYY-MM-DD' || v === 'HH:MM' || (typeof v === 'string' && /^(number|one of|cash\||enquiry\||yes\||this_month\|)/.test(v))) p.fields[k] = null; }
+   // Fix 20: amounts go through the ONE money parser ("350.50" is 350.50, "1.234,56" is 1234.56). The old line stripped every dot.
+-  for (const k of MONEY_FIELDS) if (typeof p.fields[k] === 'string') p.fields[k] = parseMoney(p.fields[k]);
++  for (const f of [p.fields].concat(Array.isArray(p.extra_proposals) ? p.extra_proposals.map(x => x && typeof x.fields === 'object' && x.fields).filter(Boolean) : [])) for (const k of MONEY_FIELDS) if (typeof f[k] === 'string') f[k] = parseMoney(f[k]);
+   for (const k of NUMBER_FIELDS) if (typeof p.fields[k] === 'string') { const n = Number(p.fields[k].replace('%', '').replace(',', '.').trim()); p.fields[k] = Number.isFinite(n) ? n : null; }
+   if (typeof p.fields.friend === 'string') p.fields.friend = p.fields.friend === 'true';
+   for (const k of ['time', 'start_time', 'end_time', 'check_in_time', 'check_out_time']) if (typeof p.fields[k] === 'string') { const m = p.fields[k].match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm|h)?/i); if (m) { let h = Number(m[1]); if (m[3] && /pm/i.test(m[3]) && h < 12) h += 12; if (m[3] && /am/i.test(m[3]) && h === 12) h = 0; p.fields[k] = String(h).padStart(2, '0') + ':' + (m[2] || '00'); } }
+diff --git a/worker/worker.js b/worker/worker.js
+index 286fabb..8234808 100644
+--- a/worker/worker.js
++++ b/worker/worker.js
+@@ -11,7 +11,7 @@
+ //   SUPABASE_URL · SUPABASE_ANON_KEY (Secret) · ALLOWED_ORIGINS (Text, comma separated, no spaces)
+ //   GEMINI_PRICE_IN · GEMINI_PRICE_OUT (Text, optional: US dollars per million tokens, used for the monthly cap; default 0.30 and 2.50)
+ // Binding (wrangler.jsonc): AI_LIMITER, the burst limit per person.
+-import { CATEGORIES, OPS_STATUS, SOURCES, PREF_KEYS, KINDS, RECORD_KINDS, fold, LANG, S, buildContext, resolve, resolveInThread, stripLabel, idleState, interpret, has, contactAnswer, finalize, applyAnswer, summarize, detectContact, forKind } from '../site/assistant-core.js';
++import { CATEGORIES, OPS_STATUS, SOURCES, PREF_KEYS, KINDS, RECORD_KINDS, fold, LANG, S, buildContext, resolve, resolveInThread, stripLabel, idleState, interpret, has, contactAnswer, finalize, applyAnswer, summarize, detectContact, forKind, depositFold, requiredFor } from '../site/assistant-core.js';
+ import { stripFences, parseLoose, normalise } from './src/normalise.js';
+ import { handleChat } from './src/chat.js';
+ import { DEFAULT_MODEL as CHAT_MODEL, usageOf } from './src/anthropic.js';
+@@ -596,30 +596,23 @@ async function handleIntake(env, req, user, ectx, body, early) {
+     if (!parsed.fields.to) { const r = resolveInThread(thread, 'guest', ctx); const rp = r.id ? null : resolveInThread(thread, 'person', ctx); const e = r.id ? ctx.guests.find(g => g.id === r.id) : rp && rp.id ? ctx.people.concat(ctx.vendors || []).find(p => p.id === rp.id) : null; if (e) parsed.fields.to = parsed.fields.channel === 'whatsapp' ? (e.phone || null) : parsed.fields.channel === 'email' ? (e.email || null) : (e.phone || e.email || null); if (e && !parsed.fields.channel && parsed.fields.to) parsed.fields.channel = /@/.test(parsed.fields.to) ? 'email' : 'whatsapp'; }
+   }
+   // A security deposit card or question is open and the model files the next message as a payment or an expense ("no, it
+-  // was 20,000", "we kept 1,200 because the glass table broke"): it is the open card, never a new payment or expense (it
+-  // used to start clean and make an expense or payment card). Only for the same stay (or none named), and with a card
+-  // waiting only when the model says it corrects that card. The amount goes where the question asked; the reason is kept.
++  // was 20,000", "we kept 1,200 because the glass table broke"). His words and the open question decide, never the
++  // model's kind, expense type or label (depositFold in the core): it is the open card when they answer the question,
++  // speak of the deposit, or only correct the amount, the way paid or the day. The rent, a new payment, another villa or
++  // money he paid out somewhere is its own card and the deposit card is left as it was (reviews, 3 December 2026). Which
++  // figure is meant, when it cannot be told, is asked. A message folded into a waiting card replaces that card.
+   if (state.mode !== 'idle' && state.kind === 'security_deposit' && state.draft && ['record_payment', 'create_expense'].includes(parsed.kind) && intent.intent !== 'new') {
+-    const f0 = parsed.fields || {}, d0 = state.draft, dctx = forKind('security_deposit', ctx);
+-    const sameStay = (!has(f0.booking_id) || f0.booking_id === d0.booking_id) && [f0.guest_name, f0.vendor].filter(has).every(n => resolve(String(n), 'stay', dctx).id === d0.booking_id);
+-    if (sameStay && (state.mode === 'gathering' || parsed.revises_draft === true)) {
+-      const nf = {}; const amt = typeof f0.amount === 'number' ? Math.abs(f0.amount) : null; const out = d0.deposit_step === 'returned';
+-      if (d0.booking_id) nf.booking_id = d0.booking_id;
+-      // the figure he gives is the one he means; on a deposit given back the other one follows from what is held
+-      const into = state.mode === 'gathering' ? (state.field === 'kept' ? 'kept' : state.field === 'amount' ? 'amount' : null) : 'amount';
+-      if (amt !== null && into) { nf[into] = amt; if (out) state = Object.assign({}, state, { draft: Object.assign({}, d0, { [into === 'kept' ? 'amount' : 'kept']: null }) }); }
+-      if (out) { const why = [f0.kept_note, f0.description, f0.note].find(has); if (why) nf.kept_note = String(why); }
+-      else if (has(f0.method)) nf.method = f0.method;
+-      if (has(f0.date)) nf.date = f0.date;
+-      parsed = Object.assign({}, parsed, { kind: 'security_deposit', fields: nf });
+-    }
++    const fd = depositFold(state, parsed, lastText, ctx);
++    if (fd && fd.ask) return respond({ kind: 'answer', reply: fd.ask, summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, state, usage);
++    if (fd) { state = Object.assign({}, state, { draft: fd.draft }); parsed = Object.assign({}, parsed, { kind: 'security_deposit', fields: fd.fields, revises_draft: true }); }
+   }
+   // Fixes 1 and 12: while a finished card waits (mode confirming), a new record is merged into it ONLY when the model says
+   // it corrects that card. Anything else starts clean, so a second expense can never overwrite the first one's card.
+   const cardOpen = state.mode === 'confirming' && !!state.draft;
+   const revises = cardOpen && intent.intent !== 'new' && RECORD_KINDS.includes(parsed.kind) && parsed.kind === state.kind && parsed.revises_draft === true;
+   const startState = (intent.intent === 'new' || (intent.intent === 'model' && state.mode !== 'idle' && RECORD_KINDS.includes(parsed.kind) && parsed.kind !== state.kind) || (cardOpen && RECORD_KINDS.includes(parsed.kind) && !revises)) ? idleState() : state;
+-  if (intent.intent === 'model' && state.mode === 'gathering' && parsed.kind === state.kind && state.field && !has(parsed.fields && parsed.fields[state.field]) && !(state.draft && has(state.draft[state.field]))) {
++  // (a field the model's answer makes needless is not asked again: "Why was part of it kept?" after "nothing was kept")
++  if (intent.intent === 'model' && state.mode === 'gathering' && parsed.kind === state.kind && state.field && !has(parsed.fields && parsed.fields[state.field]) && !(state.draft && has(state.draft[state.field])) && !(requiredFor(state.kind, state.draft, ctx).some(r => r[0] === state.field) && !requiredFor(state.kind, Object.assign({}, state.draft, Object.fromEntries(Object.entries(parsed.fields || {}).filter(([, v]) => has(v)))), ctx).some(r => r[0] === state.field))) {
+     // the model did not fill the open field from this reply → ask the same question again (never silently move on)
+     const reask = state.field === 'house_id' ? { field: 'house_id', text: S(lang, 'unknown_villa', { v: lastText.slice(0, 40) }), options: ctx.houses.map(h => ({ id: h.id, label: h.short || h.label })) } : { field: state.field, text: state.lastQuestion || S(lang, 'which_villa'), options: [] };
+     const st2 = Object.assign({}, state, { asked: (state.asked || []).filter(f => f !== state.field) });

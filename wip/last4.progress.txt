@@ -1,0 +1,7 @@
+start 22:30 worktree at bafff66; node_modules is a symlink to the main checkout's (a hard-linked copy loaded two preacts)
+item1 done: depositFold asks again on rent words/other figure for Which stay?; worker re-asks from messages before his last; 22 rows m5-* (18 fail on base)
+item2 done: finalize prevA/bare from messages since the document on a doc turn; 12 rows m3b-* (all fail on base)
+item3 done: lone caution/borg in a document's reference (outside payer name) read as security deposit (LONE_DEP_RE, opts.lone); i18n Deposit fr Acompte es Señal; 19 rows m1 (16 fail on base) + label test in deposit-photo-merge (fails on base)
+2026-12-03T22:52:55Z item4 done: chat.js newStayOf (money for a new booking from a document never takes the family's other stay; waits for the booking card; goes on the new stay once confirmed), core marks proposal.for_new_stay; tests m7 rows (6) fail on bafff66, pass now
+2026-12-03T22:57:03Z item3 follow-up: booking card security deposit row relabelled 'Security deposit' (Caution/Fianza) so the Deposit->Acompte change does not mislabel it; test added to deposit-photo-merge; full suite before this: 1645/1641 pass 0 fail 4 todo
+2026-12-03T23:02:21Z final: npm test 1645 tests 1641 pass 0 fail 4 todo; smoke:layout all passed; wrangler dry-run ok; last4.patch (21 files) applies to clean bafff66 and matches the worktree

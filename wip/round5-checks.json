@@ -1,0 +1,192 @@
+{
+ "merged_check": {
+  "applies": true,
+  "verdict": "fix_needed",
+  "blocking": [
+   {
+    "kind": "regression_from_base",
+    "input": "Two stays both agree a 25,000 security deposit: the Smiths at Blau, and the Rossis at Roca, who also have a planned 50,000 balance still open. The owner photographs a security deposit slip whose payer matches neither stay (security_deposit received 25,000, guest 'TRF 448821 IBAN ES12'). The app asks 'Which stay?' with buttons. Before answering, he types another payment: 'The Rossis paid their balance, 50,000 by transfer' (es 'Los Rossi han pagado el saldo, 50.000 por transferencia', fr 'Les Rossi ont payé le solde, 50 000 par virement', de 'Die Rossis haben die Restzahlung geleistet, 50.000 per Überweisung', nl 'De Rossi's hebben het restant betaald, 50.000 per overboeking'). The model files it correctly: record_payment, Balance, 50,000, the Rossis' booking_id. The same happens when the open question comes from a typed 'A security deposit came in, 25,000'.",
+    "happened": "depositFold treats his message as the answer to 'Which stay?'. The draft has no stay yet, so none of the 'another stay' checks run. ownMoney only reads the comma part that holds the figure ('50,000 by transfer'), so 'balance/saldo/solde/Restzahlung/restant' in the other part is missed. The card becomes 'Security deposit · Rossi family · Arrived €50.000'. One tap writes deposit_received_cents 5,000,000 on the Rossis. Their 50,000 balance stays open, so the rent is missing from income, and the photographed 25,000 slip is lost with no question left. Failed in all 15 runs (5 languages, photo question and typed question). The same happens with 'The Rossis paid 50,000 by transfer', 'Separate thing: the Rossis paid their balance, 50,000', 'Los Rossi pagaron el resto del alquiler, 50.000' and 'Die Rossis haben die Miete bezahlt. 50.000 per Überweisung'. On the base every one of these gives a rent card 'Received €50.000' for the Rossis.",
+    "should": "A reply to 'Which stay?' that brings another figure, and that the model files as a rent payment on a stay, is its own rent card, and the deposit question is asked again. This already happens for 'their balance of 50,000'. At minimum, a figure different from the draft's 25,000 must be asked about, never put silently into the security deposit.",
+    "where": "site/assistant-core.js depositFold, gathering branch: an empty d0.booking_id skips the other-stay checks, and ownMoney/moneyParts only looks at the part holding the figure. worker/worker.js: depositFold replaced the base's sameStay test.",
+    "script": "check-merged/m5-question-and-photo.mjs <en|es|fr|de|nl> <pqtype|qtype> (ROOT=<tree>; BALX=words_with_underscores)"
+   },
+   {
+    "kind": "wrong_record",
+    "input": "A security deposit card for the Smiths is waiting, or was just confirmed ('The Smiths' security deposit came in, 25,000 by transfer', also in es and fr). He then photographs the bank advice of ANOTHER family's rent deposit: ROSSI MARIO 36,000, ref 'DEPOSIT 30% VILLA ROCA ROSSI' / 'DEPOSITO 30% RESERVA ...' / 'VIR DEPOT 30% RESERVATION ...'. The model reads it correctly: record_payment, label Deposit, the Rossis' booking_id, summary 'Deposit of 36,000 received from ROSSI MARIO'.",
+    "happened": "finalize takes the app's previous message (the Smiths' card, or its saved line) to mean the app just spoke of a security deposit (prevA/bare). So the plain word 'Deposit' read off the Rossis' document counts as a security deposit. The card becomes 'Security deposit · Rossi family · Arrived €36.000' with no question. One tap writes deposit_received_cents 3,600,000 on the Rossis and no rent line, so 36,000 of rent leaves income. Failed in all 6 runs (en/es/fr, card waiting or saved). Without the earlier deposit talk, the same photo gives a rent card. The base does the same (pre-existing), but this is exactly where the two changes meet: a deposit card waiting while a photo arrives.",
+    "should": "What the app said about another record must never decide what a photographed document is. On a document turn, 'bare' must not come from the app's earlier card or saved line for another stay. The Rossis' rent deposit is rent, or at most a question with the Rent / Security deposit buttons.",
+    "where": "site/assistant-core.js finalize: prevA/bare (~line 1269) passed to securityDepositRead(rawU + docWords, ..., { bare }) on a docTurn; docWords now also carries the reference",
+    "script": "check-merged/m3b-rent-deposit-summary.mjs <en|es|fr> <wait|saved|none> with ENVX=\"SUMM=Deposit_of_36,000_received_from_ROSSI_MARIO\" via mrun.sh"
+   },
+   {
+    "kind": "wrong_record",
+    "input": "A photographed security deposit slip (money in) that prints the bare French or Dutch word: M DUPONT JEAN 25,000 'VIR SEPA CAUTION VILLA BLAU' (French chat), or JANSEN PIETER 25,000 'BORG VILLA BLAU'. The stay has no deposit agreed yet, or a different figure (20,000). The model files the slip as record_payment, label Deposit, with or without booking_id.",
+    "happened": "securityDepositRead only recognises caution/borg after an article (SECURITY_RE), so the slip stays a payment card. The French card reads 'Argent reçu · Pour: Caution' because the French label for Deposit is Caution. One tap writes a 25,000 rent line 'Deposit': the security deposit counts as income and the stay shows no deposit held. Failed in all 8 runs (fr/nl, with and without booking_id, agreed 0 or 20,000). The same slip printed with FIANZA, KAUTION or SECURITY DEPOSIT is caught correctly. Pre-existing on the base.",
+    "should": "Money received off a document that prints caution or borg as a word on its own is the security deposit (the merge already applies this rule to a typed 'Caution reçue de M. Dupont'), or a question with the Rent / Security deposit buttons. Never a rent line.",
+    "where": "site/assistant-core.js finalize, record_payment branch: SECURITY_RE needs an article before caution/borg; the security_deposit branch already accepts /\\b(?:cautions?|borg)\\b/",
+    "script": "check-merged/m1-deposit-slip.mjs fr|nl rp|rpn (ROOT=<tree>; AGREED=0 or default 2000000)"
+   },
+   {
+    "kind": "wrong_record",
+    "input": "He photographs the booking confirmation of a NEW stay of the Garcias at Villa Sol (rent 60,000, security deposit 25,000, the 25,000 received printed on it). The Garcias have one other stay in the records at Can Blau (one that left 3 months ago, or one in 5 months), 25,000 agreed, no deposit recorded. He taps Security deposit when asked 'Is the 25,000 € rent, or the security deposit?' and gets two cards: the booking, and a deposit card showing 'Stay: Not set'. He discards the booking card, then taps Confirm on the deposit card.",
+    "happened": "Confirm writes deposit_received_cents 2,500,000 onto the OTHER Garcia stay at Can Blau with no question, although the card said 'Stay: Not set' and the document was for Villa Sol. 'Saved.' follows. Failed in both runs (past and future other stay). That stay's real deposit will later be refused as 'already holds a security deposit'. The base wrote a 25,000 rent line onto the Blau stay instead (also wrong, pre-existing); the merged tree now writes a security deposit onto the wrong stay. If the booking is confirmed first, the deposit card asks him to pick the stay (safe).",
+    "should": "A deposit card made for a new booking that was then discarded has no stay. Confirm must ask which stay, or refuse as it does before the booking is confirmed. It must never pick another stay of the same family by name.",
+    "where": "site/chat.js / site/deposits.js: Confirm of a forNewStay security deposit card after its booking card was discarded (the link is dropped and the stay is resolved from guest_name)",
+    "script": "check-merged/m7-new-booking-deposit-discard.mjs <past|future> discard (ROOT=<tree>)"
+   }
+  ],
+  "minor": [
+   "m3 (new vs base, safe): after a Smiths' deposit card waits or was saved, a photographed rent deposit of the Rossis summarised as 'Transfer received 36,000 from ROSSI MARIO' (ref 'DEPOSIT 30% VILLA ROCA ROSSI') is now asked 'rent or security deposit?' with the two buttons; the base filed it as rent directly. A needless question, one tap to answer.",
+   "French card label: a rent payment line labelled Deposit shows 'Pour: Caution' on the French card, which reads as the security deposit (pre-existing; see blocking m1).",
+   "qphoto (same as base): an open 'Which stay?' question for a typed security deposit loses its buttons when a photo arrives before he answers. The deposit is not recorded and nothing asks again; no wrong record, but he must say it again. Same class as the accepted 'open question dropped when typing something else'.",
+   "French chat: the toast after a security deposit is saved is in English ('Security deposit received €24.985 saved') while the refusal toast next to it is in French (same as base).",
+   "Accepted minors carried over from check-photos4, unchanged on the merged tree: a4 IRPF gross first; b5 cases 3-6 needless questions; a7b de/nl; k4 T; open question dropped when typing something else; bk-05 D3 future date; dead onChange prop."
+  ],
+  "checked": "merged.patch applies to 40d632c with git apply --3way; only PROGRESS.md conflicted, resolved by keeping both sides. Every earlier proof script (fix8/proofs, check-photos4 k*, check-deposits5 a*) was re-run against the worktree and against a clean base copy. Results on the worktree match the fixer's merged run. No script is worse than the base except the already-accepted minors a4 and b5. dep-fr-a1 now stops at P4 because Confirm refuses a negative deposit; its sibling p4p5 passes 5/5. New attack scripts in en/es/fr/de/nl, where the two changes meet. These pass on the merged tree: m2 statement with a deposit line plus rent lines 25/25; m4 Undo / Put it back of photo cards 10/10; m9 deposit given back read off a photo 30/30; m8 typed deposit card plus photo of the same deposit, either Confirm order, written once 40/40; m6 photographed deposit card waiting while a rent balance is typed 20/20. These fail: m5 (regression from base), m3b, m1 and m7 (wrong records also present on the base). npm test: 1585 tests, 1581 pass, 0 fail, 4 todo. npm run smoke:layout: all pass. wrangler deploy --dry-run: rc 0, 1718 KiB. Worktree restored to clean at 8a29554. Findings: /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-merged.findings.json; scripts in /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-merged/"
+ },
+ "deposit_check": {
+  "applies": true,
+  "verdict": "fix_needed",
+  "blocking": [
+   {
+    "kind": "regression_from_base",
+    "input": "A deposit card waits (the Smiths' 25,000 arrived). He says 'And the Jones family security deposit came in as well, 30,000' (also es/fr/de/nl, and 'Also gave the Kleins their security deposit back, kept 3,000' on a waiting Rossi 'given back' card). The model returns a security_deposit card for the same step and leaves the name out (the final-review c3 premise).",
+    "happened": "The new worker.js rule says that when a deposit card waits and the model returns a deposit card for the same stay and step (or names no stay), that card is updated. It sets revises_draft, so the card comes back on the Smiths' stay s1 with 30,000 and revises_open_card true. chat.js then replaces the waiting Smith card ('Replaced by the version below.'). Confirm writes 30,000 received for the Smiths and the Joneses' deposit is lost. 9/9 cases.",
+    "should": "Base: a card of its own on the Jones stay (j1), with the Smith card untouched (9/9 ok in base).",
+    "where": "worker/worker.js handleIntake, the auto-revise block after depositFold (state.mode === 'confirming' && state.kind === 'security_deposit' ... parsed.revises_draft !== true). It never checks his words for another family.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-deposits5/a1-waiting-card-other-family.mjs"
+   },
+   {
+    "kind": "regression_from_base",
+    "input": "'How much of it was kept?' is open (Rossis, 25,000 held). He answers 'Paid them back 23,000, we kept 2,000' / 'Paid back 23,000 and kept 2,000' / 'Les pagamos 23.000 y nos quedamos con 2.000' / 'On leur a payé 23 000 et gardé 2 000' / 'Wir haben 23.000 bezahlt und 2.000 behalten'. The model files it as create_expense of 2,000.",
+    "happened": "ownMoney reads 'paid ... 23,000' as his own money: BACK_AT_RE only counts 'back' before to/in/..., and paid/pagamos/payé/bezahlt are in PAID_OUT_RE. The Worker offers a finished expense card of 2,000 (with 'Which villa is this for?' left unresolved) and asks 'How much of it was kept?' again. 'We paid them back 23,000' gives an expense card of 23,000.",
+    "should": "Base: the deposit card with kept 2,000 (5/5 ok in base). A deposit going back is never an expense.",
+    "where": "site/assistant-core.js ownMoney / PAID_OUT_RE / BACK_AT_RE, used by depositFold (gathering branch) and keptNoteAnswer",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-deposits5/a2-kept-answer-paid-back.mjs"
+   },
+   {
+    "kind": "regression_from_base",
+    "input": "'How much of it was kept?' is open (Rossis, 25,000 held). He answers 'None of it went back' / 'They didn't get any of it back' / 'No se les devolvió nada' (all 25,000 kept). Also 'No, we kept all of it' / 'Nope, they got nothing back'. The model files create_expense with no amount.",
+    "happened": "denies() and nothingKept() take the reply as 'nothing kept' (NEG_RE matches the leading no/none/nothing and the other words are in DENY_WORDS). The card is finished with kept 0, meaning all 25,000 given back, and nothing is asked. 5/5. The comment in the code itself says 'not \"we kept all of it\"'.",
+    "should": "Base asked the question again (5/5). The answer is either all kept or a question, never 'nothing kept'.",
+    "where": "site/assistant-core.js nothingKept / denies / DENY_WORDS / NEG_RE, in the none() step of depositFold's gathering branch",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-deposits5/a2-kept-answer-paid-back.mjs (and a4-answer-with-own-words.mjs)"
+   },
+   {
+    "kind": "regression_from_base",
+    "input": "'How much arrived?' is open on the Smiths' deposit. He answers '25,000 arrived, I paid 35 in bank fees' / '25,000. We paid 40 for the transfer' / '25 000, j'ai payé 30 de frais'. The model files record_payment 25,000 on the Smiths.",
+    "happened": "ownMoney finds a figure and 'I paid' / 'payé' (BY_ME_RE) in the same part, so it treats the reply as his own money. With 25,000 agreed on the stay, the deposit question is dropped and a 'Money received 25,000' card on the Smiths asks 'What is it for?' with the buttons Deposit / Balance / Tip, so the security deposit becomes income. With no amount agreed, a finished 'Money received 25,000' card is offered and 'How much arrived?' is asked again.",
+    "should": "Base: the deposit card with 25,000 arrived (3/3 ok in base). At most the fee becomes its own expense.",
+    "where": "site/assistant-core.js ownMoney (BY_ME_RE in any part that holds a figure), depositFold gathering branch; worker/worker.js fd.own path ('nothing left to ask ... the record is its own card')",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-deposits5/a4-answer-with-own-words.mjs (and a4b-answer-no-agreed.mjs)"
+   },
+   {
+    "kind": "regression_from_base",
+    "input": "'How much of it was kept?' is open on the Rossis' 25,000. He answers '2,000; we paid 300 to the cleaner out of it' / '2,000 — I paid the glazier 2,000 for the window'. The model files create_expense 2,000.",
+    "happened": "He gets a finished expense card of 2,000 of its own ('Which villa is this for?' unresolved) and 'How much of it was kept?' is asked again. The 2,000 he answered never reaches the deposit.",
+    "should": "Base: the deposit card with kept 2,000 (2/2).",
+    "where": "site/assistant-core.js ownMoney (PAID_OUT_RE / BY_ME_RE in a side part), depositFold gathering branch",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-deposits5/a4-answer-with-own-words.mjs"
+   },
+   {
+    "kind": "regression_from_base",
+    "input": "First message, with the guests' deposit filed by the model as record_payment 25,000 on the Youngs: 'The Youngs paid the 25,000 security deposit for the wedding', 'The 25,000 security deposit for the party arrived by transfer', 'Got the security deposit for the summer, 25,000 by transfer', 'The security deposit of Mr Klein came in, 25,000', 'Security deposit for the event arrived, 25,000', 'Ha llegado la fianza para la boda, 25.000', 'La caution pour le mariage est arrivée, 25 000', 'Die Kaution für die Hochzeit ist da, 25.000', 'De borg voor de bruiloft is binnen, 25.000'.",
+    "happened": "forOtherThing() reads 'deposit for/of/para/pour/für/voor <word>' as a deposit for something that is not a stay (a wedding, a party, the summer, or a guest not yet in the records). isSec turns false and the card stays a finished 'Money received 25,000 · Young family' card with no question. The security deposit is booked as income. 9/9.",
+    "should": "Base: a security deposit card with 25,000 arrived (9/9).",
+    "where": "site/assistant-core.js DEP_FOR_RE / GUEST_DEP_W / forOtherThing in securityDepositRead isSec (it also applies to money coming in)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-deposits5/a5-deposit-for-thing.mjs"
+   },
+   {
+    "kind": "regression_from_base",
+    "input": "First message, an expense to the Rossis (who hold a 25,000 deposit) for something else: 'Refunded the Rossis 500 of the boat deposit', 'Refunded the Rossis the 2,000 yacht deposit they paid us'.",
+    "happened": "bareHeld() takes the bare word 'deposit' to mean the payee's held deposit. The card becomes 'security deposit given back 500, kept 24,500' on the Rossis and asks 'Why was part of it kept?'. 2/2.",
+    "should": "Base: an expense card of 500 / 2,000 (2/2), or at most the 'expense or deposit?' question.",
+    "where": "site/assistant-core.js securityDepositRead bareHeld / opts.toHeld (finalize)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-deposits5/a5-deposit-for-thing.mjs"
+   },
+   {
+    "kind": "regression_from_base",
+    "input": "A deposit card waits (Smiths' 25,000 arrived, or Rossis' 25,000 given back). He then records other money of the same family, and the model files it as a payment or expense, not a correction: 'The Smiths also paid a 500 deposit for the boat trip', 'The Smiths sent 3,000 as the deposit for the private chef', 'Los Smith también pagaron 500 de depósito para el barco', 'Les Smith ont aussi versé 500 de dépôt pour le bateau', 'Die Smiths haben auch 500 Anzahlung als Deposit für das Boot bezahlt', 'De Smiths hebben ook 500 deposit voor de boot betaald', 'Gave the Rossis 150 back for the taxi they paid', 'Les devolvimos a los Rossi 150 del taxi', 'Familie Rossi 150 für das Taxi zurückgezahlt'.",
+    "happened": "The fold takes 'names the card's guest + a deposit/back word' as a change to the waiting card and sets revises_open_card true. The waiting 25,000 card is replaced by a finished security deposit card of 500 / 3,000 received, or by 'given back 150, kept 24,850' asking 'Why was part of it kept?'. The 25,000 card is lost from the chat and the new money is booked as the security deposit. 9/9.",
+    "should": "Base 9/9: a separate payment card on s1 (500 / 3,000, at most 'What is it for?') or an expense card of 150, with the waiting 25,000 card kept. If it is unclear whether he is correcting the card or adding new money, ask.",
+    "where": "site/assistant-core.js depositFold (guest named + deposit word puts the fields onto the open card) and the worker/worker.js auto-revise of the confirming security_deposit card",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-deposits5/a7-waiting-card-guest-other-money.mjs"
+   },
+   {
+    "kind": "still_open",
+    "input": "First message naming a family with no usable stay whose name is also a word in the code's lists, when only the Youngs' (or Rossis') stay fits: 'The Banks family security deposit came in, 25,000', 'Mr Banks paid the security deposit, 25,000 by transfer', 'The Mays sent their 25,000 security deposit', 'Security deposit from the Wise family arrived, 25,000', 'Mr Cash transferred the 25,000 security deposit', 'Ha llegado la fianza de la familia Santander, 25.000', 'La caution de la famille Virement est arrivée, 25 000', 'De borg van de familie Borg is binnen, 25.000', 'Gave the Banks family their security deposit back, all of it', 'Returned the security deposit to Mr May in full'. The model leaves the name out.",
+    "happened": "15/24 put the deposit on the only stay with no question. namesFamily/strangerIn skip words in NOT_A_NAME / KNOWN_W / NOT_FAMILY (banks, may, wise, cash, santander, borg, booking, christmas, virement, banco), even right after family / Mr / familia / famille / familie. Base was 24/24 wrong, so this is better, but the c3 / n4 / f1 problem is still open.",
+    "should": "A word right beside family / Mr / Mrs / familia / famille / Familie / familie is a family name, so the assistant asks 'Which stay?' (rule 2).",
+    "where": "site/assistant-core.js namesFamily (isName uses NOT_A_NAME, NOT_FAMILY) and strangerIn (KNOWN_W, NOT_A_NAME), in finalize's only-stay fallback",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-deposits5/a3-names-common-words.mjs"
+   },
+   {
+    "kind": "still_open",
+    "input": "A model reply on a security deposit card, passed through noSavedClaim(reply, lang, 'security_deposit'): \"Smiths' security deposit: ✓\", 'Deposit received ✓', 'All good, the deposit is in Accounts now.', 'The 25,000 now sits under the Smiths as held.', 'Their security deposit now appears on the stay.', \"I've made a note of the 25,000 deposit.\", 'Ya consta la fianza de 25.000.', 'He metido la fianza en la estancia de los Smith.', \"C'est bon, la caution est dans les comptes.\", \"J'ai mis la caution sur le séjour des Smith.\", 'Die Kaution ist drin.', 'Alles klar, die Kaution steht jetzt im System.', 'De borg staat nu in het systeem.', 'Ik heb de borg bij het verblijf gezet.', 'Borg ontvangen ✓'.",
+    "happened": "19 of 31 new 'saved' phrasings reach him unchanged (base: 24 of 31). ✓ (U+2713) is not in STRONG_SAVED_RE [✅✔☑], and 'appears', 'sits', 'in Accounts', 'in the system', 'drin', 'im System', 'in het systeem', 'made a note', 'mis', 'metido', 'gezet' and 'consta' are in no list. Rule 6 still rests on word lists. The same class of problem was found in earlier rounds (n5, f8).",
+    "should": "No sentence on a card says or shows that it is saved, in any of the five languages (rule 6).",
+    "where": "site/assistant-core.js noSavedClaim / EN_SAVED / OTHER_SAVED / STRONG_SAVED_RE",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-deposits5/a6-saved-claims-new.mjs"
+   }
+  ],
+  "minor": [
+   "When he pays a guest who holds a deposit, the question 'Is the 2000 € an expense, or part of a security deposit given back?' comes with no answer buttons, so he has to type instead of tapping once.",
+   "German and Dutch owners still see some English lines on deposit cards: 'Which stay?' and 'Here it is to confirm.'.",
+   "A German answer ('zurück') to the kept-or-given-back question is not read by code and goes to the model.",
+   "Some extra cards the fold makes from his answer (for example an expense) are marked done while still missing a villa or payee. Their question goes to 'unresolved' instead of being asked on the card.",
+   "When a shop refunds him money and there is one stay in the records, the refund is filed as a payment on that stay. This was already so in base.",
+   "When 'How much of it was kept?' is asked again, it offers a '0' answer button, which reads oddly after he has said part was kept."
+  ],
+  "checked": "Applied fix8/deposits5.patch with git apply --3way on ab02ad5 (23 files, clean). tests/deposit-scenarios.test.mjs passes 464/464. Every message from every earlier deposit proof script (53 scripts in fix8/proofs) is a row in it, checked by string and by expectation (same or stricter, none weakened). Earlier proofs pass 52/53 on the worktree and 28/53 on base. The one worktree failure is final-review/deposits/a1-undo-putback, which waits at P4 for a write the patch now rightly refuses; the fix4 p4p5 version of that proof passes. New attacks in en/es/fr/de/nl (scripts a1-a7 in /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-deposits5/) were run on both worktree and base: 11 blocking (9 regressions, 2 still open), 6 minor. The two 'nothing kept' regressions were merged into one item here; the findings file lists them separately. npm test: 1337 pass, 0 fail, 4 todo. npm run smoke:layout: all layout checks passed. wrangler deploy --dry-run builds (1648.94 KiB) into /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/dist-deposits5. I changed no site/ file, so no stamp was needed. The worktree is back on branch worktree-wf_2d76b72c-1aa-4 at 8a29554, clean, with the node_modules link removed. Findings are in /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-deposits5.findings.json."
+ },
+ "photo_check": {
+  "applies": true,
+  "verdict": "fix_needed",
+  "blocking": [
+   {
+    "kind": "still_open",
+    "input": "One transfer of 25,000 photographed from two documents. First comes the guest's own bank confirmation (payer 'Hans-Peter Müller', ref 'Villa Blau Anzahlung'), and he confirms it. Then comes the owner's bank statement line for the same transfer (payer 'MUELLER HANS PETER', ref 'TRANSF SEPA VILLA BLAU ANZAHLUNG'), dated the same day or the next. Same result in nl ('Johannes van der Berg-Hollander' / 'VAN DER BERG-HOLLANDER JOH') and fr ('Jean-Philippe Dupont-Lefèvre' / 'M DUPONT LEFEVRE JEAN PHILIP').",
+    "happened": "payerRelation calls the two payers 'other' (muller/mueller, joh/johannes, philip/philippe) and the references differ, so paymentTwin returns null. There is no question, no note on the card, and Confirm does not ask either. One tap writes a second 25,000 line, so the stay shows 50,000 received. Stage 3 asked or refused here. The base also wrote it twice (review problem D1/bk-01), so the problem is still open.",
+    "should": "A different payer spelling may only make the app less sure. It must never remove the check. Same stay, same amount within 3 days should get the 'Is this that payment, or another one?' question with buttons. The only exception is when the payers are clearly two different people AND the references differ. Round 4's own spec says: 'Otherwise ask ... with buttons'.",
+    "where": "site/assistant/payments.js paymentTwin (verdict null when payerRelation is 'other' and refRelation is not 'same'), used by site/assistant-core.js finalize and site/chat.js confirmCardOnce",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-photos4/k1-same-transfer-two-docs.mjs de|de1|nl|fr (ROOT=<tree>)"
+   },
+   {
+    "kind": "regression_from_base",
+    "input": "A 3-line statement. The first photo is blurry, so he photographs the SAME page again while its first question ('WEBER KLAUS: Which stay?') is still open. Lines 2-3 (SMITH JOHN 20,000 on b-smith, ROSSI MARIO 60,000 on b-rossi) are complete. He answers what the app asks (No stay, Sol) and taps Confirm once on every card.",
+    "happened": "Round 4 parks photo 1's Weber question and turns photo 1's Smith and Rossi lines into cards. Photo 2 brings Weber, Smith and Rossi again. The app asks Weber's stay for photo 2, then says 'Back to the earlier document ... WEBER KLAUS: Which stay?' and asks it again. Each Weber card is written with one tap: two 'WEBER KLAUS' income records of 45,000, so 170,000 is written instead of 125,000. The second Smith and Rossi cards are only asked about at Confirm. Base: Weber written once. Stage 3: 125,000 written once.",
+    "should": "A new photo of the same document must not bring parked records back as new ones. Recognise the repeat and drop the parked copy, or check a parked or 'No stay' line against what this conversation already wrote before asking it again.",
+    "where": "site/chat.js onPhoto parkOf/resumeParked (the parked record is resumed without comparing it with the new document); confirmCardOnce (a 'No stay' income line gets no duplicate check)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-photos4/k3-rephoto-while-asked.mjs A (ROOT=<tree>; TWICE=1 also taps Confirm again where asked)"
+   },
+   {
+    "kind": "still_open",
+    "input": "In the Roca chat he photographs a 3-line statement. WEBER KLAUS 45,000 asks 'Which stay?', and SMITH JOHN 20,000 (b-smith) and ROSSI MARIO 60,000 (b-rossi) wait behind it in state.pending. He switches to All villas, photographs a supplier invoice and taps Discard on its card (wrong photo). Then he goes back to the Roca chat.",
+    "happened": "onDiscard calls release(). When release() returns 'released', onDiscard removes EVERY stored 'casa.session.*' key, which deletes the Roca chat's open question and its waiting lines. Back in Roca, Weber's question has no buttons, and the Smith 20,000 and Rossi 60,000 lines never reach a card. Nothing tells him. Stage 3 behaves the same: round 4 rewrote this handler around release() but kept the wipe.",
+    "should": "Discarding a card in one chat must never touch another chat's open question or waiting lines. Clear only this chat's key, or nothing at all, since release() already handles this chat. Round 4's own rule: a line is never dropped without telling him.",
+    "where": "site/chat.js onDiscard: Object.keys(localStorage).filter(k => k.startsWith('casa.session.')).forEach(k => localStorage.removeItem(k))",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-photos4/k6-discard-other-chat.mjs (ROOT=<tree>)"
+   },
+   {
+    "kind": "regression_from_base",
+    "input": "The guest's bank caps one transfer at 25,000, so the 50,000 deposit arrives as two transfers of 25,000 on the same day, same payer SMITH JOHN, same concept 'RESERVA SMITH VILLA BLAU'. He photographs the first advice and confirms it, then photographs the second advice. Tried in es and en.",
+    "happened": "paymentTwin sees the same payer, same reference and same day and returns verdict 'same'. finalize answers 'Este pago ya figura: 25.000 € recibidos el 2 de diciembre ... No hay nada nuevo que anotar.' with no card and no button. The second 25,000 cannot be filed from the photo, and the app wrongly says it is already recorded. The base gave a card. The round-4 spec allowed 'already recorded' for same payer + reference + day; this is the case where that guess is wrong.",
+    "should": "Two separate photos with matching amount, payer, concept and day are probably a re-photo, but the app cannot know that. It should ask 'Is this the 25,000 received on 2 December, or another payment?' with The same one / Another payment. Asking costs one tap on a real re-photo. Refusing loses 25,000 and says something false (rule 2: ask, never guess).",
+    "where": "site/assistant-core.js finalize: if (tw && tw.verdict === 'same' && tw.sameDay) return answerOnly(S(lang,'pay_already',twW))",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-photos4/k7-two-transfers-same-payer.mjs es|en (ROOT=<tree>)"
+   }
+  ],
+  "minor": [
+   "b5 cases 3-6 (stage-3 minor items, unchanged): a booking document with no villa asks for the villa; an IVA-incluido ticket offers 146.41 first; an amended confirmation is answered 'already recorded'; Smith at Roca is asked 'same stay?' because of Anna Smith.",
+   "a4: an invoice with IRPF withholding offers 1,210 (the gross) first, before the net actually paid.",
+   "a7b de/nl: the site has only en/es/fr string tables, so the German and Dutch proof crashes on a missing table (pre-existing, not a record problem).",
+   "k4 T: a typed natural answer to '¿Qué estancia?' is asked again with only 'Escribir' and no stay chips (pre-existing on stage 3).",
+   "An open question is dropped without a word when he moves on by typing something else (pre-existing).",
+   "The French card shows 'Caution' for the Deposit label (pre-existing, base too); a careful owner may read it as a security deposit.",
+   "bk-05 D3: a payment card dated in the future looks ready to confirm, with no hint about the date.",
+   "site/chat.js still passes a dead onChange prop after the rewrite."
+  ],
+  "checked": "Setup: worktree wf_2d76b72c-1aa-3 detached at 40d632c, deposits-1.patch applied and committed as base-with-deposits (f6fa729; the PROGRESS.md conflict kept both lines), then photos4.patch applied with --3way (28 files, tree matches the fixer's 057cf7d). A clean base copy is in fix8/check-photos4/base.\n\nThe 4 round-4 blocking items are verified fixed:\n- b1 A/B/C hold.\n- b3-P holds; b3-Q2 writes 155,000 once (its leftover BROKEN line is a stale card-count check).\n- c1 and c1-type hold.\n- b5 cases 1-2 hold (credit memo / nota de crédito give a payment card).\n\nProofs: every earlier proof script (live-photo, fix7/check-photos3, check-photos3-final, bk/inv) was re-run against the worktree and the base through fix8/check-photos4/runall.sh. Outputs are in fix8/check-photos4/out-wt and out-base, each with a summary.txt.\n- Worktree results are identical to the fixer's, with no new BROKEN lines against stage 3.\n- Base-vs-worktree differences are improvements, apart from the known stage-3 minor items.\n\nOf the 36 review problems, D1 (the same transfer from two documents) is still open when the payer is spelled differently (k1).\n\nNew attacks, all in fix8/check-photos4:\n- k1: same transfer from two documents (de/de1/nl/es/fr/en).\n- k3: re-photo while a question is open.\n- k4: queue orders (D/P4/T).\n- k5: typed message during a queue (en/es/fr).\n- k6: Discard in another villa's chat.\n- k7: two real same-day transfers with the same payer and reference.\n\nSuite and builds:\n- npm test in the worktree: 908 tests, 904 pass, 0 fail, 4 todo.\n- npm run smoke:layout: all layout checks passed.\n- npx wrangler deploy --dry-run --outdir fix8/dist-photos4: built (1673.42 KiB), no errors.\n- The Worker /health version was not touched.\n\nFindings are saved in /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix8/check-photos4.findings.json (4 blocking, 8 minor).\n\nCleanup: the worktree is back on branch worktree-wf_2d76b72c-1aa-3 at 8a29554 with no changes. The node_modules symlink and the tests/stack/.state folder my test run created were removed. Nothing was pushed."
+ }
+}

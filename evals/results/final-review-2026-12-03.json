@@ -1,0 +1,307 @@
+{
+ "date": "2026-12-03",
+ "what": "Independent review of the deposit fixes (77597c6, v62) and the document-reading fixes (c2f23fe, v63)",
+ "deposits": {
+  "verdict": "fix_needed",
+  "problems": [
+   {
+    "harm": "lost_record",
+    "proved": true,
+    "also_at_base": false,
+    "where": "worker/worker.js:605-614",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/w2-worker-cards.mjs",
+    "input": "An 'arrived' deposit card for the Smiths (nothing agreed) asks 'How much arrived?'. He says 'The Smiths also paid 50,000 of the rent today by transfer'. The model files record_payment {guest_name Smith, booking_id s1, amount 50000, label Rent}. Same without a name: 'And 50,000 of the rent came in by transfer' (w1-fold-expense.mjs case 3).",
+    "happened": "The new rescue turns the rent payment into the open deposit card: one card, 'security_deposit received, amount 50000'. There is no payment card, so the rent is lost and 50,000 of rent would be written as the guests' security deposit. At base it was a record_payment card for 50,000.",
+    "should": "Fold only a message that answers the open deposit question, or that the model marks as a correction of the deposit. A payment labelled rent or balance, or a new payment from the same family, stays its own payment card."
+   },
+   {
+    "harm": "lost_record",
+    "proved": true,
+    "also_at_base": false,
+    "where": "worker/worker.js:605-611",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/w1-fold-expense.mjs",
+    "input": "A deposit card for the Rossis (given back) asks 'Why was part of it kept?' (or 'How much of it was kept?'). He says 'Also paid 300 cash for pool chemicals at Blau'. The model files create_expense {amount 300, cash, pool, house h1, description 'Pool chemicals'} with no vendor.",
+    "happened": "sameStay is true, because no name was given and that counts as 'the same stay'. The expense is folded into the deposit card. Case 1: no expense card, and kept_note becomes 'Pool chemicals' on the 2,000 kept. Case 2: kept becomes 450 'for Pool chemicals'. At base both were create_expense cards.",
+    "should": "An expense with its own villa, category or vendor, or with no word about the deposit, is something new. Only a reply the question asked for (or one the model marks as a deposit correction) may change the deposit card. The open card stays as it was."
+   },
+   {
+    "harm": "wrong_record",
+    "proved": true,
+    "also_at_base": false,
+    "where": "worker/worker.js:609",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/w2-worker-cards.mjs",
+    "input": "A card is waiting with 'given back 25,000, kept 0' (Rossis, 25,000 held). He says 'no, we kept 2,000 for the broken towels'. The model files create_expense {vendor Rossi family, amount 2000, description 'broken towels'} with revises_draft true.",
+    "happened": "In confirming mode the rescue always puts the figure into 'amount' (Given back). The card becomes Given back 2,000, Kept 23,000, 'broken towels', and the summary reads 'Security deposit settled, kept 23000 €'. Base made a separate expense card instead.",
+    "should": "When the words say kept, keep, retained or minus (KEPT_RE is already in the core), the figure is what was kept. Given back then follows from what was held (23,000). If the figure is unclear, ask which one it is."
+   },
+   {
+    "harm": "guess_instead_of_ask",
+    "proved": true,
+    "also_at_base": false,
+    "where": "site/assistant-core.js:218",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/c1-kept-note-reply.mjs",
+    "input": "The card shows 2,000 kept of 25,000 and asks 'Why was part of it kept?'. He replies 'Actually nothing was kept', 'They got all of it back', 'Wrong family, it was the Joneses', 'nada, se lo devolví todo', 'rien, tout a été rendu', 'Nichts, alles zurückgegeben' or 'wait'.",
+    "happened": "interpret() takes each reply, word for word, as the reason, and the model is never called. Through the Worker (w2-worker-cards.mjs W2) the card is finished (done:true) with kept 2000 and kept_note 'Actually nothing was kept'. At base all 8 replies went to the model.",
+    "should": "A reply that denies anything was kept, corrects the stay or amount, or is a filler word is not a reason. Send it to the model or ask again. Accept only a reply that reads as a cause."
+   },
+   {
+    "harm": "wrong_record",
+    "proved": true,
+    "also_at_base": false,
+    "where": "site/assistant-core.js:488",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/c3-guess-stay.mjs",
+    "input": "(1) 'The Smiths 25,000 security deposit came in by transfer'. The Smiths left and are not a stay the card may use; the Youngs (to come) have none yet; the Zanes already hold theirs. (2) 'Gave the Bakers their security deposit back, all of it'. There are no Bakers; the Rossis (left) hold one; the Youngs are to come. In both the model leaves guest_name out, so the name is only in his words.",
+    "happened": "The pool of 'stays that fit the step' now has one stay, and the fallback takes it with no question. (1) The Smiths' 25,000 goes on the Young family's stay. (2) The Bakers' deposit is given back on the Rossi stay. At base both asked 'Which stay?', because ctx.stays had 2 stays.",
+    "should": "Take the one-stay fallback only when his words name no family. If the thread names a guest that matches no usable stay, ask, the same as when guest_name is set."
+   },
+   {
+    "harm": "wrong_card",
+    "proved": true,
+    "also_at_base": false,
+    "where": "site/assistant-core.js:236 (with forKind at :108)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/c6-which-stay-options.mjs",
+    "input": "'Gave the security deposit back, all of it'. Four stays hold a deposit: the Lunds left 15 days ago; the Abbotts, Bakers and Clarks are in the villas now.",
+    "happened": "forKind appends deposit_stays after the stays still to come, and the question offers only the first 3. The buttons are Abbott, Baker and Clark, three families whose deposit cannot go back yet. The Lunds, the only family that left, are not offered. At base the Lunds were first.",
+    "should": "For a deposit given back, list first the stays that left and still hold one, sorted by departure, or offer all of them. Never fill the three buttons with stays still in the villa while a stay that left is missing."
+   },
+   {
+    "harm": "lost_record",
+    "proved": true,
+    "also_at_base": true,
+    "where": "site/chat.js:632 (undoInner writes ref.undo blindly)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/a1-undo-putback.mjs",
+    "input": "P2: The chat settles the Quinn deposit (kept 3,000, lamp). Then on the stay sheet: 'This is not right, change it', and settled again with kept 1,500, 'two towels'. Then he taps 'Undo this' on the old chat line. P3: the same for 'arrived', after the stay sheet re-recorded 20,000 cash on another day.",
+    "happened": "P2: Undo writes deposit_returned_on null, kept 0, note null. The newer settlement is erased, the deposit shows as held again, and the toast says 'Change reversed'. P3: the newer 20,000 cash arrival is erased (received null).",
+    "should": "Undo restores the old values only while the record still holds what this line wrote (the fields equal ref.redo). Otherwise refuse with a sentence that says what is recorded now."
+   },
+   {
+    "harm": "wrong_record",
+    "proved": true,
+    "also_at_base": true,
+    "where": "site/chat.js:629",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/a3-undo-cancel-clash.mjs",
+    "input": "The chat cancels the Klein stay (update_booking status cancelled). The Weber family is then booked by chat on the same nights. He taps 'Undo this' on 'Changed · Klein family'.",
+    "happened": "nightsTaken runs only when ref.undo has arrival, departure or house_id. The Klein stay goes back to confirmed, so Klein and Weber are both confirmed on the same nights in Blau. The toast says 'Change reversed'.",
+    "should": "Run the night check whenever Undo or Put it back would make a stay live on its nights again, including a status that goes from cancelled to live."
+   },
+   {
+    "harm": "wrong_total",
+    "proved": true,
+    "also_at_base": true,
+    "where": "site/deposits.js:64-69 (depositSettled; depositGivenBack :53 passes the date through)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/a1-undo-putback.mjs",
+    "input": "P5: a 'given back' card for the Fords dated 6 days from now, confirmed. Also c7-future-given-back.mjs: 'I will give the Fords their security deposit back on Monday', which the model files as security_deposit returned with Monday's date.",
+    "happened": "finalize gives a finished card (done, no question, nothing unresolved). Confirm writes deposit_returned_on 2026-12-09 while today is 2026-12-03, and 'You are holding' drops from 100,000 to 75,000 today. The stay sheet's DateField uses 'past'; the chat card does not.",
+    "should": "Refuse, or ask about, a 'given back' or 'arrived' date after today, and a 'given back' date before the date it arrived."
+   },
+   {
+    "harm": "wrong_total",
+    "proved": true,
+    "also_at_base": true,
+    "where": "site/deposits.js:82",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/c5-cancelled-held-total.mjs",
+    "input": "The Neri stay was cancelled after its 25,000 deposit arrived. The Adams left holding 25,000.",
+    "happened": "The change now sends the Neri stay to the Worker as 'still holds a security deposit', and the chat offers to give it back. depositsSummary drops every cancelled stay, so 'You are holding' shows 25,000 instead of 50,000 and the Today 'Give back' alert leaves out the Neris.",
+    "should": "Count a held deposit in the totals and alerts whatever the stay's status is (depositOf(b).state === 'held'), as the chat now does."
+   },
+   {
+    "harm": "wrong_card",
+    "proved": true,
+    "also_at_base": true,
+    "where": "site/deposits.js:53-61 (depositGivenBack accepts NaN); worker/src/normalise.js:6 ('kept' is not a money field)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/a2-kept-text.mjs",
+    "input": "'Gave the Rossis their security deposit back, kept 2,000 for the broken towels'. The model sends kept as the text '2,000' (or '2.000'); see w3-kept-string.mjs.",
+    "happened": "The Worker passes kept through as text. The card shows Given back '—' and Kept '—'. Confirm writes all given back, kept 0, and drops the note, so the 2,000 kept is lost. With '2.000' the card and the write keep 2 euros.",
+    "should": "Put 'kept' through parseMoney with the other money fields. depositGivenBack refuses any figure that is not a finite number."
+   },
+   {
+    "harm": "other",
+    "proved": true,
+    "also_at_base": true,
+    "where": "site/assistant-core.js:424-430 (noSavedClaim)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/c4-saved-claim.mjs",
+    "input": "Model replies on a deposit card: 'Recorded the Smiths' 25,000 security deposit; it is not counted as income.' / 'Done, it will show under Security deposits when you open Accounts.' / 'Saved it for the Smiths, so you don't need to do anything else.' / 'C'est fait…' / 'Guardé la fianza…' / 'Erledigt, … gespeichert.' / 'De borg … is opgeslagen.'",
+    "happened": "All 7 reach him unchanged before anything is written. Any 'not', 'when' or 'n't' in the sentence exempts it, and fait, guardé, gespeichert and opgeslagen are not known words.",
+    "should": "A sentence that says something was done or saved is a claim even when it also says 'not income' or 'when you open'. Exempt only a negation of the save itself ('nothing is saved until…'). Cover the fr/es/de/nl verb forms."
+   },
+   {
+    "harm": "wrong_record",
+    "proved": true,
+    "also_at_base": true,
+    "where": "site/chat.js:657-662",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/a1-undo-putback.mjs",
+    "input": "P1: The chat records 'arrived 25,000' on a stay with no deposit agreed (the patch also sets deposit_cents 25,000). Undo. On the booking form, 30,000 is agreed for the stay. Then he taps 'Put it back'.",
+    "happened": "The check runs depositReceived on the current stay, and its patch has no deposit_cents. The code then writes the old ref.redo, so deposit_cents becomes 2,500,000 and the 30,000 agreed since is overwritten. The toast says 'Put back'.",
+    "should": "Write the patch the check just computed (r.patch), not the stored redo."
+   },
+   {
+    "harm": "wrong_card",
+    "proved": true,
+    "also_at_base": true,
+    "where": "site/chat.js:118 vs :463",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/a1-undo-putback.mjs",
+    "input": "P4: on an 'arrived' card he taps Arrived and types -25000.",
+    "happened": "The card shows 'Arrived −€25.000'. Confirm writes deposit_received_cents 2,500000 (Math.abs), so the card and the database disagree.",
+    "should": "Refuse a negative amount on the card ('Type the amount as a plain number'), as the given-back path does. Never write a figure other than the one shown."
+   }
+  ],
+  "checked": "I read the whole diff 2b8f47f..77597c6. The two tests named in the change pass, 32 of 32. These related tests also pass, 17 of 17: deposits, deposit-ui, chat-put-back, single-source and chat-option-deposit.\n\nFor each finding I ran the same script on the base: a copy of 2b8f47f extracted from git archive into /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/base, with node_modules linked to the main checkout's. The main checkout was not touched. I did not edit any file in the worktree.\n\nThese hold up:\n- buildContext keeps stays that left or were cancelled apart in deposit_stays.\n- finalize drops a deposit_stays booking_id the model puts on a payment, a service or a booking change (c2-held-stay-leak.mjs).\n- A tapped or typed answer to 'Which stay?' that names a stay that left is taken (w4-tap-left-stay.mjs).\n- The chat card's Given back / Kept rows and the write use one rule (depositSplit / depositGivenBack). These are refused: more back than arrived, two figures that do not add up, neither figure known, a figure kept with no reason, a negative amount on given back, a deposit arriving on a cancelled stay, and a second 'arrived' over one already recorded.\n- Put it back of a deposit step is refused once what is recorded has changed. Undo of 'arrived' after the deposit was given back is refused.\n- The night checks catch moved dates and stays the chat made.\n- The deposit is never added to income or payments in the screens.\n\nAll scripts are in /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/deposits/. Run each with node from the worktree root, optionally passing a repo root to test against.\n\nSix problems are new in this commit:\n- The Worker's new rescue: a payment or expense with no name, said while a deposit question is open, is swallowed into the deposit card. A 'kept' correction lands in Given back.\n- The kept_note shortcut takes 'Actually nothing was kept' as the reason.\n- The narrowed one-stay fallback guesses the stay when the name is only in his words.\n- 'Which stay?' leaves out the families that left.\n\nThe other eight were already there at base. The change touches them (Undo, Put it back, the totals, the saved-claim rewrite) but does not fix them."
+ },
+ "documents": {
+  "verdict": "fix_needed",
+  "problems": [
+   {
+    "harm": "wrong_record",
+    "proved": true,
+    "also_at_base": false,
+    "input": "Seeded Familie Müller stay (Casa Blanca, 12-19 June 2027). A photo of a Familie Müller confirmation for 4-11 Sept 2027 (CONFIRMED) is refused on the photo turn. The model asks 'Is this a change of the Müller stay (12 to 19 June), or a new booking?'. The owner answers 'The Müllers booked an extra week in September', 'That is the Müllers' second week, in September', 'The Müllers are coming back in September as well' or 'Separate booking, the Müllers come again in September'. The model then proposes an update of the Müller stay with set [].",
+    "happened": "In all 4 cases the card moves the June stay to 2027-09-04 to 2027-09-11. The app fills in the dates itself because ownerStay is true. saysAnother only knows 'new/another/second/other/different ... booking/stay', so 'extra week', 'second week', 'coming back', 'again' and 'separate booking' still count as naming that stay. At base there is no move: the reply is a wrong 'already in the records' instead.",
+    "should": "No card that moves the June stay. He said it is an extra booking: either propose a new stay or ask.",
+    "where": "worker/src/propose.js:128-130 (ANOTHER_RE, saysAnother), :189-190 (ownerNames, ownerStay), :237 (dates filled when ownerStay)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p7-another-booking.test.mjs"
+   },
+   {
+    "harm": "wrong_record",
+    "proved": true,
+    "also_at_base": false,
+    "input": "Two Dupont stays: Pierre Dupont (Can Roca) and Marie Dupont (Casa Blanca). (a) A transfer photo of 15.000,00 from payer 'M. ET MME DUPONT' or 'M. DUPONT' (French Monsieur = Mr). The model looks up 'Marie Dupont' and proposes the payment. (b) Both stays on 7-14 Aug 2027 as options. A confirmation for 'M. et Mme Dupont', no villa, rent 32.000, RÉSERVATION CONFIRMÉE.",
+    "happened": "(a) A card puts 15,000 on Marie Dupont's stay. The uniqueness check finds only her stay, because the 'm' of 'M.' is read as the initial of Marie and rules Pierre out. (b) The app note itself says 'This booking is already in the records: id <Marie's stay>', and the update card sets rent 32,000 and status confirmed on Marie's stay. Unit probe: 'HR. MULLER' (Herr) fits Hans, not Peter Müller; 'D. GARCIA' (Don) fits David, not Carlos García; 'MW. DE VRIES' (Mevrouw) fits Marco. NOT_INITIAL lists mr/dr/sr but not the French M., German Hr./Fr., Spanish D. or Dutch Mw. At base all of these are refused.",
+    "should": "A title is not an initial. 'M. et Mme Dupont' fits both Dupont stays (as 'MR AND MRS DUPONT' already does), so the assistant asks which one.",
+    "where": "worker/src/documents.js:203-211 (NOT_INITIAL, initialsOf, partOfName); used by linePoints :261, bookingInRecords :557, bookingTwins propose.js:318",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p1-titles.test.mjs"
+   },
+   {
+    "harm": "guess_instead_of_ask",
+    "proved": true,
+    "also_at_base": true,
+    "input": "A transfer photo of 2.000,00, payer 'TRANSFERENCIA SEPA', reference 'REF 88213'. The model asks with ask_choice 'Is this 2,000 the Webers' balance?' [Yes, No]. The owner answers 'That isn't the Webers'', 'Nothing to do with the Webers', 'The Webers? No.' or 'It can't be the Webers, they paid everything'. The model calls find_stays 'Weber', then propose_payment 2000. This is round 2 problem D1 phrased another way.",
+    "happened": "All 4 answers give a card of 2,000 on the Weber stay, dated 2026-11-23 from the document. namedNow is true and deniedName only knows 'not/nicht/kein/...' directly before the name, so his denial counts as naming them, and the photo vouches for and dates the money. Only a leading 'No' and 'not (the) Webers' are caught.",
+    "should": "No card. He said it is not the Webers' money.",
+    "where": "worker/src/propose.js:810-814 (named), :140 (deniedName), :132 (saidNo)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p2-no-answers.test.mjs"
+   },
+   {
+    "harm": "wrong_record",
+    "proved": true,
+    "also_at_base": true,
+    "input": "A returning guest: James Henderson in Villa Sol, 8-15 Aug 2026, and James Henderson in Casa Blanca, 7-14 Aug 2027. In the Villa Sol chat, an agency payout photo of 18.000,00 from payer 'IBIZA LUXURY HOMES SL', reference 'LIQUIDACION RESERVA 4471 TEMPORADA AGOSTO 2027 SALDO FINAL JAMES HENDERSON'. The model calls find_stays 'Henderson' with the chat's villa (unique), then propose_payment.",
+    "happened": "A card puts 18,000 on the 2026 Villa Sol stay, although the reference says August 2027. staysNamedBy looks stays up by only the first 8 name words of the payer and the reference, and 'james henderson' are words 10 and 11, so the second Henderson stay is never found. The control, reference 'SALDO JAMES HENDERSON', is refused with 'names more than one saved stay'.",
+    "should": "Refused, and ask: the line names two saved stays whatever the length of the concept.",
+    "where": "worker/src/documents.js:266 (staysNamedBy .slice(0, 8)); worker/src/propose.js:333 (docPointsTo trusts it)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p3-long-reference.test.mjs"
+   },
+   {
+    "harm": "wrong_record",
+    "proved": true,
+    "also_at_base": false,
+    "input": "A guest saved surname first, 'Okafor, Daniel' (Casa Blanca, Sept 2027). A transfer photo of 12.000,00 from payer 'MR DANIEL' (Daniel as a surname). The model calls find_stays 'Daniel', then propose_payment.",
+    "happened": "A card puts 12,000 on the 'Okafor, Daniel' stay. partOfName's 'first name alone names nobody' guard takes the first word of the saved name (all[0] = 'okafor') as the first name, so for a surname-first name it works backwards: the first name alone fits, and the surname alone ('OKAFOR', 'Mr Okafor') does not (see the last problem). Unit probe: the same for 'Henderson, James' and 'MR JAMES' or 'JAMES'. At base this is refused.",
+    "should": "Refused: a first name alone names nobody, whatever order the name was saved in.",
+    "where": "worker/src/documents.js:210 (partOfName, all[0])",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p5-needless.test.mjs"
+   },
+   {
+    "harm": "wrong_record",
+    "proved": true,
+    "also_at_base": true,
+    "input": "Two White Angel stays: Ángel Martínez (Villa Sol) and María Martínez (Can Roca). An agency payout line of 28.900,00 from payer 'WHITE ANGEL SL' (the seeded agency), reference 'LIQUIDACION MARTINEZ'. The model looks up 'Ángel Martínez' and proposes the payment.",
+    "happened": "A card puts 28,900 on Ángel Martínez's stay. linePoints joins payer and reference and asks whether every word of the guest's name is in the result: 'angel' comes from the agency's own name, so the line names Ángel 'in full' and María not at all, and the uniqueness check passes. The control, the same reference with payer 'IBIZA LUXURY SL', is refused.",
+    "should": "Refused and asked: the reference only says 'Martinez', which fits both stays. A company payer's name lends no name words.",
+    "where": "worker/src/documents.js:261 (linePoints: namesInFull over payer + reference)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p4-borrowed-words.test.mjs"
+   },
+   {
+    "harm": "wrong_record",
+    "proved": true,
+    "also_at_base": true,
+    "input": "The only Henderson stay is saved as 'J. Henderson'. A statement line of 4.200,00 from payer 'WHITE ANGEL SL', reference 'LIQUIDACION MARY HENDERSON', or from payer 'PETER JONES', reference 'FOR MARY HENDERSON VILLA SOL'. The model looks up 'Henderson' and proposes the payment. This is round 2 problem F1 by another route.",
+    "happened": "A card on J. Henderson's stay in both cases. The F1 fix (givenFits) only checks the saved initial against the PAYER. Payer 'MARY HENDERSON' is now refused (the control passes), but the same name in the reference still names 'J. Henderson' in full. At base the payer case was a card too.",
+    "should": "Refused: Mary is not J., wherever the name is printed.",
+    "where": "worker/src/documents.js:260 (linePoints: givenFits only on line.payer)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p8-initial-in-reference.test.mjs"
+   },
+   {
+    "harm": "wrong_record",
+    "proved": true,
+    "also_at_base": true,
+    "input": "(b) A stay for 'David Ho'. A transfer photo of 20.000,00 from payer 'DAVID HOFFMANN', reference 'ANZAHLUNG VILLA JULI'. The model calls find_stays 'David', then propose_payment. (c) The seeded 'James Smith'. A transfer of 4.500,00 from payer 'JAMES SMITH-JONES'.",
+    "happened": "(b) A card puts 20,000 on David Ho's stay. A two-letter surname is no name word (nameWords needs 3 letters), so 'David Ho' is 'named in full' by any David. givenFits then reads 'Ho' as an initial, which Hoffmann satisfies. The same holds for Ng, Li, Wu, Le. (c) A card puts 4,500 on James Smith's stay: 'SMITH-JONES' is two words, and 'smith' is one of them.",
+    "should": "Refused: Hoffmann is not Ho, and Smith-Jones is not Smith (or at least ask).",
+    "where": "worker/src/documents.js:189 (nameWords drops 2-letter surnames), :204 (initialsOf), :195 (namesInFull)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p4-borrowed-words.test.mjs"
+   },
+   {
+    "harm": "lost_record",
+    "proved": true,
+    "also_at_base": false,
+    "input": "Villa Sol chat: a statement photo with 300,00 paid out on 2026-11-20 to 'BOB JARDINERIA'. Its expense card waits. Can Roca chat: another statement photo with 300,00 paid out the same day to 'MARIA LIMPIEZAS' (reference 'LIMPIEZA CAN ROCA NOV'). The model proposes that expense.",
+    "happened": "Refused: 'A card for this same money (300.00 EUR paid out on 2026-11-20, Bob) is already waiting... Make no second card'. If the model writes nothing, the app tells him 'A card from this same document is already waiting', which is false. The new pending check matches any waiting expense card of the same amount and day, whoever the payee. The cleaner's bill is never entered. At base the second card is made, with a same-amount warning.",
+    "should": "A card for the cleaner's 300. Only the same line (the same payee or reference) counts as already waiting.",
+    "where": "worker/src/propose.js:977-983 (pend.find(p => p.patch.date === date))",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p9-same-amount-other-payee.test.mjs"
+   },
+   {
+    "harm": "other",
+    "proved": true,
+    "also_at_base": false,
+    "input": "The only Familie Brandt stay is in Casa Blanca (14-21 Aug 2027). A photo of a Brandt confirmation for Villa Sol, same dates, guests 6. The model asks 'Is this a new booking for the Brandts in Villa Sol?'. The owner answers 'No. But the Brandts in Casa Blanca are 8 guests now, not 6.' or 'No, that is a quote. The Brandts in Casa Blanca now pay 24,000 for their stay.' The model proposes an update of the Casa Blanca stay (guests 8, or rent 24000).",
+    "happened": "Both are refused by the new villa gate: 'This document is for Villa Sol... do not change or move it from this document. Change the stay in Villa Sol that the document is about'. That stay does not exist. He named Casa Blanca himself, but villaSaid only accepts the PRINTED villa. At base a card was made, but it also moved the stay to Villa Sol (worse in another way).",
+    "should": "A card for the Casa Blanca stay with only guests 8 (or rent 24,000), not moved. The carried photo should not attach to a change the owner makes explicitly to another villa's stay.",
+    "where": "worker/src/propose.js:199 (villa gate), :157-164 (stayDoc attaches when a DOC field is set)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p6-villa-gate.test.mjs"
+   },
+   {
+    "harm": "other",
+    "proved": true,
+    "also_at_base": true,
+    "input": "The only Henderson stay is James Henderson. Transfer photos from payer 'J M HENDERSON', 'J.M. HENDERSON' or 'HENDERSON J M'. The model looks up 'Henderson' and proposes the payment.",
+    "happened": "All 3 are refused ('neither names James Henderson'), while 'JM HENDERSON' gets the card. A two-letter 'JM' is read by its first letter only, but spaced initials require every initial to match a word of the saved name, so the middle initial M fails. The owner is asked needlessly about a plain bank shortening. At base all four are refused.",
+    "should": "A card: 'J M HENDERSON' is the same as the documented 'JM HENDERSON'.",
+    "where": "worker/src/documents.js:209 (partOfName: every printed initial must match)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p5-needless.test.mjs"
+   },
+   {
+    "harm": "other",
+    "proved": true,
+    "also_at_base": true,
+    "input": "The seeded Familie Müller stay is the only Müller stay. A transfer photo from payer 'HANS MUELLER' (SEPA payer names write ü as ue), reference 'MIETE CASA BLANCA JUNI'. The model looks up 'Müller' and proposes the payment.",
+    "happened": "Refused: 'neither names Familie Müller'. fold() turns ü into u, so 'mueller' is never 'muller'. For German guests the owner is asked about every transfer of this kind. By the same cause, sameName misses the twin check in stay create (propose.js:648).",
+    "should": "A card: Mueller is Müller (also oe for ö, ae for ä).",
+    "where": "worker/src/tools.js:9 (fold), worker/src/documents.js:190 (hasWord)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p5-needless.test.mjs"
+   },
+   {
+    "harm": "other",
+    "proved": true,
+    "also_at_base": true,
+    "input": "The only Henderson stay is James Henderson. An agency statement line from payer 'IBIZA LUXURY SL', reference 'HENDERSON J'. The model looks up 'Henderson' and proposes the payment.",
+    "happened": "Refused ('neither names James Henderson'). The same 'HENDERSON J' as the PAYER gets a card. partOfName, the rule for bank shortenings, is applied only to the payer, and agency statements put the guest in the reference.",
+    "should": "A card: the reference names the only Henderson stay as banks and agencies shorten it.",
+    "where": "worker/src/documents.js:261 (partOfName only on line.payer)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p5-needless.test.mjs"
+   },
+   {
+    "harm": "other",
+    "proved": true,
+    "also_at_base": true,
+    "input": "An agency statement with two lines of 9.000,00 on the same day: reference 'JAMES HENDERSON DEPOSITO' and reference 'ANNA SMITH DEPOSITO' (payer IBIZA LUXURY SL). The model looks up 'Anna Smith' and records 9000 on her stay first.",
+    "happened": "Refused: 'This money is from IBIZA LUXURY SL, reference JAMES HENDERSON DEPOSITO: neither names Anna Smith'. paymentDoc matches the card to the FIRST unused line of that amount, the Henderson line, so her line, which names her plainly, cannot be recorded until the Henderson card is stored. The refusal also gives the model the wrong reference.",
+    "should": "A card on Anna Smith's stay: choose the line of that amount that names the stay.",
+    "where": "worker/src/propose.js:291 (paymentDoc: lines.findIndex by amount only)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p10-equal-amounts.test.mjs"
+   },
+   {
+    "harm": "other",
+    "proved": true,
+    "also_at_base": true,
+    "input": "A guest saved surname first, 'Okafor, Daniel' (Casa Blanca, 11-18 Sept 2027, option). (a) A transfer from payer 'OKAFOR'. (b) A confirmation for 'Mr Okafor' on his exact dates and villa, CONFIRMED. The model looks up 'Okafor' and proposes the payment, or an update with set [].",
+    "happened": "(a) Refused: 'neither names Okafor, Daniel'. (b) Refused: 'is another guest: do not change it from this document'. The documented rule 'Mr Henderson is James Henderson' fails for any guest saved surname first, which is how Spanish forms and agency exports write names.",
+    "should": "A card in both cases: the surname alone fits his only stay.",
+    "where": "worker/src/documents.js:210 (partOfName, all[0] taken as the first name)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/p5-needless.test.mjs"
+   }
+  ],
+  "checked": "Round 2 problems: re-ran each with its own phrasing and with variants. Problems 2 to 11 are listed with their verdict below; problems 1, 4 and 12 to 16 were checked only as listed here. Everything ran against HEAD c2f23fe and against a base copy (77597c6) at /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/base.\n\nExisting tests: chat-photo-documents-review2, -review and -documents give 121 pass, 0 fail; chat-photo gives 7 pass.\n\nRound 2 fixes that held:\n- MA HENDERSON, M HENDERSON and MR OLIVER are refused.\n- CONFIRME LA LLEGADA and the other Spanish capitals are options.\n- 'Deposit of 9.000 € paid' is confirmed again.\n- 'the Riccis paid me the 12,000 directly' gets its card.\n- 'Yes' to a question naming two villas (C1) gets no card.\n- X1/X2: a check-in-only change gets one card with no house_id.\n- 'New Müller booking' is refused.\n- Payer MARY HENDERSON is refused for 'J. Henderson'.\n\nRound 2 fixes that held only in part:\n- D1 ('No' answers): see problem 3.\n- B3 ('another booking' wording): see problem 1.\n- F1 (initials in the name): see problem 7.\n- X1 (carried photo and a change to the other villa's stay): see problem 10.\n\nMatching that held:\n- An English title is asked about: 'MR AND MRS DUPONT' with two Dupont stays.\n- A family-level saved name ('Familie Müller', 'Familia García') still makes 'HR. MULLER' and 'D. GARCIA' ask in the seeded data.\n- 'A SMITH' and 'J SMITH' each pick the right seeded Smith.\n- Double Spanish surnames ('GARCIA LOPEZ', 'CARLOS GARCIA RUIZ') fit, and 'MARIA GARCIA' does not.\n- Two same-dated stays of one family with no villa read are asked about (bookingTwins).\n\nDocument text: never becomes the owner's words. The stored turn text is the owner's text only, the reading is kept apart, and the app's own voice is stripped (small capitals included).\n\nUnit probe of 46 name pairs: /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/final-review/documents/names-unit.mjs. All chat-level scripts are in the same folder.\n\nClean-up: the worktree is clean. I removed the copied tests/stack/.state again, and no review databases are left.\n\nAnswer to James's question: no, not done. Fix at least the first 5 before the next step."
+ },
+ "status": "being fixed"
+}

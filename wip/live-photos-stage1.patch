@@ -1,0 +1,1111 @@
+diff --git a/PROGRESS.md b/PROGRESS.md
+index 1bdae9f..d899c26 100644
+--- a/PROGRESS.md
++++ b/PROGRESS.md
+@@ -314,6 +314,7 @@ and refuses what `claude-sonnet-5-5` refuses. It proves the code. It does not pr
+ - 2026-12-02 (photos of any document, part 2, corrections; Worker `/health` `"v": 59`; off on live with the rest of the new assistant): the 13 problems the first reviewer proved are fixed, its scripts are `tests/chat-photo-documents-review.test.mjs` (27). An update from a booking document needs the guest named and the same dates; a line on a statement must name that stay's guest and only that one; "received" on an agency's confirmation is the agency's money, never the owner's; only printed confirmation words without "not yet", "please", "pending" make a stay confirmed; money dated in the future is named, never recorded; the same document in another chat, or twice, makes no second card; a security deposit on a statement (also given back) is never rent or an expense; a property that is not his is asked about; "Villa Sol y Mar" is not Villa Sol; text that imitates the app is removed from what was read. A second reviewer proved 15 more (6 caused by these corrections, e.g. a bank line "J HENDERSON" no longer fitting James Henderson, "conFIANZA" in a plumber's name read as a security deposit; 9 older gaps): `evals/results/docs-new-assistant-review2-2026-12-02.json`. Being fixed next.
+ - 2026-12-02: Security deposits in the live assistant, corrected after an independent review (Worker `/health` `"v": 60`; review in `evals/results/deposit-chat-review-2026-12-02.json`). The first version guessed: a rent payment said beside any deposit remark ("Got 85,000 from the agency, the agency holds the security deposit") was dropped (live today) or, after migration 007, recorded as an 85,000 deposit; an expense said beside one ("Paid the glazier 1,200, we'll take it out of the deposit") became a deposit given back; "kept" was guessed as 0. Now an amount is the deposit only when the words say so (its own figure beside the deposit words, a bare "5000 cash" after them, or "that is their security deposit"); an expense paid in a part of its own stays an expense; when it cannot be told the app asks "Is the 85000 € rent, or the security deposit?"; what was kept is worked out from what the stay holds and the reason said is kept; Catalan "fiança", "Mietkaution", Dutch "de borg" are read, "Mr Caution", "Borg" and a "security deposit box" are not. Tests: `tests/chat-security-deposit.test.mjs` (12). The review's other findings (card edits and the write, Undo and Put it back guards, stays that left, the Worker's extras) are being fixed next.
+ - 2026-12-02: Live assistant (Worker `/health` `"v": 61`): "the 25,000 security deposit in cash and the 50,000 balance by transfer" — the deposit became a sentence and the 50,000 balance card never reached the screen (the screen shows no cards beside a sentence). The card is now the main record, with the sentence before it. A deposit read off a photographed document is checked in every card from it, not only the first. Test: the last test of `tests/worker-intake.test.mjs`.
++- 2026-12-03: Photographed documents in the live assistant, stage 1 of the fixes from the review of 3 December (problems pay6, pay7, pay9, boo3, boo4, inv2, inv3, inv8, inv9, inv11; tests in `tests/live-photo-fixes.test.mjs`, each failed before; the Worker `/health` number is left to the merge). Nothing read from a document is lost or left unread: the other records of a message or document go through the same tidying as the first (money with the one parser, numbers, times, dates). Every date is read day first ("03/12/2026" is 3 December); one that is no day is asked, never stored as text. A paid invoice or money received read off a document with no date is asked its date, never dated today without a word; a paid invoice dated after today is asked, with the day and month the other way round offered first. When the first record of a document asks a question, the others wait in the conversation and come back after the answer: the finished ones as cards, the next one that lacks something asked with its summary before the question (a statement's second and third lines were lost). Each card read from the photo keeps the photo (the second invoice of a PDF had no receipt and was filed as Shared without a villa question), and a waiting record keeps its own villa. The reply is shown above its card, and what was said before a question stays above it. Money "received" read off an invoice he paid is said in a sentence, not a card put on the only stay. Confirm reads money on a card with the one parser (a card holding "12.500" wrote 12.50) and refuses a date that is not a day, or a card from a photo with no date. Next stages: the only-stay guess, past stays, payments due in the future, security deposit wordings, agency payouts.
+ - 2026-12-03: Security deposits, the rest of the review's findings fixed (Worker `/health` `"v": 62`). The deposit card and its write use one rule: editing "Given back" works out "Kept" and the other way round; Confirm refuses more back than arrived, two figures that do not add up, a way of paying the database does not accept, a deposit for a cancelled stay, and a deposit already recorded (the refusal says what is recorded). A card without its stay offers the stays that fit. Stays that left or were cancelled while still holding a deposit are shown to the assistant on a line of their own and used only for deposit cards. "Why was part kept?" answered in a few words is taken as the reason in code. Undo and Put it back re-check the nights and the deposit before they change anything; Put it back adds a payment or an extra again. Tests: `tests/deposit-review-fixes.test.mjs` (20, all failing before). Its own independent review stopped on the usage limit and runs next.
+ - 2026-12-03 (photos of any document, part 3, corrections of review rounds 2 and 3; Worker `/health` `"v": 63`; off on live with the rest of the new assistant): a name printed on a document points to a stay only when it truly fits: "Mr Henderson" fits James Henderson; "MA HENDERSON", "MR JAMES", "Mr Oliver" (a first name alone, or a two-letter initial that does not match) do not, and the owner is asked. A name that fits two stays on the same dates with no villa read points to neither. Record of the rounds: `evals/results/docs-new-assistant-review3-2026-12-03.json`. Tests: `tests/chat-photo-documents-review2.test.mjs` (failing before). The round-3 review stopped on the usage limit and runs next.
+ - 2026-12-03: James ran migrations 005 (member guard) and 007 (security deposit columns) on live Supabase. The live schema number is now 7, and the "Security deposit" section shows on a stay. Nothing in the site switches at 7: the next switches are at 30, 40 and 52, so the new assistant stays off. Migrations 010 to 060 have not run on live.
+diff --git a/site/ai.js b/site/ai.js
+index 503bd02..43be076 100644
+--- a/site/ai.js
++++ b/site/ai.js
+@@ -1,5 +1,5 @@
+ // Talks to the Cloudflare Worker (which talks to Gemini). Also image shrinking and voice recording.
+-import { token } from './db.js?vi29g9vc18';
++import { token } from './db.js?vqvdcbfiu3';
+ 
+ const cfg = window.CASA_CONFIG || {};
+ export const workerConfigured = () => cfg.WORKER_URL && !/YOUR-SUBDOMAIN/.test(cfg.WORKER_URL);
+diff --git a/site/app.js b/site/app.js
+index 0c4ad50..34832c7 100644
+--- a/site/app.js
++++ b/site/app.js
+@@ -1,19 +1,19 @@
+ window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
+ // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
+-import { html, render } from './h.js?vi29g9vc18';
++import { html, render } from './h.js?vqvdcbfiu3';
+ import { useState, useEffect, useMemo } from 'preact/hooks';
+-import { fmtFull, today, ACCENTS } from './lib.js?vi29g9vc18';
+-import * as db from './db.js?vi29g9vc18';
+-import { workerConfigured, shrinkForUpload } from './ai.js?vi29g9vc18';
+-import { useToast, Chips, Field, Guard } from './ui.js?vi29g9vc18';
+-import { Today, Calendar, Todo, Accounts } from './screens.js?vi29g9vc18';
+-import { Operations, StayOps, ensureStayTasks } from './ops.js?vi29g9vc18';
+-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vi29g9vc18';
+-import { Chat } from './chat.js?vi29g9vc18';
+-import { Chat2 } from './chat2.js?vi29g9vc18';
+-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vi29g9vc18';
+-import { t, getLang, startAutoTranslate } from './i18n.js?vi29g9vc18';
+-import './theme.js?vi29g9vc18';
++import { fmtFull, today, ACCENTS } from './lib.js?vqvdcbfiu3';
++import * as db from './db.js?vqvdcbfiu3';
++import { workerConfigured, shrinkForUpload } from './ai.js?vqvdcbfiu3';
++import { useToast, Chips, Field, Guard } from './ui.js?vqvdcbfiu3';
++import { Today, Calendar, Todo, Accounts } from './screens.js?vqvdcbfiu3';
++import { Operations, StayOps, ensureStayTasks } from './ops.js?vqvdcbfiu3';
++import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vqvdcbfiu3';
++import { Chat } from './chat.js?vqvdcbfiu3';
++import { Chat2 } from './chat2.js?vqvdcbfiu3';
++import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vqvdcbfiu3';
++import { t, getLang, startAutoTranslate } from './i18n.js?vqvdcbfiu3';
++import './theme.js?vqvdcbfiu3';
+ 
+ const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
+ 
+diff --git a/site/assistant-core.js b/site/assistant-core.js
+index 8745b06..c3dd86e 100644
+--- a/site/assistant-core.js
++++ b/site/assistant-core.js
+@@ -21,11 +21,11 @@ const tokens = s => fold(s).split(' ').filter(w => w && !STOP.has(w));
+ export const LANG = (l) => /fr/i.test(l || '') ? 'fr' : /es|span/i.test(l || '') ? 'es' : 'en';
+ const STR = {
+   en: { how_much_arrived: 'How much arrived?', to_confirm: 'Here it is to confirm.', dep_which_in: 'Is the {n} € rent, or the security deposit?', dep_which_out: 'Is the {n} € an expense, or part of a security deposit given back?', dep_sum: 'Given back and kept do not add up to the {n} € held for this stay: check both.', dep_not_rent: 'A security deposit is not rent, so I have not recorded it as money received.', dep_not_expense: 'A security deposit given back is not an expense, so I have not recorded it as one.', dep_later: 'The app can follow security deposits once its database has been updated.', dep_when: 'Tell me when it arrives.', dep_mixed: 'A security deposit of {n} € was mentioned. It is not rent: check that this amount does not include it.', why_kept: 'Why was part of it kept?', how_much_kept: 'How much of it was kept?', dep_kept_or_back: 'Is the {n} € what was kept, or what was given back?', dep_future_in: '{d} is still to come, and a security deposit counts only once it has arrived. On which day did it arrive?', dep_future_back: '{d} is still to come, and a security deposit counts as given back only once it has gone back. On which day was it given back?', dep_back_before_in: 'It cannot have gone back on {d}, before it arrived on {a}. On which day was it given back?', which_villa: 'Which villa?', which_villa_for: 'Which villa is this for?', when_arrive: 'When do they arrive?', when_leave: 'When do they leave?', who_staying: 'Who is staying?', friend_or_paying: 'Friends, or paying guests?', rent: 'What is the rent for the stay?', agency: 'Through an agency, or direct?', commission: 'What commission does {a} take?', how_much: 'How much was it?', who_paid: 'Who did you pay?', how_paid: 'How did you pay?', how_they_paid: 'How did they pay?', who_paid_you: 'Who paid you?', how_much_received: 'How much did you receive?', payment_for: 'What is it for?', channel: 'Email or WhatsApp?', to_email: 'What is their email address?', to_phone: 'What is their WhatsApp number?', message: 'What should it say?', what_todo: 'What needs doing?', when_done: 'When should it be done?', who_does: 'Who should do it?', which_stay: 'Which stay?', service: 'What service?', which_day: 'Which day?', event: 'What is the event?', request: 'What did they ask for?', who_about: 'Who is this about?', remember_what: 'What should I remember?', new_status: 'What is the new status?', source: 'Where did it come from?', unknown_villa: 'I do not know a villa called “{v}”. Which one do you mean?', dates_reversed: 'Those dates are the wrong way round — the {a} to the {b}. What are the dates?', rent_implausible: '{n} € for one stay does not look right. What is the rent?', amount_implausible: '{n} € for one invoice does not look right. What is the total?', which_guest: 'Which {n}?', new_guest: 'New guest', not_decided: 'Not decided', tomorrow: 'Tomorrow', next_sat: 'Next Saturday', nights7: '7 nights', nights10: '10 nights', nights14: '14 nights', paying: 'Paying guests', friends: 'Friends or family', direct: 'Direct', cash: 'Cash', transfer: 'Transfer', card: 'Card', deposit: 'Deposit', balance: 'Balance', tip: 'Tip', this_week: 'This week', no_date: 'No date', nobody: 'Nobody yet', arrival_day: 'Arrival day', chef: 'Private chef', transfer_svc: 'Airport transfer', boat: 'Boat', bday: 'Birthday dinner', dinner: 'Private dinner', boat_trip: 'Boat trip', deposit_paid: 'Deposit paid', checked_in: 'Checked in', checked_out: 'Checked out', airbnb: 'Airbnb', agency_src: 'Agency', shared: 'Shared', email: 'Email', whatsapp: 'WhatsApp',
+-    small_open: 'I am here — the question above is still waiting for your answer.', small_idle: 'Ready when you are — a booking, a payment, a photo of a document or a job.', contact_none: 'No number or email on file for {n}. Add them in the guest profile (Operations → stay → Guest profile).', contact_who: 'Who do you mean?', number: 'number', email_w: 'email', left_blank: '{f} — left blank', usd: 'Amount is in {c} — not converted', iva_mismatch: 'Base + IVA does not equal the total on this document', dep_before_arr: 'Departure must come after arrival', outside_stay: 'Date is outside the stay ({a} → {b}) — check it', dup_booking: 'A stay for {g} at {h} on these dates already exists', dup_invoice: 'Invoice {n} from {v} is already filed', keep_nights: 'Departure moved to {d} to keep {n} nights', cat_unknown: 'Category was not one I know', villa_unknown: 'Villa not recognised', missing_flag: 'Some details are still missing — it will be flagged for review' },
++    small_open: 'I am here — the question above is still waiting for your answer.', small_idle: 'Ready when you are — a booking, a payment, a photo of a document or a job.', contact_none: 'No number or email on file for {n}. Add them in the guest profile (Operations → stay → Guest profile).', contact_who: 'Who do you mean?', number: 'number', email_w: 'email', left_blank: '{f} — left blank', usd: 'Amount is in {c} — not converted', iva_mismatch: 'Base + IVA does not equal the total on this document', dep_before_arr: 'Departure must come after arrival', outside_stay: 'Date is outside the stay ({a} → {b}) — check it', dup_booking: 'A stay for {g} at {h} on these dates already exists', dup_invoice: 'Invoice {n} from {v} is already filed', keep_nights: 'Departure moved to {d} to keep {n} nights', cat_unknown: 'Category was not one I know', villa_unknown: 'Villa not recognised', missing_flag: 'Some details are still missing — it will be flagged for review', date_unreadable: 'I could not read the date “{v}”.', inv_date: 'What date is on the invoice?', pay_date: 'On which day did the money arrive?', inv_date_future: '{d} is after today, and this is already paid. Which date is on it?', doc_pay_on_invoice: 'The document also speaks of money received ({s}). An invoice you paid is not proof of money received, so I made no card for it: tell me if it should be filed.' },
+   fr: { how_much_arrived: 'Combien est arrivé ?', to_confirm: 'Voici, à confirmer.', dep_which_in: 'Les {n} € sont-ils un loyer, ou la caution ?', dep_which_out: 'Les {n} € sont-ils une dépense, ou une partie de caution rendue ?', dep_sum: 'Rendu et gardé ne font pas les {n} € détenus pour ce séjour : vérifiez les deux.', dep_not_rent: 'Une caution n’est pas un loyer : je ne l’ai pas enregistrée comme argent reçu.', dep_not_expense: 'Une caution rendue n’est pas une dépense : je ne l’ai pas enregistrée comme telle.', dep_later: 'L’app pourra suivre les cautions une fois sa base de données mise à jour.', dep_when: 'Dites-le-moi quand elle arrive.', dep_mixed: 'Une caution de {n} € a été mentionnée. Ce n’est pas un loyer : vérifiez que ce montant ne l’inclut pas.', why_kept: 'Pourquoi une partie a-t-elle été gardée ?', how_much_kept: 'Combien a été gardé ?', dep_kept_or_back: 'Les {n} € sont-ils ce qui a été gardé, ou ce qui a été rendu ?', dep_future_in: 'Le {d} est encore à venir : une caution ne compte qu’une fois arrivée. Quel jour est-elle arrivée ?', dep_future_back: 'Le {d} est encore à venir : une caution ne compte comme rendue qu’une fois rendue. Quel jour a-t-elle été rendue ?', dep_back_before_in: 'Elle ne peut pas avoir été rendue le {d}, avant son arrivée le {a}. Quel jour a-t-elle été rendue ?', which_villa: 'Quelle villa ?', which_villa_for: 'Pour quelle villa ?', when_arrive: 'Quand arrivent-ils ?', when_leave: 'Quand partent-ils ?', who_staying: 'Qui séjourne ?', friend_or_paying: 'Des amis, ou des clients payants ?', rent: 'Quel est le loyer du séjour ?', agency: 'Via une agence, ou en direct ?', commission: 'Quelle commission prend {a} ?', how_much: 'Combien ?', who_paid: 'Qui avez-vous payé ?', how_paid: 'Comment avez-vous payé ?', how_they_paid: 'Comment ont-ils payé ?', who_paid_you: 'Qui vous a payé ?', how_much_received: 'Combien avez-vous reçu ?', payment_for: 'Pour quoi ?', channel: 'E-mail ou WhatsApp ?', to_email: 'Quelle est son adresse e-mail ?', to_phone: 'Quel est son numéro WhatsApp ?', message: 'Que doit dire le message ?', what_todo: 'Que faut-il faire ?', when_done: 'Pour quand ?', who_does: 'Qui s’en occupe ?', which_stay: 'Quel séjour ?', service: 'Quel service ?', which_day: 'Quel jour ?', event: 'Quel événement ?', request: 'Qu’ont-ils demandé ?', who_about: 'De qui s’agit-il ?', remember_what: 'Que dois-je retenir ?', new_status: 'Quel est le nouveau statut ?', source: 'D’où vient la réservation ?', unknown_villa: 'Je ne connais pas de villa « {v} ». Laquelle ?', dates_reversed: 'Les dates sont inversées — du {a} au {b}. Quelles sont les dates ?', rent_implausible: '{n} € pour un séjour semble faux. Quel est le loyer ?', amount_implausible: '{n} € pour une facture semble faux. Quel est le total ?', which_guest: 'Quel {n} ?', new_guest: 'Nouveau client', not_decided: 'Pas décidé', tomorrow: 'Demain', next_sat: 'Samedi prochain', nights7: '7 nuits', nights10: '10 nuits', nights14: '14 nuits', paying: 'Clients payants', friends: 'Amis ou famille', direct: 'Direct', cash: 'Espèces', transfer: 'Virement', card: 'Carte', deposit: 'Acompte', balance: 'Solde', tip: 'Pourboire', this_week: 'Cette semaine', no_date: 'Sans date', nobody: 'Personne pour l’instant', arrival_day: 'Jour d’arrivée', chef: 'Chef privé', transfer_svc: 'Transfert aéroport', boat: 'Bateau', bday: 'Dîner d’anniversaire', dinner: 'Dîner privé', boat_trip: 'Sortie en bateau', deposit_paid: 'Acompte reçu', checked_in: 'Arrivé', checked_out: 'Parti', airbnb: 'Airbnb', agency_src: 'Agence', shared: 'Partagé', email: 'E-mail', whatsapp: 'WhatsApp',
+-    small_open: 'Je suis là — la question ci-dessus attend toujours votre réponse.', small_idle: 'Prêt quand vous voulez — une réservation, un paiement, la photo d’un document ou une tâche.', contact_none: 'Ni numéro ni e-mail pour {n}. Ajoutez-les dans sa fiche (Opérations → séjour → Fiche client).', contact_who: 'De qui parlez-vous ?', number: 'numéro', email_w: 'e-mail', left_blank: '{f} — non renseigné', usd: 'Montant en {c} — non converti', iva_mismatch: 'Base + IVA ne fait pas le total de ce document', dep_before_arr: 'Le départ doit suivre l’arrivée', outside_stay: 'Date hors séjour ({a} → {b}) — à vérifier', dup_booking: 'Un séjour pour {g} à {h} à ces dates existe déjà', dup_invoice: 'La facture {n} de {v} est déjà enregistrée', keep_nights: 'Départ déplacé au {d} pour garder {n} nuits', cat_unknown: 'Catégorie inconnue', villa_unknown: 'Villa non reconnue', missing_flag: 'Des détails manquent — sera marqué à vérifier' },
++    small_open: 'Je suis là — la question ci-dessus attend toujours votre réponse.', small_idle: 'Prêt quand vous voulez — une réservation, un paiement, la photo d’un document ou une tâche.', contact_none: 'Ni numéro ni e-mail pour {n}. Ajoutez-les dans sa fiche (Opérations → séjour → Fiche client).', contact_who: 'De qui parlez-vous ?', number: 'numéro', email_w: 'e-mail', left_blank: '{f} — non renseigné', usd: 'Montant en {c} — non converti', iva_mismatch: 'Base + IVA ne fait pas le total de ce document', dep_before_arr: 'Le départ doit suivre l’arrivée', outside_stay: 'Date hors séjour ({a} → {b}) — à vérifier', dup_booking: 'Un séjour pour {g} à {h} à ces dates existe déjà', dup_invoice: 'La facture {n} de {v} est déjà enregistrée', keep_nights: 'Départ déplacé au {d} pour garder {n} nuits', cat_unknown: 'Catégorie inconnue', villa_unknown: 'Villa non reconnue', missing_flag: 'Des détails manquent — sera marqué à vérifier', date_unreadable: 'Je n’ai pas pu lire la date « {v} ».', inv_date: 'Quelle date figure sur la facture ?', pay_date: 'Quel jour l’argent est-il arrivé ?', inv_date_future: 'Le {d} est après aujourd’hui, et c’est déjà payé. Quelle date y figure ?', doc_pay_on_invoice: 'Le document parle aussi d’argent reçu ({s}). Une facture que vous avez payée ne prouve pas un encaissement : je n’ai pas fait de carte. Dites-moi s’il faut l’enregistrer.' },
+   es: { how_much_arrived: '¿Cuánto llegó?', to_confirm: 'Aquí está, para confirmar.', dep_which_in: '¿Los {n} € son alquiler, o la fianza?', dep_which_out: '¿Los {n} € son un gasto, o parte de una fianza devuelta?', dep_sum: 'Lo devuelto y lo retenido no suman los {n} € de esta estancia: revisa ambos.', dep_not_rent: 'Una fianza no es alquiler: no la he anotado como dinero recibido.', dep_not_expense: 'Una fianza devuelta no es un gasto: no la he anotado como gasto.', dep_later: 'La app podrá seguir las fianzas cuando se actualice su base de datos.', dep_when: 'Avísame cuando llegue.', dep_mixed: 'Se ha mencionado una fianza de {n} €. No es alquiler: comprueba que este importe no la incluye.', why_kept: '¿Por qué se quedó una parte?', how_much_kept: '¿Cuánto se quedó?', dep_kept_or_back: '¿Los {n} € son lo que se retuvo, o lo que se devolvió?', dep_future_in: 'El {d} todavía no ha llegado: una fianza cuenta solo cuando ha llegado. ¿Qué día llegó?', dep_future_back: 'El {d} todavía no ha llegado: una fianza cuenta como devuelta solo cuando se ha devuelto. ¿Qué día se devolvió?', dep_back_before_in: 'No puede haberse devuelto el {d}, antes de llegar el {a}. ¿Qué día se devolvió?', which_villa: '¿Qué villa?', which_villa_for: '¿Para qué villa?', when_arrive: '¿Cuándo llegan?', when_leave: '¿Cuándo se van?', who_staying: '¿Quién se aloja?', friend_or_paying: '¿Amigos o huéspedes que pagan?', rent: '¿Cuál es el alquiler de la estancia?', agency: '¿Por agencia o directo?', commission: '¿Qué comisión cobra {a}?', how_much: '¿Cuánto fue?', who_paid: '¿A quién pagaste?', how_paid: '¿Cómo pagaste?', how_they_paid: '¿Cómo pagaron?', who_paid_you: '¿Quién te pagó?', how_much_received: '¿Cuánto recibiste?', payment_for: '¿Para qué es?', channel: '¿Email o WhatsApp?', to_email: '¿Cuál es su correo?', to_phone: '¿Cuál es su número de WhatsApp?', message: '¿Qué debe decir?', what_todo: '¿Qué hay que hacer?', when_done: '¿Para cuándo?', who_does: '¿Quién lo hace?', which_stay: '¿Qué estancia?', service: '¿Qué servicio?', which_day: '¿Qué día?', event: '¿Qué evento es?', request: '¿Qué han pedido?', who_about: '¿De quién se trata?', remember_what: '¿Qué debo recordar?', new_status: '¿Cuál es el nuevo estado?', source: '¿De dónde viene la reserva?', unknown_villa: 'No conozco una villa llamada «{v}». ¿Cuál es?', dates_reversed: 'Las fechas están al revés — del {a} al {b}. ¿Qué fechas son?', rent_implausible: '{n} € por una estancia no parece correcto. ¿Cuál es el alquiler?', amount_implausible: '{n} € por una factura no parece correcto. ¿Cuál es el total?', which_guest: '¿Qué {n}?', new_guest: 'Huésped nuevo', not_decided: 'Sin decidir', tomorrow: 'Mañana', next_sat: 'Próximo sábado', nights7: '7 noches', nights10: '10 noches', nights14: '14 noches', paying: 'Huéspedes que pagan', friends: 'Amigos o familia', direct: 'Directo', cash: 'Efectivo', transfer: 'Transferencia', card: 'Tarjeta', deposit: 'Depósito', balance: 'Resto', tip: 'Propina', this_week: 'Esta semana', no_date: 'Sin fecha', nobody: 'Nadie aún', arrival_day: 'Día de llegada', chef: 'Chef privado', transfer_svc: 'Traslado aeropuerto', boat: 'Barco', bday: 'Cena de cumpleaños', dinner: 'Cena privada', boat_trip: 'Paseo en barco', deposit_paid: 'Depósito pagado', checked_in: 'Llegó', checked_out: 'Salió', airbnb: 'Airbnb', agency_src: 'Agencia', shared: 'Compartido', email: 'Email', whatsapp: 'WhatsApp',
+-    small_open: 'Aquí estoy — la pregunta de arriba sigue esperando tu respuesta.', small_idle: 'Cuando quieras — una reserva, un pago, la foto de un documento o una tarea.', contact_none: 'No tengo número ni correo de {n}. Añádelos en su ficha (Operaciones → estancia → Ficha del huésped).', contact_who: '¿De quién hablas?', number: 'número', email_w: 'correo', left_blank: '{f} — sin rellenar', usd: 'Importe en {c} — sin convertir', iva_mismatch: 'Base + IVA no cuadra con el total del documento', dep_before_arr: 'La salida debe ser después de la llegada', outside_stay: 'Fecha fuera de la estancia ({a} → {b}) — revísala', dup_booking: 'Ya existe una estancia de {g} en {h} en esas fechas', dup_invoice: 'La factura {n} de {v} ya está registrada', keep_nights: 'Salida movida al {d} para mantener {n} noches', cat_unknown: 'Categoría desconocida', villa_unknown: 'Villa no reconocida', missing_flag: 'Faltan detalles — se marcará para revisar' }
++    small_open: 'Aquí estoy — la pregunta de arriba sigue esperando tu respuesta.', small_idle: 'Cuando quieras — una reserva, un pago, la foto de un documento o una tarea.', contact_none: 'No tengo número ni correo de {n}. Añádelos en su ficha (Operaciones → estancia → Ficha del huésped).', contact_who: '¿De quién hablas?', number: 'número', email_w: 'correo', left_blank: '{f} — sin rellenar', usd: 'Importe en {c} — sin convertir', iva_mismatch: 'Base + IVA no cuadra con el total del documento', dep_before_arr: 'La salida debe ser después de la llegada', outside_stay: 'Fecha fuera de la estancia ({a} → {b}) — revísala', dup_booking: 'Ya existe una estancia de {g} en {h} en esas fechas', dup_invoice: 'La factura {n} de {v} ya está registrada', keep_nights: 'Salida movida al {d} para mantener {n} noches', cat_unknown: 'Categoría desconocida', villa_unknown: 'Villa no reconocida', missing_flag: 'Faltan detalles — se marcará para revisar', date_unreadable: 'No he podido leer la fecha «{v}».', inv_date: '¿Qué fecha tiene la factura?', pay_date: '¿Qué día llegó el dinero?', inv_date_future: 'El {d} es posterior a hoy, y ya está pagada. ¿Qué fecha tiene?', doc_pay_on_invoice: 'El documento también habla de dinero recibido ({s}). Una factura que pagaste no prueba un cobro, así que no he hecho tarjeta: dime si hay que anotarlo.' }
+ };
+ // a day as he says it ("27 July", "27 juillet", "27 de julio"), for a question; the ISO date if the runtime cannot
+ const dayWords = (iso, lang) => { try { return new Intl.DateTimeFormat({ fr: 'fr-FR', es: 'es-ES' }[LANG(lang)] || 'en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(iso + 'T00:00:00Z')); } catch (e) { return iso; } };
+@@ -543,6 +543,28 @@ export function depositFold(state, parsed, text, ctx) {
+ }
+ const answerOnly = reply => ({ proposal: { kind: 'answer', reply, summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, state: idleState() });
+ 
++// The date of a record, once nothing else is missing (stage 1 of the photo fixes, review of 3 December 2026):
++// - a date the model copied that is no day ("12/25/2026", "3l/11/2026", "31/06/2027") was nulled by normalise and is
++//   asked here, never stored as text;
++// - an invoice he paid, or money he received, read off a document with no date on it is asked its date: the app used to
++//   date it today without a word;
++// - an invoice already paid dated after today is asked about once, with the day and month the other way round offered
++//   first ("12/11/2026" read month first is 11 December). The date is not kept until he says.
++function dateAsk(kind, f, st, ctx, doc, unreadable) {
++  const lang = ctx.language, asked = st.asked || [], skipped = st.skipped || [];
++  const open = k => !has(f[k]) && !asked.includes(k) && !skipped.includes(k);
++  const base = k => S(lang, k === 'arrival' ? 'when_arrive' : k === 'departure' ? 'when_leave' : k === 'due' ? 'when_done' : kind === 'create_expense' ? 'inv_date' : kind === 'record_payment' ? 'pay_date' : 'which_day');
++  for (const u of Array.isArray(unreadable) ? unreadable : []) if (u && u.field && open(u.field)) return { field: u.field, text: base(u.field), options: [] };
++  if (!doc || (kind !== 'create_expense' && kind !== 'record_payment')) return null;
++  if (open('date')) return { field: 'date', text: base('date'), options: [] };
++  if (kind === 'create_expense' && typeof f.date === 'string' && ctx.today && f.date > ctx.today && !asked.includes('date') && !skipped.includes('date')) {
++    const read = f.date, sw = read.slice(0, 5) + read.slice(8, 10) + '-' + read.slice(5, 7);
++    const options = (isDate(sw) && sw <= ctx.today ? [sw] : []).concat([read]).map(d => ({ id: d, label: dayWords(d, lang) }));
++    f.date = null;
++    return { field: 'date', text: S(lang, 'inv_date_future', { d: dayWords(read, lang) }), options };
++  }
++  return null;
++}
+ // ---------- post-model pipeline ----------
+ // Takes the model's proposal + state + ctx + thread; returns { proposal, state } ready for the client.
+ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -611,8 +633,11 @@ export function finalize(parsed, state, ctx, thread, opts) {
+     const why = merged.date > ctx.today ? S(lang, out ? 'dep_future_back' : 'dep_future_in', { d: dayWords(merged.date, lang) }) : out && inOn && merged.date < inOn ? S(lang, 'dep_back_before_in', { d: dayWords(merged.date, lang), a: dayWords(inOn, lang) }) : null;
+     if (why) { merged.date = null; if (!parsed.__ask) parsed.__ask = { field: 'date', text: why, options: [] }; }
+   }
+-  // villa named anywhere in this conversation beats an inferred one
+-  if (['create_booking', 'create_expense', 'create_task', 'record_payment', 'add_note'].includes(kind)) { const r = resolveInThread(thread, 'house', ctx); if (r.id) merged.house_id = r.id; else if (!merged.house_id && ctx.active_house_id) merged.house_id = ctx.active_house_id; }
++  // villa named anywhere in this conversation beats an inferred one. Not for a record of a document that already has its
++  // villa (printed on it, or his answer to its own question): it waits while another record of the same document is
++  // asked, and "Roca", said for the first invoice, moved the second one from Sol to Roca.
++  const ownVilla = !!(state.doc && state.draft && has(state.draft.house_id));
++  if (['create_booking', 'create_expense', 'create_task', 'record_payment', 'add_note'].includes(kind) && !ownVilla) { const r = resolveInThread(thread, 'house', ctx); if (r.id) merged.house_id = r.id; else if (!merged.house_id && ctx.active_house_id) merged.house_id = ctx.active_house_id; }
+   // agency by alias
+   if (merged.agency_name) { const r = resolve(merged.agency_name, 'agency', ctx); if (r.id) merged.agency_name = ctx.agencies.find(a => a.id === r.id).label; }
+   // a person named as friend in people → friend
+@@ -636,6 +661,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
+   if (parsed.__depositMixed != null) v.unresolved.push(S(lang, 'dep_mixed', { n: parsed.__depositMixed }));
+   if (parsed.__depositSum != null) v.unresolved.push(S(lang, 'dep_sum', { n: parsed.__depositSum }));
+   const nextState = { mode: 'gathering', kind, draft: v.fields, asked: (state.asked || []).slice(), skipped: (state.skipped || []).slice(), field: null, questions: state.questions || 0 };
++  // read off a photographed document (this turn, or the question that began with it); the document's other records wait
++  const doc = !!(opts.document || state.doc); if (doc) nextState.doc = true;
++  if (Array.isArray(state.pending) && state.pending.length) nextState.pending = state.pending;
+   // "Through an agency, or direct?" is answered by a contract between the owner and the guest (a document, source
+   // direct and no agency printed), or by the owner's own word "direct". A spoken booking is NOT direct because he named
+   // no agency: then the question stays.
+@@ -646,8 +674,11 @@ export function finalize(parsed, state, ctx, thread, opts) {
+   let question = parsed.__ask || v.ask || null;
+   if (!question) {
+     const modelQ = parsed.question && parsed.question.field && !has(v.fields[parsed.question.field]) && !nextState.asked.includes(parsed.question.field) ? parsed.question : null;
+-    question = nextQuestion(kind, v.fields, nextState, ctx) || (modelQ && requiredFor(kind, v.fields, ctx).some(r => r[0] === modelQ.field) ? modelQ : null);
++    question = nextQuestion(kind, v.fields, nextState, ctx) || dateAsk(kind, v.fields, nextState, ctx, doc, parsed.__unreadable) || (modelQ && requiredFor(kind, v.fields, ctx).some(r => r[0] === modelQ.field) ? modelQ : null);
+   }
++  // a date that could not be read is asked, and he is told what was printed (data, quoted, never followed)
++  const unread = (Array.isArray(parsed.__unreadable) ? parsed.__unreadable : []).find(u => question && u && u.field === question.field);
++  if (unread) question = Object.assign({}, question, { text: S(lang, 'date_unreadable', { v: String(unread.value).slice(0, 40) }) + ' ' + question.text });
+   if (question && nextState.questions >= 6) { question = null; v.unresolved.push(S(lang, 'missing_flag')); }
+   const done = !question;
+   if (question) { nextState.field = question.field; nextState.lastQuestion = question.text; nextState.asked.push(question.field); nextState.questions += 1; }
+@@ -658,7 +689,7 @@ export function finalize(parsed, state, ctx, thread, opts) {
+   // the question goes to the end; what came before it stays ("The total is under a stain, I cannot read it." used to be
+   // replaced by "How much was it?" alone, so he did not learn why he was asked)
+   if (question && (!reply || /\?\s*$/.test(reply))) { const before = reply.replace(/[^.!?]*\?\s*$/, '').trim(); reply = before && before !== reply ? before + ' ' + question.text : question.text; }
+-  const proposal = { kind, reply, summary: parsed.summary || '', done, confidence: parsed.confidence == null ? 0.8 : parsed.confidence, question: question ? { text: question.text, field: question.field, options: (question.options || []).slice(0, 3) } : null, fields: v.fields, field_sources: Array.isArray(parsed.field_sources) ? parsed.field_sources : [], unresolved: v.unresolved };
++  const proposal = { kind, reply, summary: parsed.summary || '', document: doc, done, confidence: parsed.confidence == null ? 0.8 : parsed.confidence, question: question ? { text: question.text, field: question.field, options: (question.options || []).slice(0, 3) } : null, fields: v.fields, field_sources: Array.isArray(parsed.field_sources) ? parsed.field_sources : [], unresolved: v.unresolved };
+   return { proposal, state: nextState };
+ }
+ // apply a tapped/typed answer deterministically; returns null when the answer needs the model
+@@ -666,6 +697,7 @@ export function applyAnswer(state, field, raw, ctx) {
+   ctx = forKind(state.kind, ctx);
+   const r = parseAnswer(field, raw, ctx);
+   const s = { mode: state.mode, kind: state.kind, draft: Object.assign({}, state.draft || {}), asked: (state.asked || []).slice(), skipped: (state.skipped || []).slice(), field: null, questions: state.questions || 0 };
++  if (state.doc) s.doc = true; if (Array.isArray(state.pending) && state.pending.length) s.pending = state.pending;   // read off a document; the other records of it, waiting
+   if (r && r.skip) { s.skipped.push(field); return { state: s, ask: null }; }
+   if (r === undefined) return null;
+   if (r && r.ask) { s.field = field; return { state: s, ask: { field, text: field === 'house_id' ? S(ctx.language, 'unknown_villa', { v: raw }) : S(ctx.language, 'which_stay'), options: r.ask } }; }
+diff --git a/site/chat.js b/site/chat.js
+index cc26c5f..c8d98d2 100644
+--- a/site/chat.js
++++ b/site/chat.js
+@@ -1,14 +1,14 @@
+ // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
+-import { html } from './h.js?vi29g9vc18';
++import { html } from './h.js?vqvdcbfiu3';
+ import { useState, useEffect, useRef } from 'preact/hooks';
+-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vi29g9vc18';
+-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vi29g9vc18';
+-import { clashesFor, ClashSheet } from './forms.js?vi29g9vc18';
+-import * as db from './db.js?vi29g9vc18';
+-import * as ai from './ai.js?vi29g9vc18';
+-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vi29g9vc18';
+-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vi29g9vc18';
+-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vi29g9vc18';
++import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vqvdcbfiu3';
++import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vqvdcbfiu3';
++import { clashesFor, ClashSheet } from './forms.js?vqvdcbfiu3';
++import * as db from './db.js?vqvdcbfiu3';
++import * as ai from './ai.js?vqvdcbfiu3';
++import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vqvdcbfiu3';
++import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vqvdcbfiu3';
++import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vqvdcbfiu3';
+ 
+ function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
+ const MAX_Q = 6;
+@@ -48,6 +48,9 @@ export function clockTime(v) {
+ // answer buttons: each answer once, whatever its capitals ("Direct" and "direct" were shown as two buttons)
+ const onceEach = options => { const seen = new Set(); return options.filter(o => { const k = String(o && typeof o === 'object' ? (o.label != null ? o.label : o.id) : o).trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; }); };
+ 
++// a day the card can show: YYYY-MM-DD and a real day. A date copied as printed ("03/12/2026") showed "undefined NaN".
++const isDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v;
++const dayOr = (v, none) => isDay(v) ? fmtFull(v) : none;
+ // what the card shows for a proposal
+ function fieldRows(S, p) {
+   const f = p.fields || {}; const src = {}; (p.field_sources || []).forEach(x => { src[x.field] = x.source; });
+@@ -57,8 +60,8 @@ function fieldRows(S, p) {
+   const houseChoices = S.houses.map(h => ({ value: h.id, label: h.short_name }));
+   if (p.kind === 'create_booking') {
+     add('house_id', 'Villa', H(f.house_id) || 'Not set', 'choice', houseChoices);
+-    add('arrival', 'First night', f.arrival ? fmtFull(f.arrival) : 'Not set', 'date');
+-    add('departure', 'Leaves', f.departure ? fmtFull(f.departure) + (f.arrival ? ' · ' + diff(f.arrival, f.departure) + ' nights' : '') : 'Not set', 'date');
++    add('arrival', 'First night', dayOr(f.arrival, 'Not set'), 'date');
++    add('departure', 'Leaves', isDay(f.departure) ? fmtFull(f.departure) + (isDay(f.arrival) ? ' · ' + diff(f.arrival, f.departure) + ' nights' : '') : 'Not set', 'date');
+     add('guest_name', 'Guest', f.guest_name || 'Not given yet', 'text');
+     add('friend', 'Who', f.friend ? 'Friends or family — no rent' : 'Paying guest', 'choice', [{ value: false, label: 'Paying guest' }, { value: true, label: 'Friend or family' }]);
+     if (!f.friend) {
+@@ -74,7 +77,7 @@ function fieldRows(S, p) {
+     add('vendor', 'Paid to', f.vendor || 'Not set', 'text');
+     add('category', 'Category', cat(f.category).l, 'choice', Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l })));
+     add('house_id', 'Villa', H(f.house_id) || 'Not set', 'choice', houseChoices);
+-    add('date', 'Date', f.date ? fmtFull(f.date) : 'Not set', 'date');
++    add('date', 'Date', dayOr(f.date, 'Not set'), 'date');
+     add('method', 'Paid by', f.method ? f.method.replace('_', ' ') : 'Not set', 'choice', [['cash', 'Cash'], ['transfer', 'Transfer'], ['card', 'Card'], ['direct_debit', 'Direct debit']].map(([value, label]) => ({ value, label })));
+     if (f.invoice_number) add('invoice_number', 'Invoice number', f.invoice_number, 'text');
+     if (f.net != null) add('net', 'Base imponible', fmt(Math.round(f.net * 100), true), 'readonly');
+@@ -93,7 +96,7 @@ function fieldRows(S, p) {
+     add('guest_name', 'From', f.guest_name || 'Not set', 'text');
+     add('payment_label', 'For', f.payment_label || 'Not set', 'choice', ['Deposit', 'Balance', 'Extra', 'Tip', 'Other'].map(v => ({ value: v, label: v })));
+     add('house_id', 'Villa', H(f.house_id) || 'Not set', 'choice', houseChoices);
+-    add('date', 'Date', f.date ? fmtFull(f.date) : 'Not set', 'date');
++    add('date', 'Date', dayOr(f.date, 'Not set'), 'date');
+     add('method', 'Paid by', f.method ? f.method.replace('_', ' ') : 'Not set', 'choice', [['cash', 'Cash'], ['transfer', 'Transfer'], ['card', 'Card']].map(([value, label]) => ({ value, label })));
+     const bk = S.bookings.find(b => b.id === f.booking_id);
+     add('booking_view', 'Goes to', bk ? bk.guest_name + ' · ' + fmtDay(bk.arrival) : 'Recorded as income for the villa', 'readonly');
+@@ -132,8 +135,8 @@ function fieldRows(S, p) {
+     const bk = S.bookings.find(b => b.id === f.booking_id);
+     const stayLabel = bk ? bk.guest_name + ' · ' + H(bk.house_id) + ' · ' + fmtDay(bk.arrival) : 'Not set';
+     if (p.kind !== 'remember_preference' && p.kind !== 'update_service' && p.kind !== 'update_request' && p.kind !== 'update_stay_task') add('booking_id', 'Stay', stayLabel, 'choice', stayChoices);
+-    if (p.kind === 'add_service') { add('service_name', 'Service', f.service_name || 'Not set', 'text'); add('date', 'Date', f.date ? fmtFull(f.date) : 'Not set', 'date'); add('time', 'Time', f.time || 'Not set', 'text'); add('provider', 'Provider', f.provider || 'Not set', 'text'); add('price', 'Charged to guest', f.price != null ? fmt(Math.round(f.price * 100)) : 'Not set', 'money'); add('cost', 'Costs you', f.cost != null ? fmt(Math.round(f.cost * 100)) : 'Not set', 'money'); }
+-    if (p.kind === 'add_event') { add('event_name', 'Event', f.event_name || 'Not set', 'text'); add('date', 'Date', f.date ? fmtFull(f.date) : 'Not set', 'date'); add('start_time', 'Start', f.start_time || 'Not set', 'text'); add('end_time', 'End', f.end_time || 'Not set', 'text'); add('location', 'Where', f.location || 'Not set', 'text'); }
++    if (p.kind === 'add_service') { add('service_name', 'Service', f.service_name || 'Not set', 'text'); add('date', 'Date', dayOr(f.date, 'Not set'), 'date'); add('time', 'Time', f.time || 'Not set', 'text'); add('provider', 'Provider', f.provider || 'Not set', 'text'); add('price', 'Charged to guest', f.price != null ? fmt(Math.round(f.price * 100)) : 'Not set', 'money'); add('cost', 'Costs you', f.cost != null ? fmt(Math.round(f.cost * 100)) : 'Not set', 'money'); }
++    if (p.kind === 'add_event') { add('event_name', 'Event', f.event_name || 'Not set', 'text'); add('date', 'Date', dayOr(f.date, 'Not set'), 'date'); add('start_time', 'Start', f.start_time || 'Not set', 'text'); add('end_time', 'End', f.end_time || 'Not set', 'text'); add('location', 'Where', f.location || 'Not set', 'text'); }
+     if (p.kind === 'add_request') { add('request_text', 'Request', f.request_text || 'Not set', 'text'); add('assignee', 'Who handles it', f.assignee || 'Not set', 'text'); }
+     if (p.kind === 'set_status') add('ops_status', 'New status', f.ops_status ? opsLabel(f.ops_status) : 'Not set', 'choice', ['inquiry','tentative','confirmed','deposit_paid','preparing','checked_in','checked_out','completed','cancelled'].map(v => ({ value: v, label: opsLabel(v) })));
+     if (p.kind === 'set_source') add('source_channel', 'Source', f.source_channel ? sourceLabel(f.source_channel) : 'Not set', 'choice', ['direct','airbnb','booking_com','agency','referral','returning','other'].map(v => ({ value: v, label: sourceLabel(v) })));
+@@ -145,7 +148,7 @@ function fieldRows(S, p) {
+     add('title', 'Job', f.title || 'Not set', 'text');
+     add('house_id', 'Villa', H(f.house_id) || 'All villas', 'choice', houseChoices);
+     add('task_category', 'Type', f.task_category ? cat(f.task_category).l : 'Not set', 'choice', Object.keys(CATS).slice(0, 16).map(k => ({ value: k, label: CATS[k].l })));
+-    add('due', 'Due', f.due ? fmtFull(f.due) : 'No date', 'date');
++    add('due', 'Due', dayOr(f.due, 'No date'), 'date');
+     add('assignee', 'Who', f.assignee || 'Unassigned', 'text');
+   } else if (p.kind === 'complete_task') {
+     const job = S.tasks.find(x => x.id === f.task_id);
+@@ -286,20 +289,32 @@ export function Chat({ S, open, toast }) {
+       if (!p.field_sources) p.field_sources = []; if (!p.fields) p.fields = {};
+       if (p.fields && !p.fields.house_id && houseCtx && ['create_booking', 'create_expense', 'create_task'].includes(p.kind)) { p.fields.house_id = houseCtx; (p.field_sources = p.field_sources || []).push({ field: 'house_id', source: 'inferred' }); }
+       const hid = p.fields.house_id || houseCtx;
++      if (p.from_queue) sess = Object.assign({}, sess, { asked: 0, answered: [], skipped: [] });   // the next record of the same document
+       const next = Object.assign({}, sess, { proposal: p, messages: sess.messages.concat([{ role: 'assistant', text: p.reply }]) });
++      // Every other record of the reply is shown, whatever the main one is: they used to be shown only beside a card,
++      // so when the main record asked a question the others were lost. A record read off the photo keeps the photo
++      // (only the first card did); a spoken one never takes it (review, 3 December 2026).
++      const fromPhoto = q => q.document !== false && sess.photoMsgId ? sess.photoMsgId : undefined;
++      const pushExtras = async () => { for (const q of extra) { if (q.kind === 'answer') { if (q.reply) await push({ role: 'app', kind: 'text', body: { text: q.reply }, house_id: hid }); continue; } q.done = true; q.question = null; await push({ role: 'app', kind: 'card', body: { proposal: q, summary: q.summary, reply: q.reply || '', photoMsgId: fromPhoto(q) }, house_id: q.fields && q.fields.house_id || hid }); } };
+       if (p.kind === 'answer' || p.kind === 'unclear' || p.kind === 'chat') {
+         await push({ role: 'app', kind: 'text', body: { text: p.reply, memories: Array.isArray(p.memories) ? p.memories : undefined }, house_id: hid });
++        await pushExtras();
+         setSession(sess.proposal ? Object.assign({}, sess, { pendingRetry: false }) : null);
+       } else if (!p.done && p.question && sess.asked < MAX_Q) {
+-        await push({ role: 'app', kind: 'question', body: { text: p.reply && p.reply.trim() && !p.reply.toLowerCase().includes(p.question.text.toLowerCase().replace(/\?$/, '')) ? p.reply.trim() + '\n' + p.question.text : p.question.text, options: (p.question.options || []).slice(0, 3), field: p.question.field }, house_id: hid });
++        // the cards that are ready come first, so the question stays the last message and its answers can be tapped
++        await pushExtras();
++        // what was said before the question stays above it ("The top of the ticket is torn off." used to be dropped
++        // whenever the reply ended with the question)
++        const qt = p.question.text, r0 = (p.reply || '').trim(), at = r0.toLowerCase().lastIndexOf(qt.toLowerCase().replace(/\?$/, '')), said = (at >= 0 ? r0.slice(0, at) : r0).trim();
++        await push({ role: 'app', kind: 'question', body: { text: said ? said + '\n' + qt : qt, options: (p.question.options || []).slice(0, 3), field: p.question.field }, house_id: hid });
+         setSession(next);
+       } else {
+         if (!p.done) p.unresolved = (p.unresolved || []).concat(['Some details are still missing — it will be flagged for review']);
+-        const card = await push({ role: 'app', kind: 'card', body: { proposal: p, summary: p.summary, reply: p.reply, photoMsgId: sess.photoMsgId || undefined }, house_id: hid });
++        const card = await push({ role: 'app', kind: 'card', body: { proposal: p, summary: p.summary, reply: p.reply, photoMsgId: fromPhoto(p) }, house_id: hid });
+         // Fixes 1 and 12: the card that was waiting is replaced ONLY when the Worker says this card is a corrected
+         // version of it. An answer, an error, a question or a different record never touches a waiting card.
+         if (card && p.revises_open_card === true && sess.replaceCardId && sess.replaceCardId !== card.id) await patch(sess.replaceCardId, { kind: 'text', body: { text: t('Replaced by the version below.') } });
+-        for (const q of extra) { q.done = true; q.question = null; await push({ role: 'app', kind: 'card', body: { proposal: q, summary: q.summary, reply: '' }, house_id: q.fields && q.fields.house_id || hid }); }
++        await pushExtras();
+         setSession(Object.assign({}, next, { proposal: Object.assign({}, p, { done: true }), cardMsgId: card.id, replaceCardId: null }));
+       }
+     } catch (e) {
+@@ -422,26 +437,32 @@ export function Chat({ S, open, toast }) {
+   async function confirmCardOnce(msg) {
+     const p = msg.body.proposal, f = p.fields || {};
+     const flagged = !p.done || (p.confidence != null && p.confidence < 0.75) || (p.unresolved || []).length > 0;
++    // Money on a card is read with the one parser (lib.js parseMoney, integer cents): a card saved with the text "12.500"
++    // became 12.50 through Math.abs (review, 3 December 2026). A number is euros, as the Worker sends it.
++    const cents = v => v == null || v === '' ? null : typeof v === 'number' ? (Number.isFinite(v) ? Math.round(v * 100) : null) : parseMoney(String(v));
++    // A date that is not a day is never written, and a record read off a document is never dated today without a word.
++    if (['date', 'arrival', 'departure', 'due'].some(k => f[k] != null && f[k] !== '' && !isDay(f[k]))) { toast(t('The date on the card could not be read — tap it on the card to set it')); return; }
++    if (msg.body.photoMsgId && (p.kind === 'create_expense' || p.kind === 'record_payment') && !f.date) { toast(t('Add the date first — tap Date on the card')); return; }
+     try {
+       let ref = null, chip = '';
+       const H = id => S.houses.find(h => h.id === id);
+       if (p.kind === 'create_expense') {
+-        const gross = f.amount != null ? Math.round(f.amount * 100) : null;
++        const gross = cents(f.amount);
+         if (!gross || gross <= 0) { toast(t('Add an amount first — tap Total on the card')); return; }
+         if (f.currency && String(f.currency).toUpperCase() !== 'EUR') { toast(t('Type the amount in euros first — tap Total on the card')); return; }
+         if (f.invoice_number && f.vendor) { const dup = S.expenses.find(e => !e.deleted_at && e.invoice_number === f.invoice_number && (e.vendor || '').toLowerCase() === f.vendor.toLowerCase()); if (dup) { await push({ role: 'app', kind: 'error', body: { text: 'You already have this invoice — ' + f.vendor + ' ' + f.invoice_number + ', ' + fmt(dup.gross_cents) + ', filed on ' + fmtDay(dup.date) + '.', ref: { type: 'expense', id: dup.id } } }); return; } }
+         const receipt = await receiptPathFor(msg);
+-        const row = await db.insert('expenses', { workspace_id: wsId, house_id: f.house_id || null, category: f.category || 'other', vendor: f.vendor || null, description: f.description || cat(f.category).l, gross_cents: gross, net_cents: f.net != null ? Math.round(f.net * 100) : null, vat_cents: f.vat != null ? Math.round(f.vat * 100) : null, vat_bps: f.vat_pct != null ? Math.round(f.vat_pct * 100) : null, method: f.method || null, date: f.date || T, invoice_number: f.invoice_number || null, receipt_path: receipt, source: msg.body.photoMsgId ? 'photo' : 'chat', needs_review: flagged || f.category === 'other', created_by: S.user.id });
++        const row = await db.insert('expenses', { workspace_id: wsId, house_id: f.house_id || null, category: f.category || 'other', vendor: f.vendor || null, description: f.description || cat(f.category).l, gross_cents: gross, net_cents: cents(f.net), vat_cents: cents(f.vat), vat_bps: f.vat_pct != null ? Math.round(f.vat_pct * 100) : null, method: f.method || null, date: f.date || T, invoice_number: f.invoice_number || null, receipt_path: receipt, source: msg.body.photoMsgId ? 'photo' : 'chat', needs_review: flagged || f.category === 'other', created_by: S.user.id });
+         ref = { type: 'expense', id: row.id }; chip = 'Expense ' + fmt(gross) + ' · ' + cat(row.category).l + ' · ' + ((H(row.house_id) || {}).short_name || 'Shared');
+       } else if (p.kind === 'create_booking') {
+         if (!f.house_id) { toast(t('Pick a villa first — tap Villa on the card')); return; }
+         if (!f.arrival || !f.departure) { toast(t('Dates are missing — tap First night on the card')); return; }
+-        const rent = f.friend ? 0 : (f.rent != null ? Math.round(f.rent * 100) : 0);
++        const rent = f.friend ? 0 : (cents(f.rent) || 0);
+         const cl = clashesFor(S.bookings, f.house_id, f.arrival, f.departure, null);
+         if (cl.length && !msg.body.allowOverlap) { setClash({ msg, clashes: cl }); return; }
+         let agencyId = null, bps = f.commission_pct != null ? Math.round(f.commission_pct * 100) : null;
+         if (!f.friend && f.agency_name) { const ag = await db.upsertAgency(wsId, f.agency_name, bps); agencyId = ag.id; if (bps == null && ag.commission_bps) bps = ag.commission_bps; }
+-        const row = await db.insert('bookings', Object.assign({ workspace_id: wsId, house_id: f.house_id, status: f.status === 'confirmed' ? 'confirmed' : f.status === 'enquiry' ? 'enquiry' : 'option', guest_name: f.guest_name || (f.agency_name ? f.agency_name + ' guest' : 'No name yet'), guest_count: f.guest_count || null, friend: !!f.friend, agency_id: agencyId, arrival: f.arrival, departure: f.departure, rent_cents: rent, commission_bps: f.friend ? null : bps, commission_cents: !f.friend && bps ? applyBps(rent, bps) : 0, deposit_cents: f.deposit != null ? Math.round(f.deposit * 100) : 0, notes: f.note || null, source: 'chat', needs_review: flagged, created_by: S.user.id }, clockTime(f.check_in_time) ? { check_in_time: clockTime(f.check_in_time) } : {}, clockTime(f.check_out_time) ? { check_out_time: clockTime(f.check_out_time) } : {}));
++        const row = await db.insert('bookings', Object.assign({ workspace_id: wsId, house_id: f.house_id, status: f.status === 'confirmed' ? 'confirmed' : f.status === 'enquiry' ? 'enquiry' : 'option', guest_name: f.guest_name || (f.agency_name ? f.agency_name + ' guest' : 'No name yet'), guest_count: f.guest_count || null, friend: !!f.friend, agency_id: agencyId, arrival: f.arrival, departure: f.departure, rent_cents: rent, commission_bps: f.friend ? null : bps, commission_cents: !f.friend && bps ? applyBps(rent, bps) : 0, deposit_cents: cents(f.deposit) || 0, notes: f.note || null, source: 'chat', needs_review: flagged, created_by: S.user.id }, clockTime(f.check_in_time) ? { check_in_time: clockTime(f.check_in_time) } : {}, clockTime(f.check_out_time) ? { check_out_time: clockTime(f.check_out_time) } : {}));
+         await ensureStayTasks(S, row);
+         const uncancel = (msg.body.cancelIds || []).map(id => { const b = S.bookings.find(x => x.id === id); return { id, status: b ? b.status : 'confirmed' }; });
+         for (const id of (msg.body.cancelIds || [])) await db.update('bookings', id, { status: 'cancelled' });
+@@ -466,7 +487,7 @@ export function Chat({ S, open, toast }) {
+         ref = { type: 'booking', id: b.id, undo: Object.fromEntries(Object.keys(r.patch).map(k => [k, k === 'deposit_kept_cents' ? (b[k] || 0) : b[k] === undefined ? null : b[k]])), redo: r.patch };
+         chip = (f.deposit_step === 'returned' ? 'Security deposit settled' + (r.patch.deposit_kept_cents ? ', kept ' + fmt(r.patch.deposit_kept_cents) : ', all given back') : 'Security deposit received ' + fmt(r.patch.deposit_received_cents)) + ' · ' + b.guest_name + ' → not income';
+       } else if (p.kind === 'record_payment') {
+-        const amt = f.amount != null ? Math.round(Math.abs(f.amount) * 100) : null;
++        const c0 = cents(f.amount), amt = c0 == null ? null : Math.abs(c0);
+         if (!amt) { toast(t('Add an amount first')); return; }
+         if (f.currency && String(f.currency).toUpperCase() !== 'EUR') { toast(t('Type the amount in euros first — tap Total on the card')); return; }
+         let bk = S.bookings.find(b => b.id === f.booking_id && !b.deleted_at);
+@@ -787,6 +808,7 @@ export function Chat({ S, open, toast }) {
+             ${m.kind === 'error' && html`<div class="bubble err">${m.body.text}</div>${m.body.ref ? html`<button class="small" onClick=${() => open({ kind: m.body.ref.type, id: m.body.ref.id })}>Open the one you have</button>` : null}${m.body.retry && session && session.pendingRetry && !busy ? html`<button class="small" onClick=${() => run(Object.assign({}, session, { pendingRetry: false, image: retryImage.current }))}>Retry</button>` : null}`}
+             ${m.kind === 'question' && html`<div class="bubble">${m.body.text}</div>
+               ${liveQ === m.id && S.canWrite && html`<div class="chips">${onceEach(m.body.options || []).map(o => { const val = String(o && typeof o === 'object' ? (o.id != null ? o.id : o.label) : o); const lab = String(o && typeof o === 'object' ? (o.label != null ? o.label : o.id) : o); return html`<button key=${String(val)} class="chip" style="border:1.5px solid #1C1A17;" onClick=${() => answer(m.body.field, val, lab)}>${lab}</button>`; })}${/date|due|arrival|departure|when/i.test(m.body.field || '') ? html`<${DateField} past=${/(^|_)date$|received|paid/i.test(m.body.field || '') && !/due|arrival|departure/i.test(m.body.field || '')} placeholder="dd/mm/yyyy" style="width:150px;min-height:40px;border-radius:999px;" value="" onChange=${x => x && answer(m.body.field, x)} />` : null}<button class="chip" style="border-style:dashed;color:#5F5850;" onClick=${() => taRef.current && taRef.current.focus()}>${t('Type it')}</button><button class="link" onClick=${skip}>${t('Skip')}</button></div>`}`}
++            ${m.kind === 'card' && m.body.reply && String(m.body.reply).trim() ? html`<div class="bubble">${String(m.body.reply).trim()}</div>` : null}
+             ${m.kind === 'card' && html`<${Card} S=${S} m=${m} busy=${busy || confirming === m.id} canAct=${S.canWrite} onConfirm=${() => confirmCard(m)} onChange=${() => { setSession(Object.assign({}, session || { messages: [{ role: 'user', text: m.body.summary }], asked: MAX_Q, image: null }, { proposal: m.body.proposal, cardMsgId: m.id, changeMode: true })); setTimeout(() => taRef.current && taRef.current.focus(), 50); }} onDiscard=${async () => { await patch(m.id, { kind: 'text', body: { text: t('Discarded. Your words are still above if you want to try again.') } }); if (!session || !session.cardMsgId || session.cardMsgId === m.id) { setSession(null); try { Object.keys(localStorage).filter(k => k.startsWith('casa.session.')).forEach(k => localStorage.removeItem(k)); } catch (e) {} } }} onField=${(k, v) => setField(m, k, v)} />`}
+             ${m.kind === 'saved' && html`<div class="bubble">${m.body.text}</div>
+               <button class=${'savedchip' + (m.body.voided ? ' void' : '')} onClick=${() => m.body.ref && ((m.body.ref.type === 'booking' || m.body.ref.type === 'expense') ? open({ kind: m.body.ref.type, id: m.body.ref.id }) : (m.body.ref.type === 'ops' || m.body.ref.type === 'ops_field') ? open({ kind: 'stay_ops', id: m.body.ref.id }) : null)}>${m.body.chip}</button>
+diff --git a/site/chat2.js b/site/chat2.js
+index 7a112b0..3cb570c 100644
+--- a/site/chat2.js
++++ b/site/chat2.js
+@@ -4,14 +4,14 @@
+ // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
+ // word "Saved" is only ever shown after the database has answered that the write succeeded.
+ // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
+-import { html } from './h.js?vi29g9vc18';
++import { html } from './h.js?vqvdcbfiu3';
+ import { useState, useEffect, useRef } from 'preact/hooks';
+-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vi29g9vc18';
+-import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vi29g9vc18';
+-import * as db from './db.js?vi29g9vc18';
+-import * as ai from './ai.js?vi29g9vc18';
+-import { t, getLang } from './i18n.js?vi29g9vc18';
+-import { useVoice, fmtClock } from './voice.js?vi29g9vc18';
++import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vqvdcbfiu3';
++import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vqvdcbfiu3';
++import * as db from './db.js?vqvdcbfiu3';
++import * as ai from './ai.js?vqvdcbfiu3';
++import { t, getLang } from './i18n.js?vqvdcbfiu3';
++import { useVoice, fmtClock } from './voice.js?vqvdcbfiu3';
+ import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
+ 
+ const MAX_PDF = 8 * 1024 * 1024;
+diff --git a/site/db.js b/site/db.js
+index 041ff2e..cc50d45 100644
+--- a/site/db.js
++++ b/site/db.js
+@@ -1,7 +1,7 @@
+ // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
+ import { createClient } from '@supabase/supabase-js';
+-import { uid } from './lib.js?vi29g9vc18';
+-import { t } from './i18n.js?vi29g9vc18';
++import { uid } from './lib.js?vqvdcbfiu3';
++import { t } from './i18n.js?vqvdcbfiu3';
+ 
+ const cfg = window.CASA_CONFIG || {};
+ export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+diff --git a/site/deposit-ui.js b/site/deposit-ui.js
+index a7710e9..0325e45 100644
+--- a/site/deposit-ui.js
++++ b/site/deposit-ui.js
+@@ -3,13 +3,13 @@
+ // What a deposit IS and every figure comes from site/deposits.js; nothing is worked out here. The fields come with
+ // migration 007: until it has run, depositsOn() is false and none of this is shown.
+ // A security deposit is never rent: it is in no income, received, owed or net figure.
+-import { html } from './h.js?vi29g9vc18';
++import { html } from './h.js?vqvdcbfiu3';
+ import { useState, useRef } from 'preact/hooks';
+-import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?vi29g9vc18';
+-import { Chips, DateField, Field } from './ui.js?vi29g9vc18';
+-import * as db from './db.js?vi29g9vc18';
+-import { t } from './i18n.js?vi29g9vc18';
+-import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?vi29g9vc18';
++import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?vqvdcbfiu3';
++import { Chips, DateField, Field } from './ui.js?vqvdcbfiu3';
++import * as db from './db.js?vqvdcbfiu3';
++import { t } from './i18n.js?vqvdcbfiu3';
++import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?vqvdcbfiu3';
+ 
+ const METHODS = [['transfer', 'Transfer'], ['cash', 'Cash'], ['card', 'Card'], ['card_hold', 'Hold on a card']];
+ const methodName = m => { const x = METHODS.find(y => y[0] === m); return x ? t(x[1]) : ''; };
+diff --git a/site/deposits.js b/site/deposits.js
+index a27ea04..f26a567 100644
+--- a/site/deposits.js
++++ b/site/deposits.js
+@@ -2,7 +2,7 @@
+ // Plain functions, no screen: the screens and the tests use the same ones.
+ // The fields come with migration 007 (sql/migrations/007_security_deposit.sql). A security deposit is never rent:
+ // nothing here feeds "Income booked", "Money received" or "Still owed".
+-import { fmt, fmtDay } from './lib.js?vi29g9vc18';
++import { fmt, fmtDay } from './lib.js?vqvdcbfiu3';
+ 
+ // Does the database have the fields? (The site shows the deposit tools only then.)
+ export const depositsOn = bookings => (bookings || []).some(b => b && 'deposit_received_on' in b);
+diff --git a/site/forms.js b/site/forms.js
+index f9fba8e..1f6713d 100644
+--- a/site/forms.js
++++ b/site/forms.js
+@@ -1,18 +1,18 @@
+ // Booking form, expense form, detail sheets, clash resolution, settings.
+-import { html } from './h.js?vi29g9vc18';
+-import { DefaultTasksSettings } from './ops.js?vi29g9vc18';
++import { html } from './h.js?vqvdcbfiu3';
++import { DefaultTasksSettings } from './ops.js?vqvdcbfiu3';
+ import { useState, useEffect } from 'preact/hooks';
+-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vi29g9vc18';
+-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vi29g9vc18';
+-import { t, getLang, setLang } from './i18n.js?vi29g9vc18';
+-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vi29g9vc18';
++import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vqvdcbfiu3';
++import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vqvdcbfiu3';
++import { t, getLang, setLang } from './i18n.js?vqvdcbfiu3';
++import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vqvdcbfiu3';
+ function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
+-import { applyTheme } from './theme.js?vi29g9vc18';
+-import * as db from './db.js?vi29g9vc18';
+-import { DepositSection } from './deposit-ui.js?vi29g9vc18';
+-import { depositsOn } from './deposits.js?vi29g9vc18';
+-import { runningVersion } from './update.js?vi29g9vc18';
+-import { shrinkImage } from './ai.js?vi29g9vc18';
++import { applyTheme } from './theme.js?vqvdcbfiu3';
++import * as db from './db.js?vqvdcbfiu3';
++import { DepositSection } from './deposit-ui.js?vqvdcbfiu3';
++import { depositsOn } from './deposits.js?vqvdcbfiu3';
++import { runningVersion } from './update.js?vqvdcbfiu3';
++import { shrinkImage } from './ai.js?vqvdcbfiu3';
+ 
+ const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
+ 
+diff --git a/site/i18n.js b/site/i18n.js
+index 3785a65..0470b64 100644
+--- a/site/i18n.js
++++ b/site/i18n.js
+@@ -61,6 +61,9 @@ D.es = Object.assign({ "This stay already holds a security deposit of {n}, recei
+ // the security deposit review of 3 December: days still to come, Undo of a record changed since (existing entries win)
+ D.fr = Object.assign({ "This stay was changed after this line.": "Ce séjour a été modifié après cette ligne.", "Its security deposit is settled: {n} received on {d}, {b} given back on {s}, {k} kept.": "Sa caution est réglée : {n} reçus le {d}, {b} rendus le {s}, {k} gardés.", "It holds a security deposit of {n}, received on {d}.": "Il a une caution de {n}, reçue le {d}.", "No security deposit is recorded as arrived for it.": "Aucune caution n’est notée comme arrivée pour lui.", "Nothing was changed.": "Rien n’a été modifié.", "That record is no longer there. Nothing was changed.": "Cette fiche n’existe plus. Rien n’a été modifié.", "This was changed after this line. Now": "Ceci a été modifié après cette ligne. Maintenant", "not set": "non renseigné", "Last day": "Dernier jour", "Villa": "Villa", "Commission": "Commission", "Type": "Type", "Total": "Total", "Date": "Date", "Description": "Description", "Friends or family": "Amis ou famille", "This change was saved before the app kept a copy of it, so it cannot be undone here. Change it on the record itself.": "Ce changement date d’avant que l’app en garde une copie : il ne peut pas être annulé ici. Modifiez-le sur la fiche elle-même.", "{d} is still to come: a security deposit is recorded once it has arrived. On which day did it arrive?": "Le {d} est encore à venir : une caution est notée une fois arrivée. Quel jour est-elle arrivée ?", "{d} is still to come: a security deposit is recorded as given back once it has been given back. On which day was it given back?": "Le {d} est encore à venir : une caution est notée comme rendue une fois rendue. Quel jour a-t-elle été rendue ?", "It cannot have been given back on {s}, before it arrived on {d}. On which day was it given back?": "Elle ne peut pas avoir été rendue le {s}, avant son arrivée le {d}. Quel jour a-t-elle été rendue ?", "cancelled": "annulé", "the stay was cancelled": "le séjour a été annulé", "Change reversed": "Changement annulé" }, D.fr);
+ D.es = Object.assign({ "This stay was changed after this line.": "Esta estancia se cambió después de esta línea.", "Its security deposit is settled: {n} received on {d}, {b} given back on {s}, {k} kept.": "Su fianza está liquidada: {n} recibidos el {d}, {b} devueltos el {s}, {k} retenidos.", "It holds a security deposit of {n}, received on {d}.": "Tiene una fianza de {n}, recibida el {d}.", "No security deposit is recorded as arrived for it.": "No consta que haya llegado ninguna fianza para ella.", "Nothing was changed.": "No se ha cambiado nada.", "That record is no longer there. Nothing was changed.": "Ese registro ya no existe. No se ha cambiado nada.", "This was changed after this line. Now": "Esto se cambió después de esta línea. Ahora", "not set": "sin indicar", "Last day": "Último día", "Villa": "Villa", "Total": "Total", "Friends or family": "Amigos o familia", "This change was saved before the app kept a copy of it, so it cannot be undone here. Change it on the record itself.": "Este cambio es de antes de que la app guardara una copia: no se puede deshacer aquí. Cámbialo en el propio registro.", "{d} is still to come: a security deposit is recorded once it has arrived. On which day did it arrive?": "El {d} todavía no ha llegado: una fianza se anota cuando ha llegado. ¿Qué día llegó?", "{d} is still to come: a security deposit is recorded as given back once it has been given back. On which day was it given back?": "El {d} todavía no ha llegado: una fianza se anota como devuelta cuando se ha devuelto. ¿Qué día se devolvió?", "It cannot have been given back on {s}, before it arrived on {d}. On which day was it given back?": "No puede haberse devuelto el {s}, antes de llegar el {d}. ¿Qué día se devolvió?", "cancelled": "cancelada", "the stay was cancelled": "la estancia se canceló", "Change reversed": "Cambio deshecho" }, D.es);
++// photographed documents, 3 December: a card whose date is not a day, a document card with no date (existing entries win)
++D.fr = Object.assign({ "The date on the card could not be read — tap it on the card to set it": "La date de la carte n’a pas pu être lue — touchez-la sur la carte pour la fixer", "Add the date first — tap Date on the card": "Ajoutez d’abord la date — touchez Date sur la carte" }, D.fr);
++D.es = Object.assign({ "The date on the card could not be read — tap it on the card to set it": "No se ha podido leer la fecha de la tarjeta — tócala en la tarjeta para fijarla", "Add the date first — tap Date on the card": "Añade primero la fecha — toca Fecha en la tarjeta" }, D.es);
+ export const VOICE_LOCALE = { en: 'en-GB', fr: 'fr-FR', es: 'es-ES' };
+ export function getLang() { return localStorage.getItem('casa.lang') || 'en'; }
+ export function setLang(l) { localStorage.setItem('casa.lang', l); window.dispatchEvent(new Event('casa:lang')); }
+diff --git a/site/index.html b/site/index.html
+index bea8056..81a9aae 100644
+--- a/site/index.html
++++ b/site/index.html
+@@ -7,10 +7,10 @@
+ <title>Casa OS</title>
+ <meta name="theme-color" content="#F6F3EE" />
+ <link rel="manifest" href="./manifest.webmanifest" />
+-<link rel="icon" href="./favicon.ico?vi29g9vc18" sizes="32x32" />
+-<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?vi29g9vc18" />
+-<link rel="icon" type="image/png" sizes="192x192" href="./favicon-192.png?vi29g9vc18" />
+-<link rel="icon" type="image/svg+xml" href="./icon.svg?vi29g9vc18" />
++<link rel="icon" href="./favicon.ico?vqvdcbfiu3" sizes="32x32" />
++<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?vqvdcbfiu3" />
++<link rel="icon" type="image/png" sizes="192x192" href="./favicon-192.png?vqvdcbfiu3" />
++<link rel="icon" type="image/svg+xml" href="./icon.svg?vqvdcbfiu3" />
+ <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+ <meta name="mobile-web-app-capable" content="yes" />
+ <meta name="apple-mobile-web-app-capable" content="yes" />
+@@ -18,19 +18,19 @@
+ <link rel="preconnect" href="https://fonts.googleapis.com" />
+ <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+ <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+-<link rel="stylesheet" href="./styles.css?vi29g9vc18" />
++<link rel="stylesheet" href="./styles.css?vqvdcbfiu3" />
+ <link rel="preconnect" href="https://esm.sh" crossorigin />
+-<link rel="modulepreload" href="./h.js?vi29g9vc18" />
+-<link rel="modulepreload" href="./lib.js?vi29g9vc18" />
+-<link rel="modulepreload" href="./i18n.js?vi29g9vc18" />
+-<link rel="modulepreload" href="./theme.js?vi29g9vc18" />
+-<link rel="modulepreload" href="./db.js?vi29g9vc18" />
+-<link rel="modulepreload" href="./ai.js?vi29g9vc18" />
+-<link rel="modulepreload" href="./ui.js?vi29g9vc18" />
+-<link rel="modulepreload" href="./forms.js?vi29g9vc18" />
+-<link rel="modulepreload" href="./screens.js?vi29g9vc18" />
+-<link rel="modulepreload" href="./ops.js?vi29g9vc18" />
+-<link rel="modulepreload" href="./chat.js?vi29g9vc18" />
++<link rel="modulepreload" href="./h.js?vqvdcbfiu3" />
++<link rel="modulepreload" href="./lib.js?vqvdcbfiu3" />
++<link rel="modulepreload" href="./i18n.js?vqvdcbfiu3" />
++<link rel="modulepreload" href="./theme.js?vqvdcbfiu3" />
++<link rel="modulepreload" href="./db.js?vqvdcbfiu3" />
++<link rel="modulepreload" href="./ai.js?vqvdcbfiu3" />
++<link rel="modulepreload" href="./ui.js?vqvdcbfiu3" />
++<link rel="modulepreload" href="./forms.js?vqvdcbfiu3" />
++<link rel="modulepreload" href="./screens.js?vqvdcbfiu3" />
++<link rel="modulepreload" href="./ops.js?vqvdcbfiu3" />
++<link rel="modulepreload" href="./chat.js?vqvdcbfiu3" />
+ <link rel="modulepreload" href="https://esm.sh/preact@10.24.3/es2022/preact.mjs" />
+ <link rel="modulepreload" href="https://esm.sh/preact@10.24.3/es2022/hooks.mjs" />
+ <link rel="modulepreload" href="https://esm.sh/htm@3.1.1" />
+@@ -45,7 +45,7 @@
+ </head>
+ <body>
+ <div id="root"><div class="boot">Loading Casa OS…</div></div>
+-<script src="./config.js?vi29g9vc18"></script>
+-<script type="module" src="./app.js?vi29g9vc18"></script>
++<script src="./config.js?vqvdcbfiu3"></script>
++<script type="module" src="./app.js?vqvdcbfiu3"></script>
+ </body>
+ </html>
+diff --git a/site/ops.js b/site/ops.js
+index 37be2b9..1a904e1 100644
+--- a/site/ops.js
++++ b/site/ops.js
+@@ -1,15 +1,15 @@
+ // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
+-import { html } from './h.js?vi29g9vc18';
++import { html } from './h.js?vqvdcbfiu3';
+ import { useState, useEffect } from 'preact/hooks';
+-import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?vi29g9vc18';
+-import { shrinkImage } from './ai.js?vi29g9vc18';
+-import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vi29g9vc18';
++import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?vqvdcbfiu3';
++import { shrinkImage } from './ai.js?vqvdcbfiu3';
++import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vqvdcbfiu3';
+ // the ONE test for "those nights are taken" and its question (forms.js uses this file too; each only calls the other from inside a function, so the order of loading does not matter)
+-import { clashesFor, ClashSheet } from './forms.js?vi29g9vc18';
+-import { t } from './i18n.js?vi29g9vc18';
+-import * as db from './db.js?vi29g9vc18';
+-import { DepositSection } from './deposit-ui.js?vi29g9vc18';
+-import { depositsOn } from './deposits.js?vi29g9vc18';
++import { clashesFor, ClashSheet } from './forms.js?vqvdcbfiu3';
++import { t } from './i18n.js?vqvdcbfiu3';
++import * as db from './db.js?vqvdcbfiu3';
++import { DepositSection } from './deposit-ui.js?vqvdcbfiu3';
++import { depositsOn } from './deposits.js?vqvdcbfiu3';
+ import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
+ const plainErr = e => db.plainError(e);
+ const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
+diff --git a/site/screens.js b/site/screens.js
+index d49b936..2a692de 100644
+--- a/site/screens.js
++++ b/site/screens.js
+@@ -1,13 +1,13 @@
+ // Today, Calendar, To do, Accounts.
+-import { html } from './h.js?vi29g9vc18';
++import { html } from './h.js?vqvdcbfiu3';
+ import { useState, useEffect, useRef } from 'preact/hooks';
+-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vi29g9vc18';
+-import { Chips, KpiRows, DateField, fitText } from './ui.js?vi29g9vc18';
+-import { clashesFor, statusWord } from './forms.js?vi29g9vc18';
+-import * as db from './db.js?vi29g9vc18';
+-import { turnoverFor, stayBundle } from './ops.js?vi29g9vc18';
+-import { t, tr } from './i18n.js?vi29g9vc18';
+-import { DepositsCard, DepositAlerts } from './deposit-ui.js?vi29g9vc18';
++import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vqvdcbfiu3';
++import { Chips, KpiRows, DateField, fitText } from './ui.js?vqvdcbfiu3';
++import { clashesFor, statusWord } from './forms.js?vqvdcbfiu3';
++import * as db from './db.js?vqvdcbfiu3';
++import { turnoverFor, stayBundle } from './ops.js?vqvdcbfiu3';
++import { t, tr } from './i18n.js?vqvdcbfiu3';
++import { DepositsCard, DepositAlerts } from './deposit-ui.js?vqvdcbfiu3';
+ function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
+ 
+ const live = list => list.filter(x => !x.deleted_at);
+diff --git a/site/settings2.js b/site/settings2.js
+index 02060e2..83368b3 100644
+--- a/site/settings2.js
++++ b/site/settings2.js
+@@ -1,11 +1,11 @@
+ // Casa OS — Settings for what the new assistant knows and costs: Contacts, Notes and standing rules, Assistant usage.
+ // These are the same tables the assistant reads (contacts, notes) and the usage log the Worker writes (ai_usage),
+ // so what the owner sees here is exactly what the assistant works with. Shown once the migrations have run.
+-import { html } from './h.js?vi29g9vc18';
++import { html } from './h.js?vqvdcbfiu3';
+ import { useState, useEffect } from 'preact/hooks';
+-import { Sheet, Chips, Field } from './ui.js?vi29g9vc18';
+-import * as db from './db.js?vi29g9vc18';
+-import { t } from './i18n.js?vi29g9vc18';
++import { Sheet, Chips, Field } from './ui.js?vqvdcbfiu3';
++import * as db from './db.js?vqvdcbfiu3';
++import { t } from './i18n.js?vqvdcbfiu3';
+ 
+ const KINDS = [['staff', 'Staff'], ['vendor', 'Supplier'], ['guest', 'Guest'], ['owner', 'Owner'], ['other', 'Other']];
+ const kindLabel = k => k === 'agency' ? 'Agency' : (KINDS.find(x => x[0] === k) || ['', 'Other'])[1];
+diff --git a/site/ui.js b/site/ui.js
+index 9ffbeb4..351768d 100644
+--- a/site/ui.js
++++ b/site/ui.js
+@@ -1,7 +1,7 @@
+ // Shared bits: sheets, chips, fields, confirm.
+-import { html } from './h.js?vi29g9vc18';
++import { html } from './h.js?vqvdcbfiu3';
+ import { useState, useEffect } from 'preact/hooks';
+-import { today } from './lib.js?vi29g9vc18';
++import { today } from './lib.js?vqvdcbfiu3';
+ 
+ // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
+ // A form half filled in must not vanish by a slip of the thumb; it is closed with its own button.
+diff --git a/site/voice.js b/site/voice.js
+index e006f25..f8bb105 100644
+--- a/site/voice.js
++++ b/site/voice.js
+@@ -2,8 +2,8 @@
+ // reads them before anything is sent. The phone's own speech recognition is used where it exists; otherwise the
+ // recording goes to the Worker (/ai/transcribe).
+ import { useState, useEffect, useRef } from 'preact/hooks';
+-import * as ai from './ai.js?vi29g9vc18';
+-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vi29g9vc18';
++import * as ai from './ai.js?vqvdcbfiu3';
++import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vqvdcbfiu3';
+ 
+ export const fmtClock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+ 
+diff --git a/tests/live-photo-fixes.test.mjs b/tests/live-photo-fixes.test.mjs
+new file mode 100644
+index 0000000..96be346
+--- /dev/null
++++ b/tests/live-photo-fixes.test.mjs
+@@ -0,0 +1,274 @@
++// Review of the LIVE chat (the old assistant, /ai/intake) with photographed documents, 3 December 2026: three villas,
++// stays of 50,000 to 100,000, agencies, security deposits. The proofs are in the review's findings (pay*, boo*, inv*).
++// One file for every stage of the fixes. Each test failed before its fix.
++//
++// Stage 1, plumbing: nothing read from a document is lost or left unparsed.
++//   pay7/boo4  every extra record goes through the same tidying as the main one (money, numbers, dates); Confirm parses
++//              money with the one parser, never Math.abs on a text
++//   pay9/boo3/inv3  every date from the model is read day first (European order); one that cannot be read is asked
++//   inv11      a missing date on a document is asked, never silently today; a paid invoice dated after today is asked
++//   pay6/inv2  when the first record asks a question, the other records of the same document wait and are shown after
++//   inv8       every card read from the photo carries the photo; an extra invoice with no villa is asked its villa
++//   inv9       the reply is shown above its card; a payment read off an invoice he paid is not a card put on a stay
++//
++// Two kinds of test: the Worker on its own (fixed "today" 2026-12-03), and the real chat screen wired to the real
++// Worker (only the model is played). The screen uses the real today, so its dates are in the past whatever the day.
++import { test, after } from 'node:test';
++import assert from 'node:assert/strict';
++import worker from '../worker/worker.js';
++import { normalise } from '../worker/src/normalise.js';
++import { ENV, USER, toolReply, intakeBody } from './helpers/worker.mjs';
++import { bootApp, HOUSE, WS, sleep } from './helpers/app.mjs';
++
++// ---------- the Worker, with only the model played ----------
++const SB = ENV.SUPABASE_URL;
++const J = (o, s) => new Response(JSON.stringify(o), { status: s || 200, headers: { 'Content-Type': 'application/json' } });
++// model(requestBody) -> the file_record input. Requests the Worker makes are answered here; anything else (the chat
++// screen's own requests, when the screen is running) goes on to whatever answered it before.
++async function viaWorker(body, model) {
++  const prev = globalThis.fetch; const pending = [];
++  globalThis.fetch = async (input, init) => {
++    const url = typeof input === 'string' ? input : input.url;
++    if (url === SB + '/auth/v1/user') return J(USER);
++    if (url.startsWith(SB + '/rest/v1/')) { const t = url.slice((SB + '/rest/v1/').length).split('?')[0]; if (t.startsWith('rpc/')) return J({ code: 'PGRST202', message: 'no such function' }, 404); if (t === 'members') return J([{ role: 'owner' }]); return J(init && init.method && init.method !== 'GET' ? [{ id: 'x' }] : []); }
++    if (url.startsWith('https://api.anthropic.com/')) { const b = JSON.parse(init.body); const name = b.tools && b.tools[0] && b.tools[0].name; return J(toolReply(name === 'file_record' ? model(b) : { candidates: [], digest: '', open_threads: [] })); }
++    return prev(input, init);
++  };
++  try {
++    const req = new Request('https://worker.test/ai/intake', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://casa.test', Authorization: 'Bearer tok' }, body: JSON.stringify(body) });
++    const res = await worker.fetch(req, ENV, { waitUntil: p => pending.push(Promise.resolve(p).catch(() => {})) });
++    await Promise.all(pending);
++    return { status: res.status, json: await res.json() };
++  } finally { globalThis.fetch = prev; }
++}
++// exactly what site/chat.js photo() says with the photo
++const PHOTO = 'Here is a photo or PDF of a document. It may be an invoice or receipt, a booking confirmation or contract, proof of a payment I received, or something else. Work out which it is and read every field. Villa, when the document does not name one: ask me.';
++const W_HOUSES = [{ id: 'h-blau', name: 'Can Blau', short: 'Blau' }, { id: 'h-roca', name: 'Can Roca', short: 'Roca' }, { id: 'h-sol', name: 'Villa Sol', short: 'Sol' }];
++const wStay = (id, guest, house, arrival, departure) => ({ id, status: 'confirmed', guest, house, villa: house, arrival, departure, check_in: '16:00', check_out: '10:00', friend: false, ops_status: 'confirmed', source: 'direct' });
++const W_STAYS = [wStay('b-smith', 'Smith family', 'Blau', '2027-07-03', '2027-07-17'), wStay('b-rossi', 'Rossi family', 'Roca', '2027-06-05', '2027-06-19')];
++const rec = (kind, fields, more) => Object.assign({ kind, reply: '', summary: '', done: true, confidence: 0.9, fields, field_sources: [], unresolved: [] }, more || {});
++// a turn of the conversation: a photo (image set) or an answer (state and tapped from the turn before)
++async function turn(model, o) {
++  o = o || {};
++  const body = intakeBody('', { messages: (o.thread || []).concat([{ role: 'user', text: o.text || PHOTO }]) });
++  if (!o.text) body.image = { mime: 'application/pdf', data: 'JVBERi0xLjQ=' };
++  Object.assign(body.context, { today: '2026-12-03', houses: W_HOUSES, bookings: o.bookings || W_STAYS });
++  if (o.state) body.state = o.state;
++  if (o.tapped) body.tapped = o.tapped;
++  const r = await viaWorker(body, typeof model === 'function' ? model : () => model);
++  assert.equal(r.status, 200, JSON.stringify(r.json));
++  return r.json;
++}
++const noModel = () => { throw new Error('the model was called for a tapped answer'); };
++
++test('pay7/boo4: an extra record from a document is tidied like the main one (money, numbers, dates)', async () => {
++  const out = await turn(rec('create_booking', { guest_name: 'Garcia family', house_id: 'h-sol', arrival: '07/08/2027', departure: '21/08/2027', rent: '110.000,00', source_channel: 'direct', status: 'confirmed', guest_count: '12' }, {
++    reply: 'Confirmación de reserva para la familia Garcia.',
++    extra_proposals: [
++      { kind: 'record_payment', summary: 'Garcia 55.000', fields: { guest_name: 'Garcia family', amount: '55.000', date: '28/11/2026', method: 'transfer', payment_label: 'Deposit' } },
++      { kind: 'create_expense', summary: 'Agency fee', fields: { vendor: 'Ibiza Luxury', amount: '1.210,00', net: '1.000,00', vat: '210,00', vat_pct: '21%', category: 'agency_commission', date: '30/11/2026', method: 'transfer', house_id: 'h-sol' } }] }));
++  const [b, pay, exp] = out.proposals;
++  assert.deepEqual([b.fields.rent, b.fields.arrival, b.fields.departure, b.fields.guest_count], [110000, '2027-08-07', '2027-08-21', 12]);
++  assert.ok(pay && pay.kind === 'record_payment', JSON.stringify(out.proposals.map(p => p.kind)));
++  assert.deepEqual([pay.fields.amount, pay.fields.date], [55000, '2026-11-28'], 'the extra payment: 55.000 euros, received on 28 November');
++  assert.deepEqual([exp.fields.amount, exp.fields.net, exp.fields.vat, exp.fields.vat_pct, exp.fields.date], [1210, 1000, 210, 21, '2026-11-30'], 'the extra expense: figures and date tidied');
++  // the same in normalise itself, which the tests import
++  const n = normalise({ kind: 'note', fields: {}, extra_proposals: [{ kind: 'create_expense', fields: { vat_pct: '10 %', amount: '4.500,00', date: '25/11/2026', check_in_time: '18h' } }] }, { today: '2026-12-03' });
++  assert.deepEqual(n.extra_proposals[0].fields, { vat_pct: 10, amount: 4500, date: '2026-11-25', check_in_time: '18:00' });
++});
++
++test('pay9/boo3/inv3: dates copied as printed are read day first; one that cannot be read is nulled and asked', async () => {
++  // a Spanish bank advice, value date "03/12/2026", and a second line on the same statement
++  const p = await turn(rec('record_payment', { booking_id: 'b-smith', guest_name: 'Smith', amount: 20000, date: '03/12/2026', method: 'transfer', payment_label: 'Deposit' }, {
++    extra_proposals: [{ kind: 'record_payment', summary: 'Rossi', fields: { booking_id: 'b-rossi', guest_name: 'Rossi', amount: '12.500', date: '02/12/2026', method: 'transfer', payment_label: 'Balance' } }] }));
++  assert.deepEqual(p.proposals.map(x => x.fields.date), ['2026-12-03', '2026-12-02']);
++  assert.deepEqual(p.proposals.map(x => x.fields.amount), [20000, 12500]);
++  // a French contract "du 28/06/2027 au 05/07/2027": both dates are printed plainly, nothing is asked about them
++  const b = await turn(rec('create_booking', { guest_name: 'Dubois family', house_id: 'h-sol', arrival: '28/06/2027', departure: '05/07/2027', rent: 54000, source_channel: 'direct', status: 'confirmed' }, { reply: 'Contrat de location avec la famille Dubois.' }));
++  assert.deepEqual([b.proposal.fields.arrival, b.proposal.fields.departure], ['2027-06-28', '2027-07-05']);
++  assert.ok(!b.proposal.question || b.proposal.question.field !== 'arrival', 'no "Those dates are the wrong way round": ' + JSON.stringify(b.proposal.question));
++  // an Endesa invoice "Fecha factura: 03/12/2026": a December invoice, never 12 March
++  const e = await turn(rec('create_expense', { vendor: 'Endesa Energía XXI, S.L.U.', invoice_number: 'PI26E0412987', date: '03/12/2026', amount: '1.210,00', net: '1.000,00', vat: '210,00', vat_pct: '21%', category: 'electricity', method: 'direct_debit', house_id: 'h-blau' }));
++  assert.equal(e.proposal.fields.date, '2026-12-03');
++  assert.equal(e.proposal.done, true);
++  // a date that is no date ("12/25/2026", read the US way, or "3l/11/2026"): never kept as text, asked, and he is told why
++  for (const bad of ['12/25/2026', '3l/11/2026']) {
++    const x = await turn(rec('create_expense', { vendor: 'Aqualia', invoice_number: 'AQ-1', date: bad, amount: 412.5, category: 'water', method: 'direct_debit', house_id: 'h-blau' }));
++    assert.equal(x.proposal.fields.date ?? null, null, bad + ' is not kept as text');
++    assert.equal(x.proposal.question && x.proposal.question.field, 'date', bad + ' is asked: ' + JSON.stringify(x.proposal.question));
++    assert.match(x.proposal.reply, new RegExp('could not read the date “' + bad + '”'));
++  }
++  // a booking whose arrival cannot be read is asked its arrival, with the reason
++  const y = await turn(rec('create_booking', { guest_name: 'Laurent family', house_id: 'h-sol', arrival: '31/06/2027', departure: '10/07/2027', rent: 48000, source_channel: 'direct' }));
++  assert.equal(y.proposal.question && y.proposal.question.field, 'arrival');
++  assert.match(y.proposal.question.text, /could not read the date “31\/06\/2027”/);
++});
++
++test('inv11: a document with no date is asked its date; a paid invoice dated after today is asked about', async () => {
++  // the top of the ticket is torn off: no date
++  const a = await turn(rec('create_expense', { vendor: 'Ferretería Ses Figueretes', amount: '89,90', category: 'maintenance_repairs', method: 'card', house_id: 'h-blau' }, { reply: 'The top of the ticket is torn off, so the date cannot be read.' }));
++  assert.equal(a.proposal.done, false, 'never a card dated today without a word');
++  assert.equal(a.proposal.question.field, 'date');
++  assert.match(a.proposal.reply, /torn off, so the date cannot be read\./, 'what he was told stays');
++  assert.equal(a.proposal.question.text, 'What date is on the invoice?');
++  // he types it: the card has it
++  const a2 = await turn(noModel, { text: 'Answer to "What date is on the invoice?" (date): 25/11/2026', state: a.state });
++  assert.deepEqual([a2.proposal.done, a2.proposal.fields.date], [true, '2026-11-25']);
++  // the same for money received read off a document
++  const p = await turn(rec('record_payment', { booking_id: 'b-rossi', guest_name: 'Rossi', amount: 60000, method: 'transfer', payment_label: 'Balance' }));
++  assert.equal(p.proposal.question && p.proposal.question.field, 'date');
++  // "Fecha factura: 12/11/2026" read month first: 11 December, after today, on an invoice already paid
++  const b = await turn(rec('create_expense', { vendor: 'Aqualia', invoice_number: 'AQ-26-118734', date: '2026-12-11', amount: '412,50', category: 'water', method: 'direct_debit', house_id: 'h-blau' }));
++  assert.equal(b.proposal.question && b.proposal.question.field, 'date', JSON.stringify(b.proposal));
++  assert.match(b.proposal.question.text, /11 December is after today/);
++  assert.deepEqual(b.proposal.question.options.map(o => o.id), ['2026-11-12', '2026-12-11'], 'the day and month the other way round first, then the date as read');
++  const b2 = await turn(noModel, { text: 'Answer to "When" (date): 12 November', state: b.state, tapped: { field: 'date', value: '2026-11-12' } });
++  assert.deepEqual([b2.proposal.done, b2.proposal.fields.date], [true, '2026-11-12'], 'asked once: his answer is the date');
++  // a spoken expense is still dated today by the app when he gives no day (control)
++  const s = await turn(rec('create_expense', { vendor: 'Antonio', amount: 350, category: 'pool', method: 'cash', house_id: 'h-blau' }), { text: 'Paid Antonio 350 cash for the pool at Blau' });
++  assert.equal(s.proposal.done, true);
++});
++
++test('pay6/inv8: when the first record asks, the other records of the document wait and come back after the answer', async () => {
++  // a statement: Weber (no stay, no villa) needs "Which villa is this for?"; Smith and Rossi are complete
++  const first = await turn(rec('record_payment', { guest_name: 'Weber', amount: 45000, date: '2026-12-01', method: 'transfer', payment_label: 'Deposit' }, {
++    reply: 'A statement with three transfers received.',
++    extra_proposals: [
++      { kind: 'record_payment', summary: 'Smith 20.000', fields: { booking_id: 'b-smith', guest_name: 'Smith', amount: 20000, date: '2026-11-28', method: 'transfer', payment_label: 'Deposit' } },
++      { kind: 'record_payment', summary: 'Rossi 60.000', fields: { booking_id: 'b-rossi', guest_name: 'Rossi', amount: 60000, date: '2026-11-30', method: 'transfer', payment_label: 'Balance' } }] }));
++  assert.equal(first.proposal.question.field, 'house_id');
++  assert.deepEqual(first.proposals.length, 1, 'only the question now');
++  assert.equal((first.state.pending || []).length, 2, 'the two other lines wait in the state');
++  // he taps Sol: the Weber card and both other lines
++  const second = await turn(noModel, { text: 'Answer to "Which villa is this for?" (house_id): Sol', state: first.state, tapped: { field: 'house_id', value: 'h-sol' } });
++  assert.deepEqual(second.proposals.map(x => [x.fields.guest_name, x.fields.amount, x.done]), [['Weber', 45000, true], ['Smith', 20000, true], ['Rossi', 60000, true]]);
++  assert.ok(!second.state.pending, 'nothing is left waiting');
++  // two invoices in one PDF, neither names a villa: the second is asked its villa too, after the first card
++  const pdf = await turn(rec('create_expense', { vendor: 'Piscinas Ibiza SL', invoice_number: 'F-2026/240', date: '27/11/2026', amount: 605, category: 'pool', method: 'transfer' }, {
++    extra_proposals: [{ kind: 'create_expense', summary: 'Jardines Can Toni 1.452 €', fields: { vendor: 'Jardines Can Toni SL', invoice_number: 'A2026/160', date: '28/11/2026', amount: 1452, category: 'garden', method: 'transfer' } }] }));
++  assert.equal(pdf.proposal.question.field, 'house_id');
++  const roca = await turn(noModel, { text: 'Answer to "Which villa is this for?" (house_id): Roca', state: pdf.state, tapped: { field: 'house_id', value: 'h-roca' } });
++  assert.equal(roca.proposal.question && roca.proposal.question.field, 'house_id', 'the second invoice is asked its villa: ' + JSON.stringify(roca.proposal));
++  assert.match(roca.proposal.reply, /Jardines Can Toni 1\.452 €: Which villa is this for\?/);
++  assert.deepEqual(roca.proposals.slice(1).map(x => [x.fields.vendor, x.fields.house_id, x.done]), [['Piscinas Ibiza SL', 'h-roca', true]], 'the first card is shown now');
++  const sol = await turn(noModel, { text: 'Answer to "Which villa is this for?" (house_id): Sol', state: roca.state, tapped: { field: 'house_id', value: 'h-sol' } });
++  assert.deepEqual([sol.proposal.fields.vendor, sol.proposal.fields.house_id, sol.proposal.done], ['Jardines Can Toni SL', 'h-sol', true]);
++  // a record that waits keeps the villa printed on it: "Roca", said for the first invoice, does not move it
++  const pdf2 = await turn(rec('create_expense', { vendor: 'Piscinas Ibiza SL', invoice_number: 'F-2026/241', date: '27/11/2026', amount: 605, category: 'pool', method: 'transfer' }, {
++    extra_proposals: [{ kind: 'create_expense', summary: 'Jardines Can Toni 990 €', fields: { vendor: 'Jardines Can Toni SL', invoice_number: 'A2026/161', date: '28/11/2026', amount: 990, category: 'garden', house_id: 'h-sol' } }] }));
++  const said = 'Answer to "Which villa is this for?" (house_id): Roca';
++  const r1 = await turn(noModel, { text: said, state: pdf2.state, tapped: { field: 'house_id', value: 'h-roca' } });
++  assert.equal(r1.proposal.question && r1.proposal.question.field, 'method', 'the second invoice is asked how it was paid');
++  const r2 = await turn(noModel, { thread: [{ role: 'user', text: said }], text: 'Answer to "How did you pay?" (method): Transfer', state: r1.state, tapped: { field: 'method', value: 'transfer' } });
++  assert.deepEqual([r2.proposal.fields.vendor, r2.proposal.fields.house_id, r2.proposal.done], ['Jardines Can Toni SL', 'h-sol', true]);
++});
++
++test('inv9: a payment read off an invoice he paid is not a card put on a stay by code; he is told about it', async () => {
++  const one = [wStay('b-muller', 'Müller family', 'Blau', '2027-07-01', '2027-07-15')];
++  const r = await turn(rec('create_expense', { vendor: 'Piscinas Ibiza SL', invoice_number: 'F-2026/251', date: '2026-12-01', amount: 726, category: 'pool', method: 'transfer', house_id: 'h-blau' }, {
++    reply: 'Piscinas Ibiza invoice, 726 €.',
++    extra_proposals: [{ kind: 'record_payment', summary: '5.000 € from Müller family', fields: { guest_name: 'Müller family', amount: 5000, payment_label: 'Balance', method: 'cash', date: '2026-12-01' } }] }), { bookings: one });
++  assert.deepEqual(r.proposals.map(x => x.kind), ['create_expense'], 'no money-received card');
++  assert.match(r.proposal.reply, /money received \(5000 € from Müller family/);
++  assert.match(r.proposal.reply, /made no card for it/);
++});
++
++// ---------- the real chat screen, wired to the real Worker ----------
++const ROCA = '00000000-0000-4000-8000-0000000000c2', SOL = '00000000-0000-4000-8000-0000000000c3';
++const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
++const daysAgo = n => { const d = new Date(TODAY + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
++const asPrinted = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);       // 2026-11-27 -> 27/11/2026
++const bk = (id, guest, house, arrival, departure, more) => Object.assign({ id, workspace_id: WS, house_id: house, guest_name: guest, status: 'confirmed', friend: false, agency_id: null, arrival, departure, rent_cents: 9600000, commission_bps: null, commission_cents: 0, deposit_cents: 0, payments: [], extras: [], deleted_at: null, source: 'manual', source_channel: 'direct' }, more || {});
++// cards saved in the conversation before this fix: the model's figures and a date copied as printed
++const seeded = (id, proposal) => ({ id, workspace_id: WS, house_id: SOL, user_id: USER.id, role: 'app', kind: 'card', body: { proposal: Object.assign({ reply: '', summary: proposal.summary, done: true, confidence: 0.9, question: null, field_sources: [], unresolved: [] }, proposal), summary: proposal.summary, reply: '' }, chat_id: null, created_at: '2026-12-01T10:0' + id.slice(-1) + ':00Z' });
++const script = [];
++const app = await bootApp({ house: 'all', tables: {
++  houses: [{ id: HOUSE, workspace_id: WS, name: 'Can Blau', short_name: 'Blau', accent: '#2F5D74', sort_order: 0, notes: null, photo_path: null },
++    { id: ROCA, workspace_id: WS, name: 'Can Roca', short_name: 'Roca', accent: '#6F7A48', sort_order: 1, notes: null, photo_path: null },
++    { id: SOL, workspace_id: WS, name: 'Villa Sol', short_name: 'Sol', accent: '#9E4A63', sort_order: 2, notes: null, photo_path: null }],
++  bookings: [bk('b-smith', 'Smith family', HOUSE, '2027-07-03', '2027-07-17'), bk('b-rossi', 'Rossi family', ROCA, '2027-06-05', '2027-06-19', { rent_cents: 12000000 }), bk('b-muller', 'Müller family', HOUSE, '2027-08-01', '2027-08-15')],
++  messages: [
++    seeded('seed1', { kind: 'record_payment', summary: 'Rossi 12.500', fields: { booking_id: 'b-rossi', guest_name: 'Rossi family', amount: '12.500', date: daysAgo(1), method: 'transfer', payment_label: 'Balance', house_id: ROCA } }),
++    seeded('seed2', { kind: 'create_expense', summary: 'Endesa 1.210,00', fields: { vendor: 'Endesa', amount: '1.210,00', category: 'electricity', house_id: SOL, date: daysAgo(2), method: 'direct_debit' } }),
++    seeded('seed3', { kind: 'record_payment', summary: 'Smith 20.000 dated as printed', fields: { booking_id: 'b-smith', guest_name: 'Smith family', amount: 20000, date: '03/12/2026', method: 'transfer', payment_label: 'Deposit', house_id: HOUSE } })] },
++  intake: async body => { const r = await viaWorker(body, b => { const next = script.shift(); if (!next) throw new Error('the model was called with nothing played'); return typeof next === 'function' ? next(b) : next; }); return r.status === 200 ? r.json : { __status: r.status, body: r.json }; } });
++after(() => app.close());
++const pdf = name => new app.win.File([new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52])], name, { type: 'application/pdf' });
++const cardOf = re => app.cards().find(c => re.test(c.textContent));
++const rows = c => Object.fromEntries([...c.querySelectorAll('.fld')].map(f => [((f.querySelector('.k') || {}).textContent || '').trim(), ((f.querySelector('.v') || {}).textContent || '').trim()]));
++const toast = () => (app.$('.toast') || {}).textContent || '';
++const chip = re => app.until(() => app.$$('.chips button.chip').find(b => re.test((b.textContent || '').trim())), 'the answer ' + re);
++async function photo(name, ...replies) { script.push(...replies); const n = app.log.intake.length; await app.attach(pdf(name)); await app.until(() => app.log.intake.length > n, 'the photo to reach the Worker'); await app.idle(); await sleep(60); }
++async function tap(re) { const n = app.log.intake.length; app.click(await chip(re)); await app.until(() => app.log.intake.length > n, 'the answer to reach the Worker'); await app.idle(); await sleep(60); }
++async function confirm(re) { const c = await app.until(() => cardOf(re), 'the card ' + re); app.click(app.cardButton(c, /^Confirm/)); await sleep(250); }
++const villa = short => { app.click(app.byText('.pill', new RegExp('^' + short + '$'))); return app.until(() => app.$('.pill.on, .pill.active') ? true : true); };
++
++test('pay6/inv2/inv8 on the screen: every record of a document reaches a card, each asked what it lacks, each with the photo', async () => {
++  // All villas. Page 1 an invoice with no villa and no way of paying; page 2 an invoice with no villa; and a transfer
++  // received for the Smiths. The model copies figures and dates as printed.
++  await photo('scan-3-records.pdf', rec('create_expense', { vendor: 'Piscinas Ibiza SL', invoice_number: 'F-2026/240', date: asPrinted(daysAgo(6)), amount: '605,00', net: '500,00', vat: '105,00', vat_pct: '21%', category: 'pool', description: 'Mantenimiento piscina' }, {
++    reply: 'Two invoices and a transfer received.',
++    extra_proposals: [
++      { kind: 'create_expense', summary: 'Jardines Can Toni 1.452 €', fields: { vendor: 'Jardines Can Toni SL', invoice_number: 'A2026/160', date: asPrinted(daysAgo(5)), amount: '1.452,00', category: 'garden', method: 'transfer' } },
++      { kind: 'record_payment', summary: 'Smith 20.000', fields: { booking_id: 'b-smith', guest_name: 'Smith', amount: '20.000', date: asPrinted(daysAgo(2)), method: 'transfer', payment_label: 'Deposit' } }] }));
++  await app.until(() => app.bubbles().some(b => /Which villa is this for\?/.test(b)), 'the villa question for the first invoice');
++  assert.equal(app.cards().filter(c => /Piscinas|Jardines|Smith/.test(c.textContent)).length, 0, 'the first record is asked first');
++  await tap(/^Roca$/);
++  await tap(/^Transfer$/);
++  // the first invoice and the transfer are cards now; the second invoice asks its villa
++  await app.until(() => cardOf(/Piscinas Ibiza/) && cardOf(/from Smith/), 'the first invoice and the transfer', 6000);
++  await app.until(() => app.bubbles().some(b => /Jardines Can Toni 1\.452 €: Which villa is this for\?/.test(b)), 'the villa question for the second invoice');
++  await tap(/^Sol$/);
++  await app.until(() => cardOf(/Jardines Can Toni/), 'the second invoice card');
++  assert.equal(app.db.expenses.length, 0, 'nothing is written before Confirm');
++  assert.equal(rows(cardOf(/from Smith/)).Received, '€20.000,00');
++  for (const re of [/Piscinas Ibiza/, /Jardines Can Toni/, /from Smith/]) await confirm(re);
++  await app.until(() => app.db.expenses.length === 2 && app.db.bookings.find(b => b.id === 'b-smith').payments.length === 1, 'three records written');
++  const ex = v => app.db.expenses.find(e => e.vendor === v);
++  assert.deepEqual([ex('Piscinas Ibiza SL').house_id, ex('Piscinas Ibiza SL').gross_cents, ex('Piscinas Ibiza SL').date, ex('Piscinas Ibiza SL').source], [ROCA, 60500, daysAgo(6), 'photo']);
++  assert.deepEqual([ex('Jardines Can Toni SL').house_id, ex('Jardines Can Toni SL').gross_cents, ex('Jardines Can Toni SL').date, ex('Jardines Can Toni SL').source], [SOL, 145200, daysAgo(5), 'photo'], 'the second invoice: its own villa, from the photo');
++  assert.ok(ex('Jardines Can Toni SL').receipt_path && ex('Jardines Can Toni SL').receipt_path === ex('Piscinas Ibiza SL').receipt_path, 'both keep the photographed document');
++  const pay = app.db.bookings.find(b => b.id === 'b-smith').payments[0];
++  assert.deepEqual([pay.amount, pay.received], [2000000, daysAgo(2)]);
++});
++
++test('inv9 on the screen: the reply is shown above its card; no card for money "received" on an invoice he paid', async () => {
++  await villa('Blau');
++  await photo('piscinas-note.pdf', rec('create_expense', { vendor: 'Piscinas Ibiza SL', invoice_number: 'F-2026/251', date: asPrinted(daysAgo(2)), amount: 726, category: 'pool', method: 'transfer' }, {
++    reply: 'The bottom of the photo is cut off, so the IVA line cannot be read; I left it empty.',
++    extra_proposals: [{ kind: 'record_payment', summary: '5.000 € from Müller family', fields: { guest_name: 'Müller family', amount: 5000, payment_label: 'Balance', method: 'cash', date: daysAgo(2) } }] }));
++  await app.until(() => cardOf(/F-2026\/251/), 'the invoice card');
++  assert.ok(app.bubbles().some(b => /IVA line cannot be read/.test(b)), 'the reply reaches him: ' + JSON.stringify(app.bubbles().slice(-3)));
++  assert.ok(!app.cards().some(c => /Money received/.test(c.textContent) && /Müller/.test(c.textContent)), 'no money-received card for the Müllers');
++  assert.ok(app.bubbles().some(b => /made no card for it/.test(b)), 'he is told about the payment on the invoice');
++});
++
++test('pay7/pay9 at Confirm: money on a card is read with the one parser; a date that is not a day is refused', async () => {
++  await villa('Sol');
++  // "12.500" is 12,500 euros, never 12.50
++  await confirm(/Rossi 12\.500/);
++  await app.until(() => app.db.bookings.find(b => b.id === 'b-rossi').payments.length === 1, 'the Rossi payment', 3000);
++  assert.equal(app.db.bookings.find(b => b.id === 'b-rossi').payments[0].amount, 1250000);
++  await sleep(2700);
++  await confirm(/Endesa 1\.210,00/);
++  await app.until(() => app.db.expenses.some(e => e.vendor === 'Endesa'), 'the Endesa expense', 3000);
++  assert.equal(app.db.expenses.find(e => e.vendor === 'Endesa').gross_cents, 121000);
++  await sleep(2700);
++  // a card with a date copied as printed shows no "undefined NaN", and Confirm writes nothing
++  const c = cardOf(/dated as printed/);
++  assert.equal(rows(c).Date, 'Not set');
++  await confirm(/dated as printed/);
++  await app.until(() => /date/i.test(toast()), 'the refusal');
++  assert.deepEqual(app.db.bookings.find(b => b.id === 'b-smith').payments.map(p => p.received), [daysAgo(2)], 'only the earlier payment, nothing dated "03/12/2026"');
++});
++
++test('inv11 on the screen: a document with no date is asked; skipped, its card cannot be saved with today', async () => {
++  await photo('ticket-torn.pdf', rec('create_expense', { vendor: 'Ferretería Ses Figueretes', amount: '89,90', category: 'maintenance_repairs', method: 'card' }, { reply: 'The top of the ticket is torn off, so the date cannot be read.' }));
++  await app.until(() => app.bubbles().some(b => /What date is on the invoice\?/.test(b)), 'the date question');
++  app.click(await app.until(() => app.byText('.chips button.link', /^Skip$/), 'Skip'));
++  await app.until(() => cardOf(/Ferretería/), 'the card');
++  assert.equal(rows(cardOf(/Ferretería/)).Date, 'Not set');
++  await confirm(/Ferretería/);
++  await app.until(() => /date/i.test(toast()), 'the refusal');
++  assert.ok(!app.db.expenses.some(e => /Ferretería/.test(e.vendor || '')), 'never written with today\'s date');
++});
+diff --git a/tools/site.lock b/tools/site.lock
+index 9cc272e..57ce50f 100644
+--- a/tools/site.lock
++++ b/tools/site.lock
+@@ -1,4 +1,4 @@
+ {
+-  "token": "i29g9vc18",
+-  "hash": "56cad0528ab1126b1a90a08c70be35519896215f2613b14238ebc47feacd8b16"
++  "token": "qvdcbfiu3",
++  "hash": "78a72d2b0780476d1627981c7ef27c2167633a6a8c6c4e0641e868ab8ba9be93"
+ }
+diff --git a/worker/src/normalise.js b/worker/src/normalise.js
+index 6b29857..60d2c7a 100644
+--- a/worker/src/normalise.js
++++ b/worker/src/normalise.js
+@@ -1,6 +1,7 @@
+ // Casa OS Worker (legacy /ai/intake): tidy what the model returned before the core looks at it.
+ // Pure functions, no network, so the tests can import them.
+-import { parseMoney } from '../../site/assistant-core.js';
++import { parseMoney, parseDate } from '../../site/assistant-core.js';
++import { isDate, madridToday } from '../../site/assistant/dates.js';
+ 
+ // amounts in euros. 'kept' (of a security deposit) too: sent as the text "2,000" it reached the card as text, the card
+ // showed nothing and Confirm wrote nothing kept; "2.000" became 2 euros (review, 3 December 2026).
+@@ -25,20 +26,55 @@ export function parseLoose(text) {
+   }
+   return null;
+ }
+-export function normalise(p) {
++
++// Dates the model copies from a document as printed ("03/12/2026", "28.11.2026", "Friday 27/11/2026", "2026-12-3",
++// "2026-12-03T00:00:00Z") are read here, day first, the European way, with the same parseDate as his typed answers.
++// A date that is no day ("12/25/2026", "3l/11/2026", "31/06/2027") is never kept as text: it is nulled and listed in
++// __unreadable, and the core asks for it (review, 3 December 2026: "03/12/2026" reached the card and the database as text).
++export const DATE_FIELDS = { arrival: 'future', departure: 'future', due: 'future', date: 'near' };
++const WEEKDAYS_RE = /\b(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day)?\b\.?|\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\b/gi;
++const NO_DATE_RE = /^(?:no date|none|n\/?a|unknown|not stated|sans date|aucune|sin fecha|ninguna|-+)$/i;
++// -> 'YYYY-MM-DD', null (nothing given), or undefined (given, but no day)
++export function tidyDate(v, today, mode) {
++  if (v === null || v === undefined) return null;
++  if (typeof v !== 'string') return undefined;
++  let s = v.trim(); if (!s || NO_DATE_RE.test(s)) return null;
++  const ymd = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/) || s.match(/^(\d{4})[/.](\d{1,2})[/.](\d{1,2})$/);
++  if (ymd) { const d = ymd[1] + '-' + ymd[2].padStart(2, '0') + '-' + ymd[3].padStart(2, '0'); return isDate(d) ? d : undefined; }
++  if (/\d/.test(s)) s = s.replace(WEEKDAYS_RE, ' ').replace(/^[\s,.-]+|[\s,.]+$/g, '').replace(/\s+/g, ' ');
++  const mf = s.match(/^([A-Za-zÀ-ÿ]{3,})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/);   // "December 3, 2026"
++  if (mf) s = mf[2] + ' ' + mf[1] + ' ' + mf[3];
++  return parseDate(s, today, mode) || undefined;
++}
++const TIME_FIELDS = ['time', 'start_time', 'end_time', 'check_in_time', 'check_out_time'];
++const isPlaceholder = v => v === '' || v === 'null' || v === 'YYYY-MM-DD' || v === 'HH:MM' || (typeof v === 'string' && /^(number|one of|cash\||enquiry\||yes\||this_month\|)/.test(v));
++// One record's fields, tidied in place. The main record and every extra record go through this same function.
++// Returns the date fields that could not be read.
++export function tidyFields(f, today) {
++  const unreadable = [];
++  for (const k of Object.keys(f)) if (isPlaceholder(f[k])) f[k] = null;
++  // Fix 20: amounts go through the ONE money parser ("350.50" is 350.50, "1.234,56" is 1234.56). The old line stripped every dot.
++  for (const k of MONEY_FIELDS) if (typeof f[k] === 'string') f[k] = parseMoney(f[k]);
++  for (const k of NUMBER_FIELDS) if (typeof f[k] === 'string') { const n = Number(f[k].replace('%', '').replace(',', '.').trim()); f[k] = Number.isFinite(n) ? n : null; }
++  if (typeof f.friend === 'string') f.friend = f.friend === 'true';
++  for (const k of TIME_FIELDS) if (typeof f[k] === 'string') { const m = f[k].match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm|h)?/i); if (m) { let h = Number(m[1]); if (m[3] && /pm/i.test(m[3]) && h < 12) h += 12; if (m[3] && /am/i.test(m[3]) && h === 12) h = 0; f[k] = String(h).padStart(2, '0') + ':' + (m[2] || '00'); } }
++  for (const k of Object.keys(DATE_FIELDS)) if (k in f) { const d = tidyDate(f[k], today, DATE_FIELDS[k]); if (d === undefined) unreadable.push({ field: k, value: String(f[k]).slice(0, 60) }); f[k] = d === undefined ? null : d; }
++  return unreadable;
++}
++// opts.today: the Worker's "today" (Europe/Madrid); without it, today in Madrid
++export function normalise(p, opts) {
+   p = p && typeof p === 'object' ? p : {};
++  const today = (opts && opts.today) || madridToday();
+   p.kind = typeof p.kind === 'string' ? p.kind : 'unclear';
+   p.reply = typeof p.reply === 'string' ? p.reply : '';
+   p.summary = typeof p.summary === 'string' ? p.summary : p.reply;
+   p.done = p.done === true || p.done === 'true';
+   p.confidence = typeof p.confidence === 'number' ? p.confidence : parseFloat(p.confidence) || 0.5;
+   p.fields = p.fields && typeof p.fields === 'object' ? p.fields : {};
+-  for (const k of Object.keys(p.fields)) { const v = p.fields[k]; if (v === '' || v === 'null' || v === 'YYYY-MM-DD' || v === 'HH:MM' || (typeof v === 'string' && /^(number|one of|cash\||enquiry\||yes\||this_month\|)/.test(v))) p.fields[k] = null; }
+-  // Fix 20: amounts go through the ONE money parser ("350.50" is 350.50, "1.234,56" is 1234.56). The old line stripped every dot.
+-  for (const f of [p.fields].concat(Array.isArray(p.extra_proposals) ? p.extra_proposals.map(x => x && typeof x.fields === 'object' && x.fields).filter(Boolean) : [])) for (const k of MONEY_FIELDS) if (typeof f[k] === 'string') f[k] = parseMoney(f[k]);
+-  for (const k of NUMBER_FIELDS) if (typeof p.fields[k] === 'string') { const n = Number(p.fields[k].replace('%', '').replace(',', '.').trim()); p.fields[k] = Number.isFinite(n) ? n : null; }
+-  if (typeof p.fields.friend === 'string') p.fields.friend = p.fields.friend === 'true';
+-  for (const k of ['time', 'start_time', 'end_time', 'check_in_time', 'check_out_time']) if (typeof p.fields[k] === 'string') { const m = p.fields[k].match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm|h)?/i); if (m) { let h = Number(m[1]); if (m[3] && /pm/i.test(m[3]) && h < 12) h += 12; if (m[3] && /am/i.test(m[3]) && h === 12) h = 0; p.fields[k] = String(h).padStart(2, '0') + ':' + (m[2] || '00'); } }
++  const bad = tidyFields(p.fields, today); if (bad.length) p.__unreadable = bad;
++  // The other records read from the same message or document get the same tidying. Only the main record was tidied: an
++  // extra payment kept "28/11/2026" and an extra expense "21%" (review, 3 December 2026).
++  if (Array.isArray(p.extra_proposals)) for (const x of p.extra_proposals) if (x && x.fields && typeof x.fields === 'object') { const b2 = tidyFields(x.fields, today); if (b2.length) x.__unreadable = b2; }
+   if (!p.question || typeof p.question !== 'object' || !p.question.text) p.question = null;
+   else p.question = { text: String(p.question.text), field: String(p.question.field || ''), options: Array.isArray(p.question.options) ? p.question.options.slice(0, 3).map(String) : [] };
+   p.field_sources = Array.isArray(p.field_sources) ? p.field_sources.filter(x => x && x.field && x.source) : [];
+diff --git a/worker/worker.js b/worker/worker.js
+index 2b986dd..27275c4 100644
+--- a/worker/worker.js
++++ b/worker/worker.js
+@@ -481,6 +481,41 @@ async function claudeOnce(env, model, { system, contents, maxTokens, tool: toolD
+ // ---------- intake ----------
+ const STAY_ID_FIELDS = ['booking_id'];
+ const lastText0 = th => { const u = [...(th || [])].reverse().find(m => m.role === 'user'); return u ? stripLabel(u.text || '') : ''; };
++// A sentence said with a record that also asks a question goes before the question, which stays last.
++function sayBeforeQuestion(p, sentence) {
++  const r = String(p.reply || ''), q = p.question && p.question.text;
++  if (q && r.endsWith(q)) { const before = r.slice(0, r.length - q.length).trim(); return [before, sentence, q].filter(Boolean).join(' '); }
++  return [r, sentence].filter(Boolean).join(' ');
++}
++// The records of one document (or message) are never dropped (stage 1 of the photo fixes, review of 3 December 2026).
++// While a record asks a question, the others wait in the state (state.pending) and travel with it. Once nothing is being
++// asked, the finished ones are shown as cards and the first one that still lacks something is asked next, its summary
++// before its question; the rest keep waiting. extra: records of this turn, each { proposal, state } or a bare proposal.
++function settleQueue(proposal, nextState, extra, waiting) {
++  const items = [];
++  const add = (x, st) => { const p = x && x.proposal ? x.proposal : x; if (!p || typeof p !== 'object' || !RECORD_KINDS.includes(p.kind) || !p.fields || typeof p.fields !== 'object') return; items.push({ proposal: p, state: x && x.proposal ? (x.state || null) : (st || null) }); };
++  extra.forEach(x => add(x));
++  // what comes back from the browser is a draft like any other: a known kind and its fields, nothing else
++  (Array.isArray(waiting) ? waiting : []).forEach(x => add(x));
++  items.splice(40);   // a long bank statement fits; the model cannot send more in one answer
++  let st = nextState && typeof nextState === 'object' ? Object.assign({}, nextState) : nextState;
++  if (st) delete st.pending;
++  const asking = it => !it.proposal.done && it.proposal.question && it.proposal.question.field;
++  if (!items.length) return { proposal, state: st, extra: [] };
++  if (st && st.mode === 'gathering' && st.field) { st.pending = items; return { proposal, state: st, extra: [] }; }
++  const ready = items.filter(it => !asking(it)).map(it => it.proposal), later = items.filter(asking);
++  if (!later.length) return { proposal, state: st, extra: ready };
++  const next = later[0], np = Object.assign({}, next.proposal), q = np.question;
++  const title = String(np.summary || '').trim();
++  np.question = Object.assign({}, q, { text: title ? title + ': ' + q.text : q.text });
++  const said = proposal.kind === 'answer' ? String(proposal.reply || '').trim() : '';
++  const r0 = String(np.reply || '').trim(), before = r0.endsWith(q.text) ? r0.slice(0, r0.length - q.text.length).trim() : r0;
++  np.reply = [said, before, np.question.text].filter(Boolean).join(' ');
++  np.from_queue = true;
++  const nst = Object.assign({}, next.state || { mode: 'gathering', kind: np.kind, draft: np.fields, asked: [q.field], skipped: [], field: q.field, questions: 1, doc: true }, { lastQuestion: np.question.text });
++  delete nst.pending; if (later.length > 1) nst.pending = later.slice(1);
++  return { proposal: np, state: nst, extra: (RECORD_KINDS.includes(proposal.kind) ? [proposal] : []).concat(ready) };
++}
+ async function handleIntake(env, req, user, ectx, body, early) {
+   // legacy protocol adapter: the pre-rebuild site sends a pre-shaped "context" + draft/answerField; rebuild raw + state from it
+   if (!body.raw && body.context) {
+@@ -522,7 +557,15 @@ async function handleIntake(env, req, user, ectx, body, early) {
+     } catch (e) { console.log('memory background failed', e.message); }
+   };
+   if (ectx && ectx.waitUntil) ectx.waitUntil(after()); else after();
+-  const respond = (proposal, nextState, usage, extra) => { proposal.fields = proposal.fields || {}; proposal.field_sources = Array.isArray(proposal.field_sources) ? proposal.field_sources : []; proposal.unresolved = Array.isArray(proposal.unresolved) ? proposal.unresolved : []; if (!proposal.reply && !proposal.question && !proposal.done) proposal.reply = S(lang, 'small_idle'); return ({ proposal, proposals: [proposal].concat(extra || []), state: nextState, usage: Object.assign({ model: 'merge', input: 0, output: 0 }, usage || {}, { latency_ms: Date.now() - started }), core: CORE_ID }); };
++  const respond = (proposal, nextState, usage, extra) => {
++    const tidy = p => { p.fields = p.fields || {}; p.field_sources = Array.isArray(p.field_sources) ? p.field_sources : []; p.unresolved = Array.isArray(p.unresolved) ? p.unresolved : []; return p; };
++    tidy(proposal); if (!proposal.reply && !proposal.question && !proposal.done) proposal.reply = S(lang, 'small_idle');
++    // records still waiting from the document: those of the state this answer continues, else those of the request
++    const waiting = nextState && nextState.pending !== undefined ? nextState.pending : state.pending;
++    const out = settleQueue(proposal, nextState, extra || [], waiting);
++    out.extra.forEach(tidy);
++    return ({ proposal: out.proposal, proposals: [out.proposal].concat(out.extra), state: out.state, usage: Object.assign({ model: 'merge', input: 0, output: 0 }, usage || {}, { latency_ms: Date.now() - started }), core: CORE_ID });
++  };
+   const answerOnly = reply => respond({ kind: 'answer', reply, summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, state.mode === 'idle' ? idleState() : state);
+ 
+   // 1. deterministic paths — ONLY a tapped chip, or a short typed value that parses for the open field. Everything else is the model's call.
+@@ -571,7 +614,7 @@ async function handleIntake(env, req, user, ectx, body, early) {
+   const out = await claude(env, { system: instructions, contents, maxTokens: body.image && body.image.data ? 3000 : 2200 });
+   let parsed = parseLoose(out.text);
+   if (!parsed) { const err = new Error('The assistant returned something unreadable: ' + String(out.text || '(empty)').slice(0, 300)); err.status = 502; throw err; }
+-  parsed = normalise(parsed);
++  parsed = normalise(parsed, { today: ctx.today });
+   const usage = { input: out.usage.promptTokenCount || 0, output: out.usage.candidatesTokenCount || 0, model: out.model };
+ 
+   // 3. non-record replies never touch the draft
+@@ -623,24 +666,34 @@ async function handleIntake(env, req, user, ectx, body, early) {
+   const fin = finalize(parsed, startState, ctx, thread, { intent: intent.intent, tapped, document: hasPhoto });
+   if (!fin.proposal.summary) fin.proposal.summary = summarize(fin.proposal.kind, fin.proposal.fields, ctx);
+   fin.proposal.revises_open_card = revises; // the site replaces the waiting card only when this is true
+-  const extras = (Array.isArray(parsed.extra_proposals) ? parsed.extra_proposals : []).filter(x => x && x.kind && x.fields).map(x => { const f2 = finalize(Object.assign({ reply: '', field_sources: [] }, x), idleState(), ctx, thread, { intent: 'new', document: hasPhoto }); const p2 = f2.proposal; p2.done = true; p2.question = null;
++  // The other records of the same message or document. Each is finalized like the main one and carries its own state.
++  // A record read off a document keeps its question: it waits, and is asked once the record before it is answered. They
++  // were all forced done, so an invoice with no villa was written as Shared and a date nobody read became today; and when
++  // the main record asked a question the screen dropped them (review, 3 December 2026). A spoken extra stays as it was.
++  const extras = (Array.isArray(parsed.extra_proposals) ? parsed.extra_proposals : []).filter(x => x && x.kind && x.fields).map(x => {
++    const f2 = finalize(Object.assign({ reply: '', field_sources: [] }, x), idleState(), ctx, thread, { intent: 'new', document: hasPhoto }); const p2 = f2.proposal; let st2 = f2.state;
++    const main = fin.proposal;
++    // Money "received" read off an invoice he paid (a supplier's document) is not money received. It was a finished card
++    // that code put on the only stay there was (review, 3 December 2026). He is told what was read; nothing is filed.
++    if (hasPhoto && p2.kind === 'record_payment' && main.kind === 'create_expense' && !has(x.fields.booking_id)) return { proposal: { kind: 'answer', reply: S(lang, 'doc_pay_on_invoice', { s: summarize('record_payment', p2.fields, ctx) }), summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, state: null };
+     // A payment read off the same document as a new booking is for that guest and that villa: nothing to ask. Its stay
+     // does not exist yet, so it carries the guest's name; the site puts it onto the stay once the booking is confirmed.
+-    const main = fin.proposal;
++    let tied = false;
+     if (p2.kind === 'record_payment' && !p2.fields.booking_id && main.kind === 'create_booking' && main.fields.guest_name) {
+       const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+       if (!p2.fields.guest_name || same(p2.fields.guest_name, main.fields.guest_name) || String(main.fields.guest_name).toLowerCase().includes(String(p2.fields.guest_name).trim().toLowerCase())) {
+-        p2.fields.guest_name = main.fields.guest_name; if (!p2.fields.house_id && main.fields.house_id) p2.fields.house_id = main.fields.house_id; p2.reply = ''; p2.unresolved = [];
++        p2.fields.guest_name = main.fields.guest_name; if (!p2.fields.house_id && main.fields.house_id) p2.fields.house_id = main.fields.house_id; p2.reply = ''; p2.unresolved = []; tied = true;
+       }
+     }
+-    if (!p2.summary || p2.kind === 'record_payment') p2.summary = summarize(p2.kind, p2.fields, ctx); return p2; });
++    if (!hasPhoto || tied || !p2.question) { p2.done = true; p2.question = null; st2 = null; }
++    if (!p2.summary || p2.kind === 'record_payment') p2.summary = summarize(p2.kind, p2.fields, ctx); return { proposal: p2, state: st2 }; });
+   // an extra that became a sentence (a security deposit, before the database can follow one) is said, not shown as a card
+-  for (let i = extras.length - 1; i >= 0; i--) if (extras[i].kind === 'answer') { const r = extras[i].reply; if (r && !String(fin.proposal.reply || '').includes(r)) fin.proposal.reply = [fin.proposal.reply, r].filter(Boolean).join(' '); extras.splice(i, 1); }
++  for (let i = extras.length - 1; i >= 0; i--) if (extras[i].proposal.kind === 'answer') { const r = extras[i].proposal.reply; if (r && !String(fin.proposal.reply || '').includes(r)) fin.proposal.reply = sayBeforeQuestion(fin.proposal, r); extras.splice(i, 1); }
+   // the main record became a sentence while a card remains ("the 25,000 security deposit ... and the 50,000 balance"): the
+   // card is the main record, with the sentence before it. The screen shows the cards of a sentence-only answer not at all.
+-  if (fin.proposal.kind === 'answer' && extras.length && extras[0].kind !== 'remember_contact') { const said = fin.proposal.reply; const first = extras.shift(); first.reply = [said, first.reply].filter(Boolean).join(' '); fin.proposal = first; fin.state = { mode: 'confirming', kind: first.kind, draft: first.fields, asked: [], skipped: [], field: null, questions: 0 }; }
++  if (fin.proposal.kind === 'answer' && extras.length && extras[0].proposal.kind !== 'remember_contact') { const said = fin.proposal.reply; const first = extras.shift(); first.proposal.reply = [said, first.proposal.reply].filter(Boolean).join(' '); fin.proposal = first.proposal; fin.state = first.state || { mode: 'confirming', kind: first.proposal.kind, draft: first.proposal.fields, asked: [], skipped: [], field: null, questions: 0 }; }
+   // contact given for a known guest → propose saving it too
+-  const dc = detectContact(lastText, ctx); if (dc && fin.proposal.kind !== 'remember_contact') extras.push({ kind: 'remember_contact', reply: '', summary: summarize('remember_contact', dc.fields, ctx), done: true, confidence: 1, question: null, fields: dc.fields, field_sources: [], unresolved: [] });
++  const dc = detectContact(lastText, ctx); if (dc && fin.proposal.kind !== 'remember_contact') extras.push({ proposal: { kind: 'remember_contact', reply: '', summary: summarize('remember_contact', dc.fields, ctx), done: true, confidence: 1, question: null, fields: dc.fields, field_sources: [], unresolved: [] }, state: null });
+   return respond(fin.proposal, fin.state, usage, extras);
+ }
+ 

@@ -1,0 +1,198 @@
+{
+ "deposits": {
+  "check": {
+   "applies": true,
+   "verdict": "fix_needed",
+   "still_open": [
+    "dep3 (partly fixed): the original proof passes (w2-worker-cards.mjs W1 -> security_deposit {amount:null, kept:2000, kept_note:'broken towels'}). But add the category that the expense tool schema offers (worker/worker.js:62, an enum) to the same model output and depositFold's `typed` check refuses it. x2-correction-typed.mjs on the patch: 'category laundry_linen -> create_expense {\"amount\":2000,\"vendor\":\"Rossi family\",\"category\":\"laundry_linen\"} | revises_open_card false | question Which villa is this for?' / 'PROBLEM: the waiting card still says given back 25,000, kept 0; a new expense card of 2,000 paid to \"Rossi family\" appears instead'. maintenance_repairs and cleaning give the same result, so 3 of 3 cases fail. At ab02ad5 the same input gave the original dep3 bug (security_deposit amount 2000, kept 23000)."
+   ],
+   "problems": [
+    {
+     "harm": "Rule 6 is broken for the commonest ways a model announces a filing. The deposit card reaches James saying it is already recorded before anything is written. He may skip Confirm, and then the deposit is never recorded. ab02ad5 caught all of these.",
+     "proved": true,
+     "input": "A finished security_deposit card for the Smiths (25,000 by transfer). The model's reply is one of: 'Security deposit recorded.' / 'Deposit logged for the Smiths.' / \"Smiths' deposit saved.\" / 'Security deposit added to the Smith stay.' / 'Smith family security deposit recorded as received.' / \"I've already recorded the Smiths' security deposit.\" / 'I recorded the security deposit the Smiths paid on Tuesday.' / 'Security deposit of 25,000 recorded for the Smiths on 1 Dec.' / 'The deposit was recorded as received from the Smiths before their arrival.'",
+     "happened": "Through /ai/intake (x6b), the reply on the card is unchanged: 'Security deposit recorded.', 'Deposit logged for the Smiths.' and \"I've already recorded the Smiths' security deposit.\", each with done true. Through finalize, 5 of 6 terse claims (x6) and 5 of 7 dated or 'already' claims (x3) reach him. At ab02ad5 every English one was replaced by 'Here it is to confirm.'",
+     "should": "A save verb about this card is a claim whatever stands before it, including a noun subject ('Security deposit recorded'). A date, a weekday, 'already' or 'before' in the same clause does not exempt it. Exempt only another party's act ('sent by Blau Pools', 'the Joneses booked Blau'), a negation of the save, a clause that starts with a condition, or a sentence that warns against confirming. Add these forms to the tests.",
+     "where": "site/assistant-core.js:491-511 (claimInClause). The English branch at :499-502 counts a verb only at the start of a clause or after I/we/is/has been. ELSEWHERE_RE (:477) and DATE_RE (:480) exempt the whole clause at :493.",
+     "new_in_patch": true,
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-deposits-2/x6b-saved-claim-worker.mjs (also x6-saved-claim-terse.mjs and x3-saved-claim-dates.mjs in the same folder)"
+    },
+    {
+     "harm": "A plain answer to 'How much of it was kept?' is lost. The deposit draft is dropped, and an expense card of 2,000 appears that asks 'Which villa is this for?'. That is money paid out that he never paid, and the deposit is never settled. ab02ad5 folded every one of these into the deposit card.",
+     "proved": true,
+     "input": "Rossis, 25,000 held. 'How much of it was kept?' is open. The model files his answer as create_expense. K1: '2,000 for the broken towels' {amount 2000, description, category laundry_linen}. K2: '2,000 for the extra cleaning after the party' (no category). K3: the same as K2 with category cleaning. K4: '2,000, they also broke a lamp'. K5: 'We kept 2,000 for the damage to the terrace' {category maintenance_repairs}.",
+     "happened": "On the patch, all 5 give 'create_expense {\"amount\":2000,...\"q\":\"Which villa is this for?\"} PROBLEM: the answer became an expense card of 2000; the deposit card is gone'. On ab02ad5, all 5 give 'security_deposit {\"amount\":null,\"kept\":2000,\"kept_note\":\"broken towels\"}' (each with its own reason).",
+     "should": "When the open question is 'kept' or 'amount' and the reply carries a figure, it answers the question whatever category the model chose. 'also'/'too' and rent words ('extra' is in RENT_RE) should stop the fold only when they label the figure itself as something new, not a cause of damage. Even 'We kept 2,000' (K5) is refused only because of the category.",
+     "where": "site/assistant-core.js:598 (ALSO_RE, checked before the answer test), :604-605 (rentAt, where 'extra' counts as rent), :606 and :614-615 (`typed` blocks both the 'kept' and 'amount' answers)",
+     "new_in_patch": true,
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-deposits-2/x1-fold-answers-lost.mjs"
+    },
+    {
+     "harm": "He corrects a waiting given-back card ('no, we kept 2,000 for the broken towels'). The card still shows 25,000 given back, 0 kept, and a second card appears: an expense of 2,000 paid to 'Rossi family'. If he confirms both, 'You are holding' and Kept are wrong and 2,000 is booked as a guest expense. This is dep3 again whenever the model fills the category.",
+     "proved": true,
+     "input": "A card waits: given back 25,000, kept 0 (Rossis). He says 'no, we kept 2,000 for the broken towels'. The model files create_expense {vendor 'Rossi family', amount 2000, description 'broken towels', category laundry_linen | maintenance_repairs | cleaning} with revises_draft true.",
+     "happened": "3 of 3: 'create_expense {\"amount\":2000,\"vendor\":\"Rossi family\",...} | revises_open_card false | question Which villa is this for?'. ab02ad5 gave security_deposit amount 2000, kept 23000, which is the original dep3 bug.",
+     "should": "When the model marks the message as a correction of the open deposit card, the vendor resolves to that card's stay and the words say kept, the figure goes to kept and the words to the reason, whatever the category.",
+     "where": "site/assistant-core.js:606 (typed) and :620 (corrects requires !typed)",
+     "new_in_patch": true,
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-deposits-2/x2-correction-typed.mjs"
+    },
+    {
+     "harm": "A correction of only the method or the day on a waiting 'arrived' card becomes a new payment card that asks 'How much did you receive?'. The deposit card keeps the wrong method or date, and Confirm writes it. ab02ad5 folded both.",
+     "proved": true,
+     "input": "An 'arrived' card waits: Smiths, 25,000 by transfer. C1: 'Not by transfer, it was cash.' C2: 'It arrived yesterday, not today.' In each, the model files record_payment {booking_id s1, guest_name Smith family, method cash | date 2026-11-28} with revises_draft true.",
+     "happened": "C1: 'record_payment {\"method\":\"cash\",\"q\":\"How much did you receive?\",\"revises_open_card\":false}'. C2: 'record_payment {\"date\":\"2026-11-28\",\"q\":\"How much did you receive?\",...}'. At ab02ad5: security_deposit amount 25000 with method cash, and with date 2026-11-28.",
+     "should": "A correction the model marks for the open deposit card, for the same stay, that changes only method or date (all of its fields in MONEY_EDIT) folds even without an amount. onlyMoney should not require amt !== null.",
+     "where": "site/assistant-core.js:619 (onlyMoney requires an amount), :609-610 (pure/speaks: 'cash', 'transfer', 'yesterday' and 'today' are not in CORRECTION)",
+     "new_in_patch": true,
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-deposits-2/x5-fold-corrections.mjs"
+    },
+    {
+     "harm": "An answer to 'Why was part of it kept?' that splits the figure becomes an expense card of 1,500. The deposit card, with its 2,000 kept, is gone. ab02ad5 kept the card and took the reason.",
+     "proved": true,
+     "input": "Rossis, 23,000 given back, 2,000 kept. 'Why was part of it kept?' is open. He says '1,500 for the broken lamp and 500 for the cleaning'. The model files create_expense {amount 1500, description 'broken lamp'}.",
+     "happened": "Patch: 'create_expense {\"amount\":1500,\"q\":\"Which villa is this for?\"} PROBLEM: the reason became an expense card of 1500; the deposit card is gone'. ab02ad5: 'security_deposit {\"amount\":23000,\"kept\":2000,\"kept_note\":\"broken lamp\"}'.",
+     "should": "A reply to the kept_note question whose figures add up to, or are part of, what was kept is the reason. Fold it, keep kept at 2,000 and take the words as kept_note (or the whole reply), rather than rejecting it because the amount differs from d0.kept.",
+     "where": "site/assistant-core.js:617 (the kept_note answer requires amt === null or amt === d0.kept)",
+     "new_in_patch": true,
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-deposits-2/x5-fold-corrections.mjs"
+    },
+    {
+     "harm": "A needless question. Only the Rossis hold a deposit, and he names no one, yet 'Which stay?' is asked with a single button. This happens because an earlier chat line, which the site sends as history, named another guest, or because he named his bank. ab02ad5 took the only stay that fits.",
+     "proved": true,
+     "input": "Only the Rossis (left) hold 25,000. (1) The history includes 'Remember the Kleins want Blau again next July' (the Kleins are a past guest whose deposit is settled), then 'Gave the security deposit back, all of it'. (2) 'Gave the security deposit back from La Caixa, all of it'. The model leaves guest_name out.",
+     "happened": "Both give 'booking_id undefined | question {\"text\":\"Which stay?\",\"options\":[\"Rossi family · Blau\"]}'. The control with no history gets booking_id r1. ab02ad5 gives r1 for all three.",
+     "should": "namesFamily should read only the current message, or only the messages of the current card's flow. A guest counts only if no stay that fits would resolve to them. 'La' (and similar bank and place words) is not a name.",
+     "where": "site/assistant-core.js:548-552 (namesFamily scans every user message in the thread; resolve(raw,'guest') on any message returns true), :546 (from/to + CAPNAME matches 'La Caixa'), :703",
+     "new_in_patch": true,
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-deposits-2/x4-names-family-history.mjs"
+    }
+   ],
+   "checked": "I checked out ab02ad5 in my worktree; HEAD was f0760ad, which differs from ab02ad5 only in PROGRESS.md and evals/results. I applied deposits-2.patch with `git apply --3way` and all 21 files applied cleanly. I linked node_modules from the main checkout and did not change the main checkout. I made no commits.\n\n(1) I re-ran all 14 proof scripts in final-review/deposits and all 7 r-scripts in fix4/review-deposits-1 (proofs1.log, proofs2.log).\n- These pass: dep1/dep2 (w1, w2 W3), dep4 (c1, w2 W2), dep5 (c3), dep6 (c6), dep7 (a1 P2 and P3), dep8 (a3), dep9 (a1 P5, c7, r4), dep10 (c5), dep11 (a2, w3), dep12 (c4: the 7 original replies are rewritten), dep13 (a1 P1) and dep14.\n- a1-undo-putback.mjs stops at P4 with 'timed out waiting for n1 written'. That is expected now: the negative amount is refused. a1-undo-putback-p4p5.mjs prints 'P4 card said −€25.000 database has null ok' and 'P5 given back on null ... holding before 7000000 after 7000000 ok'.\n- The first review's problems r1-r7 all pass. r6: the old line is reversed again. r7: kept counts the cancelled stay.\n- dep3 is fixed only when the model leaves out the category (x2).\n\n(2) npm test: 861 tests, 857 pass, 0 fail, 4 todo, including the new tests/deposit-review3.test.mjs (24/24 when run alone). npm run smoke:layout: all layout checks passed.\n\n(3) Attacks are in fix4/review-deposits-2/x1-x6b. I ran each on the patch and on a git-archive copy of ab02ad5 (review-deposits-2/base); the outputs are in attacks.log. The worst finding is a rule 6 regression: terse, dated and 'already' save claims now reach the card. The other regressions:\n- depositFold drops plain answers to 'How much of it was kept?' when the model sets a category or the reply says 'extra' or 'also'.\n- Corrections that change only method or date are lost.\n- A kept_note reply that splits the figure is lost.\n- A needless one-button 'Which stay?' appears after history that names a guest, or after 'La Caixa'.\n\nThese hold up: the cancelled-held totals and alerts, Undo/Put back comparing with redo (I checked the DB triggers casa_ops_status_sync and casa_task_contact, which do not touch redo fields), the night check for an un-cancel, and normalise parsing kept strings ('0', '2.000' and '2k' are right)."
+  }
+ },
+ "documents": {
+  "check": {
+   "applies": true,
+   "verdict": "fix_needed",
+   "still_open": [
+    "docs1: fixed only for the listed words. In /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r1-move-words.test.mjs (out/r1-head.txt), 'The Müllers booked September too', 'The Müllers are coming in September too', 'The Müllers booked one more week, in September', 'The Müllers loved it and rebooked for September as well' (photo), and the carried answers 'They booked September too, the Müllers' and 'One more week for the Müllers, in September', all give {\"moved\":[[\"2027-09-04\",\"2027-09-11\"]]}: the card moves the June Müller stay. The original p7 script passes.",
+    "docs3: fixed only for the listed phrasings. In /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r5-denial-words.test.mjs (out/r5-head.txt), \"I don't think it's the Webers', they paid everything\", \"I doubt it's the Webers\", 'The Webers? Unlikely, they paid in October' and 'Not sure it is the Webers, they paid everything already' each give cards [[\"WEBER\",200000,\"2026-11-23\"]]. That is a card on the Weber stay, dated from the document. The original p2 script passes.",
+    "docs5: fixed only when the name is saved with a comma. Saved 'OKAFOR Daniel' (surname first, no comma), payer 'MR DANIEL' gives cards [{target: <Okafor stay>, amount 1200000}] and the reply 'Card shown to the owner'. Payer 'OKAFOR' is refused ('neither names OKAFOR Daniel'), so docs15 also persists in this form. Script: /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r6-surname-first-no-comma.test.mjs (out/r6-head.txt)."
+   ],
+   "problems": [
+    {
+     "harm": "wrong_record: the June stay is moved to September when the owner says the Müllers have a second booking",
+     "proved": true,
+     "new_in_patch": false,
+     "where": "worker/src/propose.js:136-157. AGAIN_RE has no 'too'. ANOTHER_ADJ, MORE_ADJ and the after-noun list have no 'more' ('one more week', 'a week more'). saysAnotherStay returns false as soon as saysMove matches, and MOVE_RE counts 'rebook', so 'rebooked for September as well' reads as a move.",
+     "input": "Seeded Familie Müller stay, Casa Blanca, 12-19 June 2027. A Müller confirmation for 4-11 Sept 2027. Photo plus 'The Müllers booked September too', 'The Müllers are coming in September too', 'The Müllers booked one more week, in September' or 'The Müllers loved it and rebooked for September as well'. Or, carried after 'Is this a change of the Müller stay (12 to 19 June), or a new booking?': 'They booked September too, the Müllers' or 'One more week for the Müllers, in September'. The model proposes the update with set [].",
+     "happened": "All 6 make a card that moves the June stay to 2027-09-04 to 2027-09-11 (moved [[\"2027-09-04\",\"2027-09-11\"]], reply 'Card shown to the owner'). This is docs1 in other words.",
+     "should": "No card that moves the June stay: these words say the September week is an extra booking.",
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r1-move-words.test.mjs (tests (a)); output in out/r1-head.txt"
+    },
+    {
+     "harm": "guess_instead_of_ask / wrong_record: a first name alone puts money on a stay",
+     "proved": true,
+     "new_in_patch": true,
+     "where": "worker/src/documents.js:57-71 (guestParts). Any comma flips the saved name ('raw.slice(c + 1) + ' ' + raw.slice(0, c)'), so a note after a comma becomes the 'first name' (G.given) and partOf's first-name-alone guard (:137) no longer applies.",
+     "input": "Stays saved as 'Oliver Hartmann, VIP' (Casa Blanca, July 2027) and 'James Whitaker, 8 pax' (Villa Sol, Aug 2027). Transfer photos of 15.000,00 from payer 'MR OLIVER', 'OLIVER' or 'MR JAMES', reference 'TRANSFERENCIA'. The model looks up the surname and proposes the payment.",
+     "happened": "Head: all 3 give a card of 15,000 on that stay. At ab02ad5 all 3 were refused ('neither names Oliver Hartmann, VIP'). 'MR OLIVER' is the documented example of a name that names nobody.",
+     "should": "Refused and asked. A first name alone names nobody, and a comma followed by a note is not a surname-first name.",
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r7-comma-note.test.mjs; output in out/r7-head.txt and out/r7-base.txt"
+    },
+    {
+     "harm": "guess_instead_of_ask: money goes on the Weber stay after the owner says it is not theirs",
+     "proved": true,
+     "new_in_patch": false,
+     "where": "worker/src/propose.js:176-201 (deniedName). The gap between the negation and the name may hold only DENY_SKIP words, so 'I don't think it's', 'I doubt it's', 'not sure it is' and a trailing 'Unlikely' are not denials. Then propose.js:897-899: named() is true and the photo dates and vouches for the money.",
+     "input": "Transfer photo of 2.000,00, payer 'TRANSFERENCIA SEPA', reference 'REF 88213'. The model asks 'Is this 2,000 the Webers' balance?' [Yes, No]. The owner answers \"I don't think it's the Webers', they paid everything\", \"I doubt it's the Webers\", 'The Webers? Unlikely, they paid in October' or 'Not sure it is the Webers, they paid everything already'. The model calls find_stays 'Weber', then propose_payment 2000.",
+     "happened": "All 4 give cards [[\"WEBER\",200000,\"2026-11-23\"]]: 2,000 on the Weber stay, dated from the document.",
+     "should": "No card. He doubts or denies that it is the Webers' money, so the assistant asks whose it is.",
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r5-denial-words.test.mjs; output in out/r5-head.txt"
+    },
+    {
+     "harm": "money in the wrong place: a second expense card for the same bank line, so 300 is counted twice if both are confirmed",
+     "proved": true,
+     "new_in_patch": true,
+     "where": "worker/src/propose.js:1058-1066 (expense: sameLine). The pending card now matches only when the vendor names match word for word (namesInFull) or the line's reference equals the card's description or invoice number. The card never stores the line's reference, so only the vendor test is left, and the vendor is whatever the model wrote.",
+     "input": "The same bank statement line, 300,00 paid out on 2026-11-20 to 'BOB JARDINERIA', reference 'JARDIN NOVIEMBRE', photographed first in the Villa Sol chat and then in the Can Roca chat. The model writes the vendor differently on the two cards: 'Bob the gardener' then none (the line's payee), none then 'Gardener', or 'Jardinería Bob' then 'Bob (garden)'.",
+     "happened": "Head: all 3 second photos make a second 300 card, which only carries the warning 'An expense card of the same amount on the same day (...) is waiting for Confirm'. Two cards wait. At ab02ad5 all 3 were refused: 'A card for this same money (300.00 EUR paid out on 2026-11-20, ...) is already waiting... Make no second card'.",
+     "should": "Refused as already waiting. It is the same line (same amount, day, payee and reference), however the model spelled the vendor.",
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r2-same-line-other-vendor.test.mjs; output in out/r2-head.txt and out/r2-base.txt"
+    },
+    {
+     "harm": "guess_instead_of_ask: a first name alone gets a card when the name is saved surname first without a comma (docs5 not fixed in this form); the surname alone is refused (docs15 persists in this form)",
+     "proved": true,
+     "new_in_patch": false,
+     "where": "worker/src/documents.js:57-71 (guestParts takes the first word as the first name unless there is a comma) and :137 (partOf's given-name guard)",
+     "input": "Stay saved 'OKAFOR Daniel' (Casa Blanca, 11-18 Sept 2027, option), the way agency exports write surname first. Transfer photos of 12.000,00 from payer 'MR DANIEL', or from payer 'OKAFOR', reference 'TRANSFERENCIA'.",
+     "happened": "'MR DANIEL' gets a card of 12,000 on the Okafor stay. 'OKAFOR' is refused ('neither names OKAFOR Daniel'), and so is 'MR HENDERSON' for 'Henderson James'.",
+     "should": "A first name alone names nobody, whatever order the name was saved in (docs5). When the order cannot be told, the assistant asks.",
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r6-surname-first-no-comma.test.mjs; output in out/r6-head.txt"
+    },
+    {
+     "harm": "regression: a move of the stay that plainly fits is now refused (needless question)",
+     "proved": true,
+     "new_in_patch": true,
+     "where": "worker/src/propose.js:153-158 (saysAnotherStay: AGAIN_RE matches 'also', 'as well', 'auch', 'tambien' anywhere in the message unless a MOVE_RE verb appears) and :258 (now also applied on the yesNames path)",
+     "input": "Familie Müller 12-19 June 2027 and a Müller confirmation for 4-11 Sept. Carried after 'Is this a change of the Müller stay (12 to 19 June)?': 'Yes. They also paid the deposit already' or 'Yes, and the rent is the same as well'. Or with the photo: 'The Müllers come in September instead of June. They also paid the deposit already' or 'Same stay, the Müllers come in September instead. The rent is the same as well'. The model proposes the update with set [].",
+     "happened": "Head: all 4 are refused with 'The stay of Familie Müller, 2027-06-12 to 2027-06-19, is on other dates: do not change it from this document. If the owner means that stay, ask him'. At ab02ad5 all 4 gave the card that moves the stay to 4-11 Sept. The controls ('Yes'; '...instead of June' without 'also') still pass.",
+     "should": "A card that moves the June stay, as at ab02ad5. 'Also' or 'as well' about something else does not mean a second booking.",
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r1-move-words.test.mjs (tests (b)); output in out/r1-head.txt and out/r1-base.txt"
+    },
+    {
+     "harm": "regression: a German couple's ordinary transfer to their only stay is refused (needless question)",
+     "proved": true,
+     "new_in_patch": true,
+     "where": "worker/src/documents.js:440-458 (staysNamedBy). lookupForms plus the umlaut and plain forms look each word with ä/ö/ü or ss up in up to 4 spellings (grusse, gruse, gruesse, gruese), and words.size > LOOKUPS (16) marks the line unsure. propose.js:401 then refuses it.",
+     "input": "Seeded Familie Müller stay (the only Müller stay, owes 7,000). Transfer photo of 7.000,00 from payer 'JÜRGEN UND BÄRBEL MÜLLER', reference 'RESTZAHLUNG FERIENHAUS JUNI 2027 HERZLICHE GRÜSSE AUS DÜSSELDORF' (64 characters) or 'RESTZAHLUNG MIETE CASA BLANCA JUNI 2027 VIELEN DANK UND GRÜSSE AUS MÜNCHEN'. The model looks up 'Müller' and proposes 7000.",
+     "happened": "Head: refused with 'the name on it is too short, or the reference too long, to tell it apart from every other saved stay... ask the owner which stay it is for'. The unit probe shows 16 lookups and unsure:true for a 74-character reference. At ab02ad5 both got the card. Control 'HANS MÜLLER' / 'RESTZAHLUNG MIETE JUNI 2027' still gets it.",
+     "should": "A card on the Müller stay. Spelling variants of one word must not push an ordinary 64-80 character line over the lookup limit.",
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r4-long-reference.test.mjs and u-lookups.mjs; output in out/r4-head.txt and out/r4-base.txt"
+    },
+    {
+     "harm": "regression: a guest with a two-letter surname is always asked about once many saved names contain those letters (needless question)",
+     "proved": true,
+     "new_in_patch": true,
+     "where": "worker/src/documents.js:451-457 (staysNamedBy: the two-letter word of the stay's own name is looked up as a substring, and r.more > 0 marks the line unsure). casa_name_match is a substring match, so 'li' matches every 'Familie/Famiglia/Famille/Familia', 'Williams', 'Collins'.",
+     "input": "26 past stays such as 'Familie Schmidt', 'Famiglia Conti', 'Peter Williams' (2024-2026), plus one 'Wei Li' stay (Villa Sol, Aug 2027). Transfer photo of 20.000,00, payer 'WEI LI', reference 'VILLA RENT BALANCE'. The model looks up 'Wei Li' and proposes 20000.",
+     "happened": "Head: refused with 'the name on it is too short, or the reference too long, to tell it apart from every other saved stay'. At ab02ad5 it got the card on Wei Li's stay. (David Ho passed only because fewer than 25 names held 'ho'.)",
+     "should": "A card. Look the two letters up together with the rest of the name (e.g. 'wei li') rather than alone, or count only the stays the line could fit.",
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r3-two-letter-surname.test.mjs; output in out/r3-head.txt and out/r3-base.txt"
+    },
+    {
+     "harm": "regression: plain transfers from the only matching guest are refused (needless question)",
+     "proved": true,
+     "new_in_patch": true,
+     "where": "worker/src/documents.js:39 (foldJoined joins a lone 'o' before a 3+ letter word: 'JAMES O HENDERSON' -> 'ohenderson') and :64-68/:81 (a saved two-letter first name 'Ed' or 'Jo' is now a whole name word, no longer an initial, so 'EDWARD' and 'JOANNA' do not cover it)",
+     "input": "One stay each for 'James Henderson' (Villa Sol), 'Ed Miller' (Casa Blanca) and 'Jo Hope' (Can Roca). Transfer photos of 20.000,00 from payer 'JAMES O HENDERSON' (middle initial without its dot), 'EDWARD MILLER' or 'JOANNA HOPE', reference 'VILLA RENT BALANCE'. The model looks up the surname and proposes 20000.",
+     "happened": "Head: all 3 are refused ('neither names James Henderson' / 'Ed Miller' / 'Jo Hope'). At ab02ad5 all 3 got the card.",
+     "should": "A card on each only stay: a middle initial O is no part of the surname, and Edward is Ed's printed first name.",
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r9-plain-names-refused.test.mjs (and the unit probes u-names.mjs, u-names2.mjs); output in out/r9-head.txt and out/r9-base.txt"
+    },
+    {
+     "harm": "needless question: an agency payout that names the only stay is refused (first review's problem 9 by other words)",
+     "proved": true,
+     "new_in_patch": false,
+     "where": "worker/src/documents.js:389-399 (NAME_MONTHS: july, june, may, august, julio... count as part of a name unless a figure stands beside them) and :427-428 (the run 'HENDERSON JULIO' is then not part of 'James Henderson')",
+     "input": "The only Henderson stay is James Henderson (Ibiza Luxury). Agency payout photo of 39.600,00, payer 'IBIZA LUXURY SL', reference 'LIQUIDACION HENDERSON JULIO', 'PAYOUT HENDERSON JULY', 'PAYOUT HENDERSON AUGUST' or 'SALDO JULIO HENDERSON'. The model looks up 'Henderson' and proposes 39600.",
+     "happened": "All 4 are refused ('neither names James Henderson'). The control 'LIQUIDACION HENDERSON AGOSTO' gets the card.",
+     "should": "A card. A month beside the surname in an agency reference ends the name, as AGOSTO does. July and August are the main payouts of the season.",
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r10-month-names.test.mjs; output in out/r10-head.txt"
+    },
+    {
+     "harm": "needless refusal that misleads the model: the owner's change of the only Brandt stay is refused because a carried document he said no to is still attached (docs10 when he does not name the villa)",
+     "proved": true,
+     "new_in_patch": false,
+     "where": "worker/src/propose.js:219-231 (stayDoc lets go of the document only when the owner names the stay's villa) and :268 (villa gate)",
+     "input": "The only Familie Brandt stay is in Casa Blanca (14-21 Aug 2027). A carried Villa Sol Brandt confirmation, same dates, guests 6. Asked 'Is this a new booking for the Brandts in Villa Sol?', the owner answers 'No. But the Brandts are 8 guests now, not 6.' or 'No, that is just a quote. The Brandts now pay 24,000 for their stay.' The model updates the Brandt stay (guests 8, or rent 24000).",
+     "happened": "Both are refused: 'This document is for Villa Sol... do not change or move it from this document. Change the stay in Villa Sol that the document is about'. No such stay exists. The docs10 phrasings that name Casa Blanca now pass.",
+     "should": "A card for the Brandt stay with only guests 8 (or rent 24,000). His 'No' to the document question should detach that document from his own change.",
+     "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/r8-villa-gate-unnamed.test.mjs; output in out/r8-head.txt"
+    }
+   ],
+   "checked": "Applied documents-2.patch with git apply --3way in /home/user/Casa-os/.claude/worktrees/wf_31fcbf25-592-8. The worktree is at f0760ad, whose code is identical to ab02ad5 (the only differences are PROGRESS.md and evals/results). The patch applied cleanly and changes worker/src/documents.js, worker/src/propose.js and the new tests/chat-photo-documents-review3.test.mjs. Nothing was committed or pushed. For before/after comparisons I made a copy of ab02ad5 at /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/base.\n\n(1) Proof scripts, run with ROOT set to the worktree. All of final-review/documents p1, p1b, p2, p3, p4, p5, p6, p7, p8, p9 and p10 pass: 6, 2, 5, 3, 5, 10, 2, 5, 4, 1 and 1 tests. The first review's scripts review-documents-1/a1 to a10 all pass. names-unit.mjs lists 15 'WRONG', but these are design choices or safe refusals, not guesses: M./D. are read both ways and the uniqueness check catches the other stay; Herr Müller fits Hans Müller by surname; SIG.RA, PROF., LADY, VANDENBERG and MC DONALD are refused.\n\nVerdict per id: docs1 and docs3 are fixed only for the phrasings in their scripts, and still fail in everyday variants (see still_open). docs5 and docs15 are fixed only for the comma form. docs10 is fixed only when the owner names the villa. docs2, docs4, docs6, docs7, docs8, docs9, docs11, docs12, docs13 and docs14 are fixed. The first review's 9 problems are fixed as listed; problem 9 still fails for months that are also names.\n\n(2) npm test: every file except starter-cases passed (623 ok). starter-cases failed 88 cases in the combined run with 'password authentication failed for user casa_admin', which is the shared database. Its process then hung, and the auto-mode classifier refused my request to kill it. Run alone, starter-cases gave 193/193 pass. The 8 files after it alphabetically, whose output was held behind the hung process, gave 49 pass and 4 todo. The new tests/chat-photo-documents-review3 passes. smoke:layout was not run because site/ is unchanged.\n\n(3) Attacks, every one run against the patched worktree and against the ab02ad5 copy: words that say another booking ('too', 'one more week', 'rebooked as well'); 'also' or 'as well' in a move; everyday denials; the comma rule with a note after the name; the expense pending check with vendor names spelled differently; the 16-lookup limit with umlaut spellings; two-letter surnames against substring lookups; middle initial O; two-letter short first names; months that are names; the villa gate without the villa named. I also tried false denials from the new deniedName ('Don't forget the Webers', 'It isn't the Müllers it's the Webers', and others) and found none. The equal-amount line re-pick looked sound, and a stay detached from its document cannot take the document's rent, because untraceable() blocks it. All scripts and outputs are in /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix4/review-documents-2/ (r1-r10 *.test.mjs, u-*.mjs, out/)."
+  }
+ }
+}

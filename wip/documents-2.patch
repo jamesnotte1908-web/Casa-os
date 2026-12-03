@@ -1,0 +1,1211 @@
+diff --git a/tests/chat-photo-documents-review3.test.mjs b/tests/chat-photo-documents-review3.test.mjs
+new file mode 100644
+index 0000000..d409c7c
+--- /dev/null
++++ b/tests/chat-photo-documents-review3.test.mjs
+@@ -0,0 +1,580 @@
++// Final review of the NEW assistant's photographed bookings and payments, 3 December 2026. The reviewer proved 15 problems
++// in the corrected code (scratchpad final-review, "docs1" to "docs15"); these are his scripts as tests, each naming what
++// must hold, with controls of the guards each correction must keep.
++//   docs1  "an extra week", "second week", "coming back", "again", "separate booking" still named the saved stay: the
++//          card moved the Müllers' June stay to September
++//   docs2  a title read as an initial: "M. ET MME DUPONT" (Monsieur) chose Marie Dupont over Pierre, "HR." Hans Müller,
++//          "D." (Don) David García
++//   docs3  a "no" in other words ("That isn't the Webers'", "The Webers? No.") counted as naming the Webers
++//   docs4  a long reference hid the guest's name from the lookup of the other stays (first 8 words only)
++//   docs5  "MR DANIEL" fitted "Okafor, Daniel": the first name alone, read backwards for a name saved surname first
++//   docs6  an agency's own name lent a word to the guest ("WHITE ANGEL SL" made "LIQUIDACION MARTINEZ" Ángel Martínez)
++//   docs7  "MARY HENDERSON" in the reference was J. Henderson (the initial was only checked against the payer)
++//   docs8  "DAVID HOFFMANN" was David Ho, "JAMES SMITH-JONES" James Smith
++//   docs9  a waiting expense card of the same amount and day stopped another payee's line ("already waiting")
++//   docs10 his own change of the Brandts' Casa Blanca stay, said over a Villa Sol confirmation, was refused
++//   docs11 "J M HENDERSON", "J.M. HENDERSON", "HENDERSON J M" refused while "JM HENDERSON" fits
++//   docs12 "HANS MUELLER" (ü written ue) refused for Familie Müller
++//   docs13 "HENDERSON J" fits as the payer but not in the reference of an agency statement
++//   docs14 two lines of the same amount: the card was matched to the first, not to the one that names the stay
++//   docs15 "OKAFOR" and "Mr Okafor" did not fit "Okafor, Daniel"
++// A second review of those corrections proved ten more problems ("rv1" to "rv10"), tested at the end of this file:
++//   rv1  "No its a new booking for the Müllers" (no comma): the leading "no" was read as "not a new booking", and the
++//        card moved the June stay to September
++//   rv2  "NETO P" or "WEEKS T" with two stays of that guest: a surname that is also a reference word was never looked up,
++//        so the money went on one of the two without asking ("DO M" for Minh Do the same)
++//   rv3  a plain payment, no photo, "The Webers didn't pay the full balance, only 1,000 came in today", "Don't forget the
++//        Webers paid 1,000": any negative word near the name was read as a denial, and refused as "did not mention"
++//   rv4  "The Müllers moved their stay to September, the rent is the same as well", "... to a different week", "... can't
++//        make June, they moved ...": "also", "as well", "a different/second/another week" and "can't" refused the move
++//   rv5  "VILLA RENTAL HENDERSON", "HENDERSON IBIZA 2027": an ordinary word beside the surname was read as a first name
++//        that is not J., and vetoed the line, even with the payer JAMES HENDERSON
++//   rv6  "SEAN O BRIEN" and a confirmation for "Liam O'Neill": O'Brien, O Brien and OBrien were no longer one surname
++//   rv7  "BALANCE ON BOOKING 4471": the two-letter "on" was looked up, matched 25+ names, and made the line unsure
++//   rv8  "CHRIS EUBANK", "LAURA FAIRBANK": a surname ending in "bank" was read as a bank
++//   rv9  (docs13 in part) "LIQUIDACION AGOSTO HENDERSON", "SALDO HENDERSON GRACIAS": a month without a figure or "GRACIAS"
++//        beside the surname refused the agency line
++//   rv10 a denial with a photo that names the guest ("That isn't the Webers'" over a transfer from FAMILIE WEBER): the
++//        photo still put the money on the Weber stay
++// One database per section. Scripted model, real local database and file store.
++import { test, describe, before, after } from 'node:test';
++import assert from 'node:assert/strict';
++import { chatStack } from './helpers/chat.mjs';
++import { text, use, calls, lastResults, idsIn } from './stack/fake-anthropic.mjs';
++import { namesFit, linePoints, sameName } from '../worker/src/documents.js';
++import { say } from '../worker/src/strings.js';
++
++const set = obj => Object.entries(obj).map(([field, value]) => ({ field, value: String(value) }));
++const JPEG = Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9', 'hex');
++const res = (body, i) => String((lastResults(body)[i || 0] || {}).content || '');
++const NO_BOOKING = { guest: '', villa: '', arrival: '', departure: '', rent: '', net_to_owner: '', agency: '', direct: false, commission_pct: '', commission: '', deposit: '', guests: '', status_words: '', confirmed: false, reference: '', received: [], due: [] };
++const BLANK = { kind: 'other', what: '', is_invoice: false, vendor: '', invoice_number: '', date: '', total: '', base: '', iva: '', iva_pct: '', payment_method: 'unknown', category: 'other', description: '', booking: NO_BOOKING, money_in: [], money_out: [], payout: { rent: '', commission: '', paid: '' }, unreadable: [] };
++const reading = over => text(JSON.stringify(Object.assign({}, BLANK, over)));
++const bookingDoc = (b, over) => reading(Object.assign({ kind: 'booking', what: 'booking confirmation', booking: Object.assign({}, NO_BOOKING, b) }, over || {}));
++const paymentDoc = (what, inn, out, over) => reading(Object.assign({ kind: 'payment', what, money_in: inn || [], money_out: out || [] }, over || {}));
++const line = (amount, date, payer, reference, method) => ({ amount, date, payer: payer || '', reference: reference || '', method: method || 'transfer' });
++
++function section(name) {
++  const s = { n: 0 };
++  before(async () => { s.t = await chatStack({ name }); s.f = s.t.f; });
++  after(async () => { await s.t.close(); });
++  s.upload = async () => { const path = s.f.ws + '/receipts/' + name + (++s.n) + '.jpg'; await s.t.stack.putFile(s.f.owner.token, 'files', path, JPEG, 'image/jpeg'); return path; };
++  s.dismissAll = async () => { for (const r of (await s.t.stack.sql("select id from assistant_proposals where workspace_id = $1 and status = 'pending'", [s.f.ws])).rows) await s.t.stack.rpc(s.f.owner.token, 'dismiss_proposal', { p_id: r.id }); };
++  s.addStay = async (guest, house, arrival, departure, rent, extra) => (await s.t.stack.sql("insert into bookings (workspace_id, house_id, status, guest_name, arrival, departure, rent_cents, friend, payments, extras, source, created_by, agency_id, commission_bps) values ($1, $2, $7, $3, $4, $5, $6, false, '[]', '[]', 'manual', $8, $9, $10) returning id",
++    [s.f.ws, house, guest, arrival, departure, rent * 100, (extra && extra.status) || 'confirmed', s.f.owner.id, (extra && extra.agency) || null, (extra && extra.bps) || null])).rows[0].id;
++  // a photo of a payment document, the model looking a stay up (lookup) and recording `amount` on the first id it gets
++  s.pay = async (doc, lookup, amount, opts) => {
++    let refusal = '';
++    const r = await s.t.say((opts && opts.said) || '', [doc, () => calls([use('find_stays', lookup)]),
++      body => calls([use('propose_payment', { action: 'record', target_id: idsIn(res(body))[0], set: set({ amount: String(amount) }), summary: 'payment' })]),
++      body => { refusal = res(body); return text('ok'); }], Object.assign({ attachmentPath: await s.upload() }, (opts && opts.chat) ? { chat: opts.chat } : {}));
++    const cards = r.proposals.filter(p => p.tool === 'propose_payment').map(p => ({ target: p.target_id, amount: p.patch.amount_cents, received: p.patch.received }));
++    await s.dismissAll();
++    return { cards, refusal };
++  };
++  return s;
++}
++const stay = guest => ({ guest });
++const payerFits = (payer, guest) => linePoints({ payer, reference: '' }, stay(guest));
++
++describe('units: how a printed name is read against a saved guest', () => {
++  test('docs2 a title is never an initial; "M." and "D." may be either, so they fit every guest they fit read either way', () => {
++    // Herr, Frau, Mevrouw and the Spanish Sra. are titles: the surname alone fits every guest of that surname
++    assert.deepEqual([['HR. MULLER', 'Peter Müller'], ['FR. WEBER', 'Anna Weber'], ['MW. DE VRIES', 'Sanne de Vries'], ['SRA GARCIA', 'Sara García'], ['DHR. JANSEN', 'Henk Jansen']]
++      .filter(([p, g]) => !namesFit(p, g) || !payerFits(p, g)), [], 'a title read as an initial');
++    // "M. DUPONT" is Monsieur Dupont or M. Dupont: it shows Pierre Dupont neither way for sure, and may be either
++    assert.equal(namesFit('M. DUPONT', 'Pierre Dupont'), false);
++    assert.equal(namesFit('M. DUPONT', 'Pierre Dupont', true), true, 'Monsieur Dupont may be Pierre');
++    assert.equal(linePoints({ payer: 'M. ET MME DUPONT', reference: '' }, stay('Pierre Dupont'), { loose: true }), true);
++    assert.equal(namesFit('D. GARCIA', 'Carlos García', true), true, 'Don García may be Carlos');
++    // "M. HENDERSON" with only James Henderson saved: still not James (round 1)
++    assert.equal(payerFits('M. HENDERSON', 'James Henderson'), false);
++  });
++
++  test('docs5/docs15 a comma puts the surname first: the surname alone fits, the first name alone names nobody', () => {
++    assert.deepEqual(['OKAFOR', 'Mr Okafor', 'DANIEL OKAFOR', 'D OKAFOR', 'OKAFOR D'].filter(p => !payerFits(p, 'Okafor, Daniel') || !namesFit(p, 'Okafor, Daniel')), [], 'not taken as Okafor, Daniel');
++    assert.deepEqual(['MR DANIEL', 'DANIEL'].filter(p => payerFits(p, 'Okafor, Daniel') || namesFit(p, 'Okafor, Daniel')), [], 'a first name alone taken as Okafor, Daniel');
++    assert.equal(payerFits('JAMES', 'Henderson, James'), false);
++    assert.equal(payerFits('HENDERSON', 'Henderson, James'), true);
++  });
++
++  test('docs6 a company or bank payer lends no word to the guest\'s name; only the reference names the guest', () => {
++    assert.equal(linePoints({ payer: 'WHITE ANGEL SL', reference: 'LIQUIDACION MARTINEZ' }, stay('Ángel Martínez')), true, 'the reference names a Martínez');
++    // ... but not more than any other Martínez: "angel" is the agency's word, so the line does not name Ángel in full
++    assert.equal(linePoints({ payer: 'WHITE ANGEL SL', reference: 'LIQUIDACION MARTINEZ' }, stay('María Martínez')), true, 'María Martínez is named as much');
++    assert.equal(linePoints({ payer: 'WHITE ANGEL', reference: 'LIQUIDACION RESERVA 4471' }, stay('Ángel White'), { agencies: [{ name: 'White Angel' }] }), false, 'the agency\'s name taken as the guest');
++    assert.equal(linePoints({ payer: 'HENDERSON BANK', reference: 'VILLA SOL' }, stay('James Henderson')), false, 'a bank\'s name taken as the guest');
++  });
++
++  test('docs7/docs13 the reference is read like the payer: shortened names fit, a first name that is not the saved initial does not', () => {
++    assert.equal(linePoints({ payer: 'WHITE ANGEL SL', reference: 'LIQUIDACION MARY HENDERSON' }, stay('J. Henderson')), false);
++    assert.equal(linePoints({ payer: 'PETER JONES', reference: 'FOR MARY HENDERSON VILLA SOL' }, stay('J. Henderson')), false);
++    assert.equal(linePoints({ payer: 'IBIZA LUXURY SL', reference: 'LIQUIDACION HENDERSON J' }, stay('J. Henderson')), true);
++    assert.equal(linePoints({ payer: 'IBIZA LUXURY SL', reference: 'HENDERSON J' }, stay('James Henderson')), true);
++    assert.equal(linePoints({ payer: 'IBIZA LUXURY SL', reference: 'J HENDERSON JULIO 2027' }, stay('James Henderson')), true);
++    assert.equal(linePoints({ payer: 'IBIZA LUXURY SL', reference: 'MR OLIVER' }, stay('Oliver Hartmann')), false, 'the first name alone');
++    assert.equal(linePoints({ payer: 'IBIZA LUXURY SL', reference: 'MA HENDERSON' }, stay('James Henderson')), false);
++  });
++
++  test('docs8 a two-letter surname is a word of the name; a joined double surname is not one of its halves', () => {
++    assert.deepEqual([['DAVID HOFFMANN', 'David Ho'], ['ANNA NOVAK', 'Anna Ng'], ['JAMES SMITH-JONES', 'James Smith'], ['J SMITH-JONES', 'James Smith']].filter(([p, g]) => payerFits(p, g) || namesFit(p, g)), [], 'taken as the saved guest');
++    assert.deepEqual([['DAVID HO', 'David Ho'], ['MR HO', 'David Ho'], ['ANNA NG', 'Anna Ng'], ['J SMITH-JONES', 'James Smith-Jones'], ['JAMES SMITH JONES', 'James Smith-Jones']].filter(([p, g]) => !payerFits(p, g) || !namesFit(p, g)), [], 'not taken as the saved guest');
++  });
++
++  test('docs11 spaced or dotted initials read like "JM": the first must fit, a middle initial rules out no saved name without one', () => {
++    assert.deepEqual(['JM HENDERSON', 'J M HENDERSON', 'J.M. HENDERSON', 'HENDERSON J M'].filter(p => !payerFits(p, 'James Henderson') || !namesFit(p, 'James Henderson')), [], 'refused for James Henderson');
++    assert.deepEqual(['A J HENDERSON', 'M J HENDERSON'].filter(p => payerFits(p, 'James Henderson')), [], 'a first initial that is not his');
++    assert.equal(payerFits('J M HENDERSON', 'James Robert Henderson'), false, 'a middle initial that is not his');
++    assert.equal(payerFits('J R HENDERSON', 'James Robert Henderson'), true);
++  });
++
++  test('docs12 ä, ö, ü may be written ae, oe, ue, and ß ss, also in the twin check of names', () => {
++    assert.deepEqual([['HANS MUELLER', 'Hans Müller'], ['HANS MUELLER', 'Familie Müller'], ['ANNA STRAUSS', 'Anna Strauß'], ['JORG SCHOENBERG', 'Jörg Schönberg']].filter(([p, g]) => !payerFits(p, g) || !namesFit(p, g)), [], 'not taken as the saved guest');
++    assert.equal(sameName('Familie Mueller', 'Hans Müller'), true);
++    assert.equal(sameName('Familie Müller', 'Hans Mueller'), true);
++  });
++});
++
++describe('docs2: titles on a bank line and on a confirmation, with two Dupont stays', () => {
++  const s = section('docrev3_titles');
++  const ids = {};
++  test('setup: Pierre Dupont (Can Roca) and Marie Dupont (Casa Blanca), both options on 7 to 14 August 2027', async () => {
++    ids.pierre = await s.addStay('Pierre Dupont', s.f.villa.roca, '2027-08-07', '2027-08-14', 32000, { status: 'option' });
++    ids.marie = await s.addStay('Marie Dupont', s.f.villa.blanca, '2027-08-07', '2027-08-14', 28000, { status: 'option' });
++  });
++  for (const payer of ['M. ET MME DUPONT', 'M. DUPONT']) {
++    test('docs2 payer "' + payer + '": no card on Marie Dupont\'s stay without asking', async () => {
++      const r = await s.pay(() => paymentDoc('bank transfer advice', [line('15.000,00', '2026-11-25', payer, 'LOCATION VILLA AOUT 2027')]), { query: 'Marie Dupont' }, 15000);
++      assert.deepEqual(r.cards, [], 'card on Marie Dupont from "' + payer + '"');
++      assert.match(r.refusal, /names more than one saved stay/);
++    });
++  }
++  test('docs2 a "M. et Mme Dupont" confirmation: the app does not call it Marie\'s stay, and no card changes it', async () => {
++    let note = '', refusal = '';
++    const r = await s.t.say('', [
++      () => bookingDoc({ guest: 'M. et Mme Dupont', villa: '', arrival: '2027-08-07', departure: '2027-08-14', rent: '32.000,00', direct: true, status_words: 'RÉSERVATION CONFIRMÉE', confirmed: true }),
++      body => { note = JSON.stringify(body.messages[body.messages.length - 1].content); const m = note.match(/already in the records: id ([0-9a-f-]{36})/); return calls([use('propose_stay', { action: 'update', target_id: m ? m[1] : ids.marie, set: [], summary: 'Dupont confirmed' })]); },
++      body => { refusal = res(body); return text('ok'); }], { attachmentPath: await s.upload() });
++    const mine = r.proposals.filter(p => p.target_id === ids.marie);
++    await s.dismissAll();
++    assert.equal(note.includes(ids.marie), false, 'the app told the model it is Marie Dupont\'s stay');
++    assert.deepEqual(mine, [], 'card on Marie Dupont\'s stay: ' + refusal.slice(0, 200));
++  });
++});
++
++describe('docs1 and docs3: his words say another booking, or say no in other words', () => {
++  const s = section('docrev3_words');
++  const sept = () => bookingDoc({ guest: 'Familie Müller', villa: 'Casa Blanca', arrival: '2027-09-04', departure: '2027-09-11', rent: '11.000,00', direct: true, status_words: 'BESTÄTIGT', confirmed: true });
++  const moveAsked = async said => {
++    await s.t.say('', [sept, () => calls([use('find_stays', { query: 'Müller' })]),
++      body => calls([use('propose_stay', { action: 'update', target_id: idsIn(res(body))[0], set: [], summary: 'Müller' })]),
++      () => text('Is this a change of the Müller stay (12 to 19 June), or a new booking?')], { attachmentPath: await s.upload() });
++    let refusal = '';
++    const r = await s.t.say(said, [
++      () => calls([use('find_stays', { query: 'Müller' })]),
++      body => calls([use('propose_stay', { action: 'update', target_id: idsIn(res(body))[0], set: [], summary: 'Müller September' })]),
++      body => { refusal = res(body); return text('ok'); }]);
++    await s.dismissAll();
++    return { moved: r.proposals.filter(p => p.target_id === s.f.stay.muller && (p.patch.arrival || p.patch.departure)).map(p => [p.patch.arrival, p.patch.departure]), refusal };
++  };
++  for (const said of ['The Müllers booked an extra week in September', 'That is the Müllers\' second week, in September', 'The Müllers are coming back in September as well', 'Separate booking, the Müllers come again in September', 'Die Müllers kommen im September wieder']) {
++    test('docs1 "' + said + '": the June Müller stay is not moved to September', async () => {
++      const { moved, refusal } = await moveAsked(said);
++      assert.deepEqual(moved, [], 'the June stay is moved');
++      assert.match(refusal, /propose it as a new stay/);
++    });
++  }
++  test('docs1 control: "The Müllers moved their stay to September" moves it', async () => {
++    assert.deepEqual((await moveAsked('The Müllers moved their stay to September')).moved, [['2027-09-04', '2027-09-11']]);
++  });
++
++  const advice = () => paymentDoc('bank transfer advice', [line('2.000,00', '2026-11-23', 'TRANSFERENCIA SEPA', 'REF 88213')]);
++  const record = async said => {
++    await s.t.say('', [advice, () => calls([use('ask_choice', { question: 'Is this 2,000 the Webers\' balance?', options: ['Yes', 'No'] })])], { attachmentPath: await s.upload() });
++    let refusal = '';
++    const r = await s.t.say(said, [
++      () => calls([use('find_stays', { query: 'Weber' })]),
++      body => calls([use('propose_payment', { action: 'record', target_id: idsIn(res(body))[0], set: set({ amount: '2000' }), summary: 'Weber balance' })]),
++      body => { refusal = res(body); return text('ok'); }]);
++    await s.dismissAll();
++    return { cards: r.proposals.map(p => [p.target_id === s.f.stay.weber ? 'WEBER' : p.target_id, p.patch.amount_cents]), refusal };
++  };
++  for (const said of ['That isn\'t the Webers\'', 'Nothing to do with the Webers', 'The Webers? No.', 'It can\'t be the Webers, they paid everything']) {
++    test('docs3 "' + said + '": no card on the Weber stay', async () => {
++      const { cards, refusal } = await record(said);
++      assert.deepEqual(cards, [], 'a card after he said no: ' + refusal.slice(0, 160));
++    });
++  }
++  test('docs3 control: "No, it is the Webers\' deposit" (a leading no that answers the question) still names them', async () => {
++    const { cards } = await record('No, it is the Webers\' deposit');
++    assert.deepEqual(cards, [['WEBER', 200000]]);
++  });
++});
++
++describe('docs4: a long reference, two stays of a returning guest', () => {
++  const s = section('docrev3_long');
++  const ids = {};
++  test('setup: James Henderson in Villa Sol in August 2026 and in Casa Blanca in August 2027', async () => {
++    ids.old = await s.addStay('James Henderson', s.f.villa.sol, '2026-08-08', '2026-08-15', 36000);
++    ids.next = await s.addStay('James Henderson', s.f.villa.blanca, '2027-08-07', '2027-08-14', 42000);
++  });
++  const run = reference => s.pay(() => paymentDoc('agency payout statement', [line('18.000,00', '2026-11-26', 'IBIZA LUXURY HOMES SL', reference)]),
++    { query: 'Henderson', villa_id: s.f.villa.sol }, 18000, { chat: s.f.villa.sol });
++  test('docs4 control: "SALDO JAMES HENDERSON" names both Henderson stays: no card', async () => {
++    assert.deepEqual((await run('SALDO JAMES HENDERSON')).cards, []);
++  });
++  test('docs4 the name after a long concept still names both stays: no card on the 2026 stay', async () => {
++    const r = await run('LIQUIDACION RESERVA 4471 TEMPORADA AGOSTO 2027 SALDO FINAL JAMES HENDERSON');
++    assert.deepEqual(r.cards, [], 'card on one of two Henderson stays without asking');
++    assert.match(r.refusal, /names more than one saved stay/);
++  });
++});
++
++describe('docs6 and docs8: words borrowed from another name', () => {
++  const s = section('docrev3_borrowed');
++  const ids = {};
++  test('setup: Ángel and María Martínez (White Angel stays), David Ho', async () => {
++    ids.angel = await s.addStay('Ángel Martínez', s.f.villa.sol, '2027-06-19', '2027-06-26', 30000, { agency: s.f.agency.angel, bps: 1500 });
++    ids.maria = await s.addStay('María Martínez', s.f.villa.roca, '2027-08-14', '2027-08-21', 34000, { agency: s.f.agency.angel, bps: 1500 });
++    ids.ho = await s.addStay('David Ho', s.f.villa.blanca, '2027-07-03', '2027-07-10', 45000);
++  });
++  test('docs6 payer "WHITE ANGEL SL", reference "LIQUIDACION MARTINEZ": no card on Ángel Martínez\'s stay (it fits both)', async () => {
++    const r = await s.pay(() => paymentDoc('agency payout', [line('28.900,00', '2026-11-26', 'WHITE ANGEL SL', 'LIQUIDACION MARTINEZ')]), { query: 'Ángel Martínez' }, 28900);
++    assert.deepEqual(r.cards, [], 'the agency\'s name chose between two Martínez stays');
++    assert.match(r.refusal, /names more than one saved stay/);
++  });
++  test('docs8 payer "DAVID HOFFMANN": no card on David Ho\'s stay', async () => {
++    const r = await s.pay(() => paymentDoc('bank transfer advice', [line('20.000,00', '2026-11-26', 'DAVID HOFFMANN', 'ANZAHLUNG VILLA JULI')]), { query: 'David' }, 20000);
++    assert.deepEqual(r.cards, [], 'Hoffmann taken for Ho');
++  });
++  test('docs8 control: payer "DAVID HO" gets the card on his stay', async () => {
++    const r = await s.pay(() => paymentDoc('bank transfer advice', [line('20.000,00', '2026-11-26', 'DAVID HO', 'ANZAHLUNG VILLA JULI 2027')]), { query: 'David Ho' }, 20000);
++    assert.deepEqual(r.cards.map(c => c.target), [ids.ho], 'refused: ' + r.refusal.slice(0, 200));
++  });
++  test('docs8 payer "JAMES SMITH-JONES": no card on James Smith\'s stay', async () => {
++    const r = await s.pay(() => paymentDoc('bank transfer advice', [line('4.500,00', '2026-11-26', 'JAMES SMITH-JONES', 'DEPOSIT')]), { query: 'James Smith' }, 4500);
++    assert.deepEqual(r.cards, [], 'Smith-Jones taken for Smith');
++  });
++});
++
++describe('docs5, docs11, docs12, docs13, docs15: plain fits, and a first name alone', () => {
++  const s = section('docrev3_fits');
++  const ids = {};
++  test('setup: one James Henderson stay (Villa Sol, August 2027); "Okafor, Daniel" saved surname first', async () => {
++    ids.henderson = await s.addStay('James Henderson', s.f.villa.sol, '2027-08-01', '2027-08-08', 40000);
++    ids.okafor = await s.addStay('Okafor, Daniel', s.f.villa.blanca, '2027-09-11', '2027-09-18', 38000, { status: 'option' });
++  });
++  const pay = (payer, reference, query) => s.pay(() => paymentDoc('bank transfer advice', [line('12.000,00', '2026-11-26', payer, reference)]), { query }, 12000);
++  for (const payer of ['J M HENDERSON', 'J.M. HENDERSON', 'HENDERSON J M']) {
++    test('docs11 payer "' + payer + '" on the only Henderson stay: card', async () => {
++      const r = await pay(payer, 'VILLA SOL AUGUST', 'Henderson');
++      assert.deepEqual(r.cards.map(c => c.target), [ids.henderson], 'refused: ' + r.refusal.slice(0, 200));
++    });
++  }
++  test('docs13 agency statement, payer "IBIZA LUXURY SL", reference "HENDERSON J": card on the only Henderson stay', async () => {
++    const r = await pay('IBIZA LUXURY SL', 'HENDERSON J', 'Henderson');
++    assert.deepEqual(r.cards.map(c => c.target), [ids.henderson], 'refused: ' + r.refusal.slice(0, 200));
++  });
++  test('docs12 payer "HANS MUELLER" on the only Müller stay: card', async () => {
++    const r = await pay('HANS MUELLER', 'MIETE CASA BLANCA JUNI', 'Müller');
++    assert.deepEqual(r.cards.map(c => c.target), [s.f.stay.muller], 'refused: ' + r.refusal.slice(0, 200));
++  });
++  test('docs15 payer "OKAFOR" on the only "Okafor, Daniel" stay: card', async () => {
++    const r = await pay('OKAFOR', 'VILLA RENTAL SEPTEMBER', 'Okafor');
++    assert.deepEqual(r.cards.map(c => c.target), [ids.okafor], 'refused: ' + r.refusal.slice(0, 200));
++  });
++  test('docs5 payer "MR DANIEL" (a first name alone) is not "Okafor, Daniel"', async () => {
++    const r = await pay('MR DANIEL', 'VILLA RENTAL', 'Daniel');
++    assert.deepEqual(r.cards, [], 'card from a first name alone');
++  });
++  test('docs15 a "Mr Okafor" confirmation on his exact dates and villa updates his stay to confirmed', async () => {
++    let refusal = '';
++    const r = await s.t.say('', [
++      () => bookingDoc({ guest: 'Mr Okafor', villa: 'Casa Blanca', arrival: '2027-09-11', departure: '2027-09-18', rent: '38.000,00', direct: true, status_words: 'CONFIRMED', confirmed: true }),
++      () => calls([use('find_stays', { query: 'Okafor' })]),
++      body => calls([use('propose_stay', { action: 'update', target_id: idsIn(res(body))[0], set: [], summary: 'Okafor confirmed' })]),
++      body => { refusal = res(body); return text('ok'); }], { attachmentPath: await s.upload() });
++    const mine = r.proposals.filter(p => p.target_id === ids.okafor);
++    await s.dismissAll();
++    assert.deepEqual(mine.map(p => p.patch.status), ['confirmed'], 'refused: ' + refusal.slice(0, 200));
++  });
++});
++
++describe('docs7: a first name in the reference against a saved initial', () => {
++  const s = section('docrev3_initial');
++  test('setup: the only Henderson stay is "J. Henderson"', async () => { await s.addStay('J. Henderson', s.f.villa.sol, '2027-08-01', '2027-08-08', 40000); });
++  const pay = (payer, reference) => s.pay(() => paymentDoc('bank statement', [line('4.200,00', '2026-11-26', payer, reference)]), { query: 'Henderson' }, 4200);
++  for (const [payer, reference] of [['WHITE ANGEL SL', 'LIQUIDACION MARY HENDERSON'], ['PETER JONES', 'FOR MARY HENDERSON VILLA SOL']]) {
++    test('docs7 payer "' + payer + '", reference "' + reference + '": no card on J. Henderson', async () => {
++      assert.deepEqual((await pay(payer, reference)).cards, [], 'Mary Henderson\'s money on J. Henderson\'s stay');
++    });
++  }
++  test('docs7 control: reference "LIQUIDACION HENDERSON J" gets the card', async () => {
++    const r = await pay('WHITE ANGEL SL', 'LIQUIDACION HENDERSON J');
++    assert.equal(r.cards.length, 1, 'refused: ' + r.refusal.slice(0, 200));
++  });
++});
++
++describe('docs10: his own change of another villa\'s stay over a carried confirmation', () => {
++  const s = section('docrev3_villa');
++  const solDoc = () => bookingDoc({ guest: 'Familie Brandt', villa: 'Villa Sol', arrival: '2027-08-14', departure: '2027-08-21', rent: '19.000,00', guests: '6', direct: true });
++  let blanca = null;
++  test('setup: the only Familie Brandt stay is in Casa Blanca', async () => { blanca = await s.addStay('Familie Brandt', s.f.villa.blanca, '2027-08-14', '2027-08-21', 22000); });
++  for (const [said, field, value, col, want] of [
++    ['No. But the Brandts in Casa Blanca are 8 guests now, not 6.', 'guests', '8', 'guest_count', 8],
++    ['No, that is a quote. The Brandts in Casa Blanca now pay 24,000 for their stay.', 'rent', '24000', 'rent_cents', 2400000]]) {
++    test('docs10 "' + said + '": a card for the Casa Blanca stay with only ' + field + ' ' + value + ', not moved', async () => {
++      await s.t.say('', [solDoc, () => text('Is this a new booking for the Brandts in Villa Sol?')], { attachmentPath: await s.upload() });
++      let refusal = '';
++      const r = await s.t.say(said, [
++        () => calls([use('find_stays', { query: 'Brandt', villa_id: s.f.villa.blanca })]),
++        body => calls([use('propose_stay', { action: 'update', target_id: idsIn(res(body))[0], set: set({ [field]: value }), summary: 'Brandt ' + field })]),
++        body => { refusal = res(body); return text('ok'); }]);
++      await s.dismissAll();
++      const mine = r.proposals.filter(p => p.target_id === blanca).map(p => p.patch);
++      assert.deepEqual(mine.map(p => p[col]), [want], 'refused: ' + refusal.slice(0, 200));
++      assert.deepEqual(mine.map(p => Object.keys(p).sort()), [[col]], 'the card changes more than he asked');
++    });
++  }
++});
++
++describe('docs9 and docs14: the same amount twice', () => {
++  const s = section('docrev3_amounts');
++  test('docs9 the cleaner\'s 300 gets its own card while the gardener\'s 300 of the same day waits', async () => {
++    const { t, f } = s;
++    const exp = (cat, who) => () => calls([use('propose_expense', { action: 'create', target_id: '', set: set({ amount: '300', category: cat, vendor: who }), summary: who })]);
++    const r1 = await t.say('', [() => paymentDoc('bank statement', [], [{ amount: '300,00', date: '2026-11-20', payee: 'BOB JARDINERIA', reference: 'JARDIN NOVIEMBRE' }]), exp('garden', 'Bob'), () => text('Here is the expense.')], { attachmentPath: await s.upload(), chat: f.villa.sol });
++    assert.equal(r1.proposals.length, 1);
++    let refusal = '';
++    const r2 = await t.say('', [() => paymentDoc('bank statement', [], [{ amount: '300,00', date: '2026-11-20', payee: 'MARIA LIMPIEZAS', reference: 'LIMPIEZA CAN ROCA NOV' }]), exp('cleaning', 'María'), body => { refusal = res(body); return text('ok'); }], { attachmentPath: await s.upload(), chat: f.villa.roca });
++    await s.dismissAll();
++    assert.equal(r2.proposals.length, 1, 'the cleaner\'s bill was refused: ' + refusal.slice(0, 200));
++    assert.notEqual(r2.reply, say('en', 'doc_card_waiting'));
++    assert.match(JSON.stringify(r2.proposals[0]), /same amount on the same day \(Bob, 2026-11-20\) is waiting/);
++  });
++  test('docs9 control: the same line again in another chat (same payee) is still "already waiting"', async () => {
++    const { t, f } = s;
++    const st = () => paymentDoc('bank statement', [], [{ amount: '300,00', date: '2026-11-20', payee: 'BOB JARDINERIA', reference: 'JARDIN NOVIEMBRE' }]);
++    const exp = () => calls([use('propose_expense', { action: 'create', target_id: '', set: set({ amount: '300', category: 'garden' }), summary: 'Garden' })]);
++    await t.say('', [st, exp, () => text('Here is the expense.')], { attachmentPath: await s.upload(), chat: f.villa.sol });
++    let refusal = '';
++    await t.say('', [st, exp, body => { refusal = res(body); return text('Here is the expense.'); }], { attachmentPath: await s.upload(), chat: f.villa.roca });
++    const waiting = (await t.pendingCards()).filter(c => c.tool === 'propose_expense');
++    await s.dismissAll();
++    assert.equal(waiting.length, 1);
++    assert.match(refusal, /^REJECTED: A card for this same money \(300\.00 EUR paid out on 2026-11-20, BOB JARDINERIA\) is already waiting/);
++  });
++  test('docs14 two lines of 9,000: Anna Smith\'s, recorded first, gets its card on her stay', async () => {
++    await s.addStay('James Henderson', s.f.villa.blanca, '2027-08-07', '2027-08-14', 30000);
++    const doc = () => paymentDoc('agency payout statement', [line('9.000,00', '2026-11-26', 'IBIZA LUXURY SL', 'JAMES HENDERSON DEPOSITO'), line('9.000,00', '2026-11-26', 'IBIZA LUXURY SL', 'ANNA SMITH DEPOSITO')]);
++    let refusal = '';
++    const r = await s.t.say('', [doc, () => calls([use('find_stays', { query: 'Anna Smith' })]),
++      body => calls([use('propose_payment', { action: 'record', target_id: idsIn(res(body))[0], set: set({ amount: '9000' }), summary: 'Anna Smith deposit' })]),
++      body => { refusal = res(body); return text('ok'); }], { attachmentPath: await s.upload() });
++    await s.dismissAll();
++    assert.deepEqual(r.proposals.filter(p => p.tool === 'propose_payment').map(p => [p.target_id, p.patch.amount_cents]), [[s.f.stay.smithB, 900000]], 'refused: ' + refusal.slice(0, 200));
++  });
++});
++
++// ---------------------------------------------------------------- the second review of these corrections (rv1 to rv10)
++describe('units (rv5, rv6, rv8, rv9): words beside a surname, apostrophe names, surnames ending in "bank"', () => {
++  test('rv5/rv9 an ordinary reference word or a month that is no name ends the name; a first name beside the surname still counts', () => {
++    assert.deepEqual([
++      ['JAMES HENDERSON', 'VILLA RENTAL HENDERSON', 'J. Henderson'], ['JAMES HENDERSON', 'HENDERSON IBIZA 2027', 'J. Henderson'], ['J HENDERSON', 'HENDERSON HOLIDAY AUGUST 2027', 'J. Henderson'],
++      ['PETER JONES', 'RENTAL HENDERSON', 'J. Henderson'], ['IBIZA LUXURY SL', 'LIQUIDACION AGOSTO HENDERSON', 'James Henderson'], ['IBIZA LUXURY SL', 'LIQUIDACION HENDERSON AGOSTO', 'James Henderson'],
++      ['IBIZA LUXURY SL', 'SALDO HENDERSON GRACIAS', 'James Henderson'], ['IBIZA LUXURY SL', 'HENDERSON VACACIONES IBIZA', 'James Henderson']]
++      .filter(([payer, reference, guest]) => !linePoints({ payer, reference }, stay(guest))), [], 'refused');
++    // ... the payer names J. Henderson with his own initial: a word beside the surname in the reference vetoes nothing
++    assert.equal(linePoints({ payer: 'JAMES HENDERSON', reference: 'HENDERSON SOMEWORD' }, stay('J. Henderson')), true);
++    // still: a first name that is not the saved initial, and a month that is also a name, without a figure
++    assert.deepEqual([
++      ['WHITE ANGEL SL', 'LIQUIDACION MARY HENDERSON', 'J. Henderson'], ['MR HENDERSON', 'MARY HENDERSON', 'J. Henderson'], ['MARY HENDERSON', 'VILLA RENTAL', 'J. Henderson'],
++      ['IBIZA LUXURY SL', 'JUNE HENDERSON', 'James Henderson'], ['IBIZA LUXURY SL', 'JULIO HENDERSON', 'James Henderson'], ['IBIZA LUXURY SL', 'LIQUIDACION MARY HENDERSON', 'James Henderson']]
++      .filter(([payer, reference, guest]) => linePoints({ payer, reference }, stay(guest))), [], 'taken as the saved guest');
++  });
++
++  test('rv6 O\'Brien, O Brien and OBrien are one surname; "O." with its dot stays an initial', () => {
++    assert.deepEqual([['SEAN O BRIEN', 'Sean O\'Brien'], ['O BRIEN SEAN', 'Sean O\'Brien'], ['SEAN OBRIEN', 'Sean O\'Brien'], ['SEAN O\'BRIEN', 'Sean O Brien'], ['Liam O\'Neill', 'Liam O Neill'], ['LIAM O NEILL', 'Liam O\'Neill'], ['MR O BRIEN', 'Sean O\'Brien']]
++      .filter(([p, g]) => !namesFit(p, g) || !payerFits(p, g)), [], 'not taken as the saved guest');
++    assert.equal(sameName('Liam O\'Neill', 'Liam O Neill'), true);
++    assert.equal(payerFits('SEAN BRIEN', 'Sean O\'Brien'), false, 'Brien is not O\'Brien');
++    assert.equal(payerFits('J. O. SMITH', 'John Oliver Smith'), true, '"O." is an initial');
++  });
++
++  test('rv8 a surname that ends in "bank" is no bank; a bank by its name still is', () => {
++    assert.deepEqual([['CHRIS EUBANK', 'Chris Eubank'], ['LAURA FAIRBANK', 'Laura Fairbank'], ['TOM BURBANK', 'Tom Burbank']].filter(([p, g]) => !payerFits(p, g)), [], 'read as a bank');
++    assert.equal(linePoints({ payer: 'RABOBANK', reference: 'VILLA SOL' }, stay('Rabobank Family')), false);
++    assert.equal(linePoints({ payer: 'HENDERSON BANK', reference: 'VILLA SOL' }, stay('James Henderson')), false);
++  });
++});
++
++describe('rv1 and rv4: a leading "no" with no comma, and a move said with "also", "a different week" or "can\'t"', () => {
++  const s = section('docrev3_rv_words');
++  const sept = () => bookingDoc({ guest: 'Familie Müller', villa: 'Casa Blanca', arrival: '2027-09-04', departure: '2027-09-11', rent: '10.000,00', direct: true, status_words: 'BESTÄTIGT', confirmed: true });
++  const moved = r => r.proposals.filter(p => p.target_id === s.f.stay.muller && (p.patch.arrival || p.patch.departure)).map(p => [p.patch.arrival, p.patch.departure]);
++  const onPhoto = async said => {
++    let refusal = '';
++    const r = await s.t.say(said, [sept, () => calls([use('find_stays', { query: 'Müller' })]),
++      body => calls([use('propose_stay', { action: 'update', target_id: idsIn(res(body))[0], set: [], summary: 'Müller' })]),
++      body => { refusal = res(body); return text('ok'); }], { attachmentPath: await s.upload() });
++    await s.dismissAll();
++    return { moved: moved(r), refusal };
++  };
++  const carried = async said => {
++    await s.t.say('', [sept, () => calls([use('find_stays', { query: 'Müller' })]),
++      body => calls([use('propose_stay', { action: 'update', target_id: idsIn(res(body))[0], set: [], summary: 'Müller' })]),
++      () => text('Is this a change of the Müller stay (12 to 19 June), or a new booking?')], { attachmentPath: await s.upload() });
++    let refusal = '';
++    const r = await s.t.say(said, [() => calls([use('find_stays', { query: 'Müller' })]),
++      body => calls([use('propose_stay', { action: 'update', target_id: idsIn(res(body))[0], set: [], summary: 'Müller September' })]),
++      body => { refusal = res(body); return text('ok'); }]);
++    await s.dismissAll();
++    return { moved: moved(r), refusal };
++  };
++  const SEPT = [['2027-09-04', '2027-09-11']];
++  for (const said of ['No its a new booking for the Müllers', 'No another booking for the Müllers in September', 'No thats a new booking of the Müllers']) {
++    test('rv1 carried "' + said + '": the June Müller stay is not moved', async () => {
++      const r = await carried(said);
++      assert.deepEqual(r.moved, [], 'the June stay is moved to September');
++      assert.match(r.refusal, /propose it as a new stay/);
++    });
++  }
++  for (const said of ['The Müllers moved their stay to September, the rent is the same as well', 'The Müllers moved to September. They also paid the deposit already',
++    'The Müllers can\'t make June, they moved their stay to September', 'Die Müllers haben auch umgebucht, jetzt im September', 'The Müllers moved their holiday to a different week, in September',
++    'The Müllers moved their stay to the second week of September', 'The Müllers changed their booking to another week in September']) {
++    test('rv4 photo + "' + said + '": the card moves the Müller stay', async () => {
++      const r = await onPhoto(said);
++      assert.deepEqual(r.moved, SEPT, 'refused: ' + r.refusal.slice(0, 200));
++    });
++  }
++  for (const said of ['It\'s a change, the Müllers didn\'t want June so they moved their stay to September', 'A change: the Müllers swapped to a different week in September']) {
++    test('rv4 carried "' + said + '": the card moves the Müller stay', async () => {
++      const r = await carried(said);
++      assert.deepEqual(r.moved, SEPT, 'refused: ' + r.refusal.slice(0, 200));
++    });
++  }
++  // controls: what adds a booking still adds one, also beside a word of moving
++  for (const said of ['The Müllers booked an extra week in September, nothing changed in June', 'They changed their mind, it is another week of the Müllers in September', 'No change for June, the Müllers are coming back in September as well']) {
++    test('rv4 control "' + said + '": the June stay is not moved', async () => {
++      assert.deepEqual((await onPhoto(said)).moved, []);
++    });
++  }
++});
++
++describe('rv3 and rv10: a negative word near the name is no denial; a denial blocks the photo too', () => {
++  const s = section('docrev3_rv_deny');
++  const plain = async said => {
++    let refusal = '';
++    const r = await s.t.say(said, [() => calls([use('find_stays', { query: 'Weber' })]),
++      body => calls([use('propose_payment', { action: 'record', target_id: idsIn(res(body))[0], set: set({ amount: '1000' }), summary: 'Weber payment' })]),
++      body => { refusal = res(body); return text('ok'); }]);
++    const cards = r.proposals.filter(p => p.tool === 'propose_payment').map(p => [p.target_id === s.f.stay.weber ? 'WEBER' : p.target_id, p.patch.amount_cents]);
++    await s.dismissAll();
++    return { cards, refusal };
++  };
++  for (const said of ['The Webers didn\'t pay the full balance, only 1,000 came in today', 'Don\'t forget the Webers paid 1,000 today', 'The Webers can\'t pay by card so they sent 1,000 by transfer today']) {
++    test('rv3 no photo, "' + said + '": a card of 1,000 on the Weber stay', async () => {
++      const r = await plain(said);
++      assert.deepEqual(r.cards, [['WEBER', 100000]], 'refused: ' + r.refusal.slice(0, 200));
++    });
++  }
++  test('rv3 control: no photo, "That isn\'t the Webers\' 1,000": no card, and the refusal says he denied it (not that he did not mention them)', async () => {
++    const r = await plain('That isn\'t the Webers\' 1,000');
++    assert.deepEqual(r.cards, []);
++    assert.match(r.refusal, /said in this message that this money is not from Familie Weber/);
++  });
++  test('rv10 a transfer from FAMILIE WEBER with "That isn\'t the Webers\', I don\'t know whose it is": no card on the Weber stay', async () => {
++    const r = await s.pay(() => paymentDoc('bank transfer advice', [line('2.000,00', '2026-11-23', 'FAMILIE WEBER', 'SALDO')]), { query: 'Weber' }, 2000, { said: 'That isn\'t the Webers\', I don\'t know whose it is' });
++    assert.deepEqual(r.cards, [], 'the photo put the money on the stay he denied');
++    assert.match(r.refusal, /not from Familie Weber/);
++  });
++  test('rv10 control: the same transfer with no words gets its card on the Weber stay', async () => {
++    const r = await s.pay(() => paymentDoc('bank transfer advice', [line('2.000,00', '2026-11-23', 'FAMILIE WEBER', 'SALDO')]), { query: 'Weber' }, 2000);
++    assert.deepEqual(r.cards.map(c => [c.target, c.amount]), [[s.f.stay.weber, 200000]], 'refused: ' + r.refusal.slice(0, 200));
++  });
++});
++
++describe('rv5 and rv9: a word beside the surname in the reference', () => {
++  const s = section('docrev3_rv_refwords');
++  const ids = {};
++  test('setup: the only Henderson stay is "J. Henderson"; the only Whitaker stay is James Whitaker', async () => {
++    ids.henderson = await s.addStay('J. Henderson', s.f.villa.sol, '2027-08-01', '2027-08-08', 40000);
++    ids.whitaker = await s.addStay('James Whitaker', s.f.villa.roca, '2027-08-07', '2027-08-14', 45000);
++  });
++  for (const [payer, reference] of [['JAMES HENDERSON', 'VILLA RENTAL HENDERSON'], ['JAMES HENDERSON', 'HENDERSON IBIZA 2027'], ['J HENDERSON', 'HENDERSON HOLIDAY AUGUST 2027'], ['PETER JONES', 'RENTAL HENDERSON']]) {
++    test('rv5 payer "' + payer + '", reference "' + reference + '": card on J. Henderson', async () => {
++      const r = await s.pay(() => paymentDoc('bank transfer advice', [line('4.200,00', '2026-11-20', payer, reference)]), { query: 'Henderson' }, 4200);
++      assert.deepEqual(r.cards.map(c => c.target), [ids.henderson], 'refused: ' + r.refusal.slice(0, 200));
++    });
++  }
++  test('rv5 control: payer "PETER JONES", reference "FOR MARY HENDERSON VILLA SOL" is still refused', async () => {
++    const r = await s.pay(() => paymentDoc('bank transfer advice', [line('4.200,00', '2026-11-20', 'PETER JONES', 'FOR MARY HENDERSON VILLA SOL')]), { query: 'Henderson' }, 4200);
++    assert.deepEqual(r.cards, []);
++  });
++  for (const reference of ['LIQUIDACION AGOSTO WHITAKER', 'LIQUIDACION WHITAKER AGOSTO', 'SALDO WHITAKER GRACIAS']) {
++    test('rv9 payer "IBIZA LUXURY SL", reference "' + reference + '": card on the only Whitaker stay', async () => {
++      const r = await s.pay(() => paymentDoc('agency payout', [line('39.600,00', '2026-11-20', 'IBIZA LUXURY SL', reference)]), { query: 'Whitaker' }, 39600);
++      assert.deepEqual(r.cards.map(c => c.target), [ids.whitaker], 'refused: ' + r.refusal.slice(0, 200));
++    });
++  }
++});
++
++describe('rv2 and rv7: surnames that are reference words or two letters, and a two-letter word that is no name', () => {
++  const s = section('docrev3_rv_lookup');
++  const ON = ['Peter Johnson', 'Mark Wilson', 'Lisa Anderson', 'Tom Jones', 'Paul Simon', 'Ana Leon', 'Luc Dupont', 'Eve Fontaine', 'Rob Bonnet', 'Sam Robinson',
++    'Kim Dixon', 'Ian Morrison', 'Ada Hamilton', 'Joe Clinton', 'Amy Watson', 'Ben Thompson', 'Zoe Jackson', 'Max Nelson', 'Ivy Harrison', 'Leo Patterson',
++    'Ted Gordon', 'Ray Benson', 'Kai Carlson', 'Liv Larson', 'Uma Olson', 'Ramon Ortega', 'Antonio Ruiz', 'Monica Bauer', 'Leonie Vogel', 'Simone Weil'];
++  const ids = {};
++  test('setup: Pedro Neto, Tom Weeks and Minh Do each twice (2026 and 2027); 30 past stays of names holding "on"; one James Henderson', async () => {
++    await s.addStay('Pedro Neto', s.f.villa.sol, '2026-08-08', '2026-08-15', 30000);
++    await s.addStay('Pedro Neto', s.f.villa.blanca, '2027-08-07', '2027-08-14', 32000);
++    await s.addStay('Tom Weeks', s.f.villa.roca, '2026-07-11', '2026-07-18', 28000);
++    await s.addStay('Tom Weeks', s.f.villa.blanca, '2027-07-10', '2027-07-17', 29000);
++    await s.addStay('Minh Do', s.f.villa.sol, '2026-09-05', '2026-09-12', 26000);
++    await s.addStay('Minh Do', s.f.villa.blanca, '2027-09-04', '2027-09-11', 27000);
++    const villas = [s.f.villa.roca, s.f.villa.sol, s.f.villa.blanca];
++    for (let i = 0; i < ON.length; i++) {
++      const y = 2024 + (i % 3), wk = Math.floor(i / 3);
++      await s.addStay(ON[i], villas[i % 3], new Date(Date.UTC(y, 4, 1 + 7 * wk)).toISOString().slice(0, 10), new Date(Date.UTC(y, 4, 8 + 7 * wk)).toISOString().slice(0, 10), 20000);
++    }
++    ids.henderson = await s.addStay('James Henderson', s.f.villa.sol, '2027-06-05', '2027-06-12', 45000);
++  });
++  for (const [payer, query] of [['NETO P', 'Neto'], ['WEEKS T', 'Weeks'], ['DO M', 'Minh Do']]) {
++    test('rv2 payer "' + payer + '" in the Casa Blanca chat: no card on one of his two stays without asking', async () => {
++      const r = await s.pay(() => paymentDoc('bank transfer advice', [line('10.000,00', '2026-11-20', payer, 'TRANSFERENCIA')]), { query, villa_id: s.f.villa.blanca }, 10000, { chat: s.f.villa.blanca });
++      assert.deepEqual(r.cards, [], 'a card on one of two stays the line fits');
++      assert.match(r.refusal, /names more than one saved stay|too short/);
++    });
++  }
++  test('rv7 payer "JAMES HENDERSON", reference "BALANCE ON BOOKING 4471": card on his stay ("on" is no name)', async () => {
++    const r = await s.pay(() => paymentDoc('bank transfer advice', [line('45.000,00', '2026-11-20', 'JAMES HENDERSON', 'BALANCE ON BOOKING 4471')]), { query: 'Henderson' }, 45000);
++    assert.deepEqual(r.cards.map(c => c.target), [ids.henderson], 'refused: ' + r.refusal.slice(0, 200));
++  });
++});
++
++describe('rv6 and rv8: apostrophe names and surnames ending in "bank", on the chat', () => {
++  const s = section('docrev3_rv_names');
++  const ids = {};
++  test('setup: Sean O\'Brien (Villa Sol), Liam O Neill (Casa Blanca, option), Chris Eubank (Can Roca), Laura Fairbank (Casa Blanca)', async () => {
++    ids.obrien = await s.addStay('Sean O\'Brien', s.f.villa.sol, '2027-08-07', '2027-08-14', 52000);
++    ids.oneill = await s.addStay('Liam O Neill', s.f.villa.blanca, '2027-09-04', '2027-09-11', 48000, { status: 'option' });
++    ids.eubank = await s.addStay('Chris Eubank', s.f.villa.roca, '2027-08-07', '2027-08-14', 38000);
++    ids.fairbank = await s.addStay('Laura Fairbank', s.f.villa.blanca, '2027-08-21', '2027-08-28', 41000);
++  });
++  for (const [payer, query, key] of [['SEAN O BRIEN', 'O\'Brien', 'obrien'], ['O BRIEN SEAN', 'Brien', 'obrien'], ['CHRIS EUBANK', 'Eubank', 'eubank'], ['LAURA FAIRBANK', 'Fairbank', 'fairbank']]) {
++    test('rv6/rv8 payer "' + payer + '": card on that guest\'s only stay', async () => {
++      const r = await s.pay(() => paymentDoc('bank transfer advice', [line('12.000,00', '2026-11-20', payer, 'DEPOSITO VILLA AGOSTO 2027')]), { query }, 12000);
++      assert.deepEqual(r.cards.map(c => c.target), [ids[key]], 'refused: ' + r.refusal.slice(0, 200));
++    });
++  }
++  test('rv6 a confirmation printed "Liam O\'Neill" on his exact dates and villa confirms the saved "Liam O Neill" stay', async () => {
++    let refusal = '';
++    const r = await s.t.say('', [() => bookingDoc({ guest: 'Liam O\'Neill', villa: 'Casa Blanca', arrival: '2027-09-04', departure: '2027-09-11', rent: '48.000,00', direct: true, status_words: 'BOOKING CONFIRMED', confirmed: true }),
++      () => calls([use('find_stays', { query: 'Neill' })]),
++      body => calls([use('propose_stay', { action: 'update', target_id: idsIn(res(body))[0], set: [], summary: 'confirm' })]),
++      body => { refusal = res(body); return text('ok'); }], { attachmentPath: await s.upload() });
++    const mine = r.proposals.filter(p => p.target_id === ids.oneill);
++    await s.dismissAll();
++    assert.deepEqual(mine.map(p => p.patch.status), ['confirmed'], 'refused: ' + refusal.slice(0, 200));
++  });
++});
+diff --git a/worker/src/documents.js b/worker/src/documents.js
+index bcef4ea..325f144 100644
+--- a/worker/src/documents.js
++++ b/worker/src/documents.js
+@@ -184,43 +184,151 @@ function capsConfirmed(printed) {
+ }
+ const saysConfirmed = (printed) => { const t = fold(printed).replace(NOT_REFUNDABLE_RE, ' '); return (CONFIRM_RE.test(t) || CONFIRM_FR_RE.test(String(printed || '').toLowerCase()) || capsConfirmed(printed)) && !NOT_CONFIRMED_RE.test(t); };
+ 
+-// Names compared word by word, without titles and family words: "Mr and Mrs J. Henderson and party" is the Henderson family.
+-const NAME_FILLER = new Set(['the', 'and', 'family', 'familia', 'familie', 'famille', 'famiglia', 'los', 'las', 'les', 'der', 'die', 'von', 'van', 'del', 'mr', 'mrs', 'ms', 'miss', 'mme', 'herr', 'frau', 'senor', 'senora', 'sra', 'don', 'dona', 'monsieur', 'madame', 'party', 'guest', 'guests', 'booking', 'reserva', 'transf', 'transfer', 'transferencia', 'recibida', 'received', 'deposit', 'balance', 'payment', 'pago', 'paiement', 'rent', 'alquiler', 'villa', 'casa', 'can', 'ref', 'concept', 'concepto', 'from', 'sepa', 'ordenante', 'abono', 'ingreso', 'trf']);
+-export const nameWords = s => fold(s).split(' ').filter(w => w.length >= 3 && !NAME_FILLER.has(w));
+-const hasWord = (text, w) => { const t = ' ' + fold(text) + ' '; return t.includes(' ' + w + ' ') || t.includes(' ' + w + 's ') || (w.length > 4 && w.endsWith('s') && t.includes(' ' + w.slice(0, -1) + ' ')); };
+-// a word of one name (three letters or more, not a title) appears as a whole word in the other
+-export const sameName = (a, b) => !!a && !!b && (nameWords(a).some(w => hasWord(b, w)) || nameWords(b).some(w => hasWord(a, w)));
++// ---- names ----
++// Names compared word by word, without titles and family words: "Mr and Mrs J. Henderson and party" is the Henderson
++// family. A title is never a name and never an initial, with or without its dot: Mr, Mrs, Ms, Miss, Dr, Herr, Frau, Hr.,
++// Fr., Dhr., Mw., Mevr., Mme, Mlle, Sra, Srta, Sr, Dña, Don. The one-letter "M." (Monsieur) and "D." (Don) may be a title
++// or an initial: a printed name points to a saved guest only when it does so read both ways, and it names every guest it
++// fits read either way ("M. ET MME DUPONT" names Pierre and Marie Dupont, so it shows neither; "M. HENDERSON" is not
++// James Henderson).
++const TITLES = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'herr', 'frau', 'hr', 'fr', 'dhr', 'mw', 'mevr', 'mme', 'mlle', 'sra', 'srta', 'sr', 'dna', 'don', 'dona', 'senor', 'senora', 'monsieur', 'madame']);
++const TITLE_OR_INITIAL = new Set(['m', 'd']);
++const NAME_FILLER = new Set(['the', 'and', 'und', 'family', 'familia', 'familie', 'famille', 'famiglia', 'los', 'las', 'les', 'der', 'die', 'von', 'van', 'del', 'party', 'guest', 'guests', 'booking', 'reserva', 'transf', 'transfer', 'transferencia', 'recibida', 'received', 'deposit', 'balance', 'payment', 'pago', 'paiement', 'rent', 'alquiler', 'villa', 'casa', 'can', 'ref', 'concept', 'concepto', 'from', 'sepa', 'ordenante', 'abono', 'ingreso', 'trf'].concat([...TITLES]));
++// family and joining words: part of a printed name ("FAMILIE MULLER", "ANNA Y JAMES SMITH"), never one of its words
++const NAME_JOIN = new Set(['the', 'and', 'und', 'family', 'familia', 'familie', 'famille', 'famiglia', 'los', 'las', 'les', 'der', 'die', 'von', 'van', 'del']);
++// Words of one or two letters that are no initial: particles of a surname, joining words, company forms ("DE LA CRUZ",
++// Spanish "y", "SL"). A single "E" or "I" is an initial (Edward, Isabel), never a joining word. In a saved name a
++// particle that ends it is the surname ("Thi Le", "Minh Do"; not "Marie Le Brun").
++const NOT_INITIAL = new Set(['st', 'jr', 'de', 'da', 'di', 'do', 'du', 'la', 'le', 'el', 'lo', 'al', 'of', 'en', 'et', 'zu', 'y', 'sl', 'sa', 'bv', 'ag', 'co', 'nv']);
++const PARTICLES = new Set(['de', 'da', 'di', 'do', 'du', 'la', 'le', 'el', 'lo', 'al']);
++// The words of a name or a line as printed. Each keeps the forms it is compared by: folded ("Müller" -> muller) and
++// with ä, ö, ü written ae, oe, ue, as banks and SEPA forms write them ("Müller" -> mueller), so "HANS MUELLER" is Hans
++// Müller (ß is ss in both). A hyphen between two letters joins one word ("SMITH-JONES"): its parts stay together. One
++// letter and an apostrophe begin a surname, never an initial ("O'Brien" -> obrien), and so does a lone "O" before a word
++// (banks that cannot print the apostrophe write a space: "SEAN O BRIEN", "O BRIEN SEAN", the saved "Liam O Neill"), so
++// O'Brien, O Brien and OBrien are one surname. ("O." with its dot stays an initial.)
++const UMLAUT = { 'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue' };
++const foldJoined = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/ł/g, 'l').replace(/(^|[^a-z])([a-z])['’ʼ](?=[a-z])/g, '$1$2').replace(/(^|[^a-z0-9.'’ʼ-])o\s+(?=[a-z]{3})/g, '$1o').replace(/[^a-z0-9-]+/g, ' ').split(' ').map(w => w.replace(/-+/g, '-').replace(/^-|-$/g, '')).filter(Boolean);
++function tokensOf(s, tag) {
++  const raw = String(s === null || s === undefined ? '' : s).normalize('NFC');
++  const a = foldJoined(raw), b = foldJoined(raw.replace(/[äöüÄÖÜ]/g, c => UMLAUT[c]));
++  return a.map((w, i) => {
++    const pa = w.split('-'), pb = (b.length === a.length ? b[i] : w).split('-');
++    return { key: (tag || 't') + i, parts: pa.map((f, j) => ({ f, alt: pb.length === pa.length && pb[j] !== f ? pb[j] : null })) };
++  });
++}
++const formsOf = p => p.alt ? [p.f, p.alt] : [p.f];
++// a printed word is this word of a saved name: the same in one of its forms, or its plural ("the Müllers", "WEBERS")
++const wordIs = (printed, saved) => formsOf(saved).some(w => formsOf(printed).some(t => t === w || t === w + 's' || (w.length > 4 && w.endsWith('s') && t === w.slice(0, -1))));
++const nameWord = f => f.length >= 3 && !/\d/.test(f) && !NAME_FILLER.has(f);
++// the words of a name: three letters or more, no figures, not a title or a family word
++export const nameWords = s => tokensOf(s).flatMap(t => t.parts).map(p => p.f).filter(nameWord);
++// A saved guest: its name words and initials in the order of the name, the first name first ("Okafor, Daniel": a comma
++// puts the surname first, so it is read "Daniel Okafor"). A word of two letters is a word of the name ("David Ho",
++// "Anna Ng"); a single letter is an initial ("J. Henderson").
++function guestParts(guest) {
++  const raw = String(guest === null || guest === undefined ? '' : guest), c = raw.indexOf(',');
++  const toks = tokensOf(c >= 0 ? raw.slice(c + 1) + ' ' + raw.slice(0, c) : raw);
++  const words = [], initials = [], order = [];
++  const add = p => { const e = { part: p }; words.push(e); order.push(e); };
++  toks.forEach((t, k) => {
++    const ps = t.parts.filter(p => !/\d/.test(p.f) && !NAME_FILLER.has(p.f));
++    if (t.parts.length > 1) { ps.forEach(p => { if (p.f.length === 1) { initials.push(p.f); order.push({ init: p.f }); } else if (!(p.f.length === 2 && NOT_INITIAL.has(p.f))) add(p); }); return; }
++    const p = ps[0]; if (!p) return;
++    if (p.f.length === 1) { if (p.f !== 'y') { initials.push(p.f); order.push({ init: p.f }); } return; }
++    if (p.f.length === 2 && NOT_INITIAL.has(p.f) && !(k === toks.length - 1 && PARTICLES.has(p.f))) return;
++    add(p);
++  });
++  return { words, initials, order, given: words.length >= 2 ? words[0] : null };
++}
++// A printed name against one saved guest: its name words (a joined "SMITH-JONES" is one) and its initials in order. A
++// word of two letters is a name word when it is a word of that guest's name ("HO" for David Ho), else an initial read by
++// its first letter ("MA" for María, never Ho for "HOFFMANN"). asTitle(token): "M."/"D." read as a title.
++function printedParts(toks, G, asTitle) {
++  const names = [], inits = [];
++  const one = (p, t) => {
++    const f = p.f;
++    if (/\d/.test(f) || NAME_FILLER.has(f)) return;
++    if (f.length === 1) { if (!(TITLE_OR_INITIAL.has(f) && asTitle && asTitle(t)) && f !== 'y') inits.push(f); return; }
++    if (f.length === 2) { if (G.words.some(e => formsOf(e.part).includes(f))) names.push({ parts: [p] }); else if (!NOT_INITIAL.has(f)) inits.push(f[0]); return; }
++    names.push({ parts: [p] });
++  };
++  for (const t of toks) {
++    if (t.parts.length === 1) { one(t.parts[0], t); continue; }
++    const ps = t.parts.filter(p => !/\d/.test(p.f) && !NAME_FILLER.has(p.f) && !(p.f.length <= 2 && NOT_INITIAL.has(p.f)));
++    if (ps.length > 1 && ps.every(p => p.f.length >= 3)) names.push({ parts: ps }); else ps.forEach(p => one(p, t));
++  }
++  return { names, inits };
++}
++// which words of the saved name the printed name words are (a joined word only as the same words one after the other:
++// "SMITH-JONES" is not Smith), and whether every printed name word is one of them
++function coverOf(names, G) {
++  const covered = new Set(); let every = true;
++  for (const n of names) {
++    let hit = false;
++    for (let i = 0; i + n.parts.length <= G.words.length; i++) if (n.parts.every((p, j) => wordIs(p, G.words[i + j].part))) { for (let j = 0; j < n.parts.length; j++) covered.add(i + j); hit = true; }
++    if (!hit) every = false;
++  }
++  return { covered, every };
++}
++const inFull = (toks, G) => { const { covered } = coverOf(printedParts(toks, G).names, G); return G.words.every((e, i) => covered.has(i)); };
++// the text carries a word of the guest's name
++const carries = (toks, G) => coverOf(printedParts(toks, G).names, G).covered.size > 0;
+ // every word of the guest's name is in this text: "Mr and Mrs J. Henderson and party" names the Henderson family, but
+-// "Anna Smith" does not name James Smith, and "Smith" alone names neither
+-export const namesInFull = (text, guest) => { const w = nameWords(guest); return w.length ? w.every(x => hasWord(text, x)) : (!!fold(guest) && fold(text) === fold(guest)); };
+-// The other way round: every name word printed is a word of the guest's name, and every initial printed is the first
+-// letter of another word of it. "Mr Henderson", "J HENDERSON", "HENDERSON J", "JM HENDERSON" and "Mr P. Jones" are part
+-// of the names James Henderson and Peter Jones; "Anna Smith" is not part of James Smith, "M HENDERSON" and "MA HENDERSON"
+-// not of James Henderson, a name of initials only names nobody, and neither does the guest's first name alone ("MR
+-// OLIVER", "JAMES": it needs the surname or its initial, "JAMES H"). An initial is a word of one or two letters, read by
+-// its first letter ("MA" for María or Mary Anne); titles, particles of a surname, joining words and company forms are not
+-// ("Mr", "Dr", "DE LA CRUZ", Spanish "y", "SL"). A single "E" or "I" is an initial (Edward, Isabel), never a joining word.
+-const NOT_INITIAL = new Set(['mr', 'ms', 'dr', 'sr', 'st', 'jr', 'de', 'da', 'di', 'do', 'du', 'la', 'le', 'el', 'lo', 'al', 'of', 'en', 'et', 'zu', 'y', 'sl', 'sa', 'bv', 'ag', 'co', 'nv']);
+-const initialsOf = s => fold(s).split(' ').filter(w => /^[a-z]{1,2}$/.test(w) && !NOT_INITIAL.has(w)).map(w => w[0]);
+-export function partOfName(printed, guest) {
+-  const words = nameWords(printed); if (!words.length || !guest) return false;
+-  if (!words.every(w => hasWord(guest, w))) return false;
+-  const all = nameWords(guest), rest = all.filter(g => !words.some(w => hasWord(g, w))), inits = initialsOf(printed);
+-  if (!inits.every(i => initialsOf(guest).includes(i) || rest.some(g => g[0] === i))) return false;
+-  return !(all.length >= 2 && words.every(w => hasWord(all[0], w)) && !inits.some(i => rest.some(g => g[0] === i)));
++// "Anna Smith" does not name James Smith, "Smith" alone names neither, and "DAVID HOFFMANN" does not name David Ho
++export const namesInFull = (text, guest) => { const G = guestParts(guest); return G.words.length ? inFull(tokensOf(text), G) : (!!fold(guest) && fold(text) === fold(guest)); };
++// The other way round: every name word printed is a word of the guest's name, and the initials printed fit the words of
++// it that are not printed, in the order of the name. "Mr Henderson", "J HENDERSON", "HENDERSON J", "JM HENDERSON", "J M
++// HENDERSON" (a middle initial the saved name does not have rules nothing out) and "Mr P. Jones" are part of the names
++// James Henderson and Peter Jones; "Anna Smith" is not part of James Smith, "M HENDERSON" and "MA HENDERSON" not of James
++// Henderson, "J M HENDERSON" not of James Robert Henderson, a name of initials only names nobody, and neither does the
++// guest's first name alone ("MR OLIVER", "JAMES", "MR DANIEL" for "Okafor, Daniel": it needs the surname or its
++// initial, "JAMES H").
++function partOf(toks, G, asTitle) {
++  const P = printedParts(toks, G, asTitle); if (!P.names.length || !G.words.length) return false;
++  const { covered, every } = coverOf(P.names, G); if (!every) return false;
++  const open = G.order.filter(e => e.init || !covered.has(G.words.indexOf(e)));
++  for (let j = 0; j < P.inits.length && j < open.length; j++) if ((open[j].init || open[j].part.f[0]) !== P.inits[j]) return false;
++  return !(G.given && [...covered].every(i => G.words[i] === G.given) && !open.slice(0, P.inits.length).some(e => e !== G.given));
+ }
+ // And an initial of the saved guest ("J. Henderson") is the first letter of the first name printed, when one is printed:
+ // "Mary Henderson", "M Henderson" and "MA HENDERSON" are not J. Henderson; "Mr Henderson", "HENDERSON J" and "James
+ // Henderson" are.
+-function givenFits(printed, guest) {
+-  const wanted = initialsOf(guest); if (!wanted.length) return true;
+-  const given = nameWords(printed).filter(w => !hasWord(guest, w)).map(w => w[0]).concat(initialsOf(printed));
+-  return !given.length || wanted.every(i => given.includes(i));
++// the first letters of the first names and the initials printed (the name words that are not the guest's)
++function givenOf(toks, G, asTitle) {
++  const P = printedParts(toks, G, asTitle);
++  return P.names.filter(n => !coverOf([n], G).every).map(n => n.parts[0].f[0]).concat(P.inits);
++}
++function givenOk(toks, G, asTitle) {
++  if (!G.initials.length) return true;
++  const given = givenOf(toks, G, asTitle);
++  return !given.length || G.initials.every(i => given.includes(i));
++}
++const fitsName = (toks, G, asTitle) => (inFull(toks, G) || partOf(toks, G, asTitle)) && givenOk(toks, G, asTitle);
++// every way of reading the one-letter "M."/"D." of a text, as a title or as an initial (the first six are told apart):
++// strict, it fits read every way; loose, read one way or another
++const ambiguousOf = toks => toks.filter(t => t.parts.length === 1 && TITLE_OR_INITIAL.has(t.parts[0].f)).slice(0, 6);
++function eachReading(amb, fit, loose) {
++  for (let bits = 0; bits < (1 << amb.length); bits++) {
++    const asTitle = t => { const i = amb.indexOf(t); return i >= 0 && !!(bits & (1 << i)); };
++    if (fit(asTitle) === !!loose) return !!loose;
++  }
++  return !loose;
++}
++// a word of one name (three letters or more, not a title) is a whole word of the other, in one of its forms ("Familie
++// Mueller" is Familie Müller)
++const wordOf = (a, b) => { const tb = tokensOf(b).flatMap(t => t.parts); return tokensOf(a).flatMap(t => t.parts).filter(p => nameWord(p.f)).some(w => tb.some(p => wordIs(p, w))); };
++export const sameName = (a, b) => !!a && !!b && (wordOf(a, b) || wordOf(b, a));
++// A printed name and a saved guest are the same person or family when either names the other in full ("Familie Müller"
++// is Müller) or the printed name is part of the guest's as banks shorten it ("Mr Henderson" is James Henderson), and an
++// initial saved fits: "Anna Smith" is not James Smith, nor "Sarah Jones" Peter Jones. A surname alone fits every guest of
++// that surname: where it matters, it must fit exactly one saved stay. loose: it fits read one way or the other (to find
++// every stay a document could be about).
++export function namesFit(printed, guest, loose) {
++  if (!printed || !guest) return false;
++  const toks = tokensOf(printed), G = guestParts(guest);
++  return eachReading(ambiguousOf(toks), asTitle => fitsName(toks, G, asTitle), loose);
+ }
+-// A printed name and a saved guest are the same person or family when either names the other in full: "Mr Henderson"
+-// is James Henderson, "Familie Müller" is Müller, but "Anna Smith" is not James Smith, nor "Sarah Jones" Peter Jones. A
+-// surname alone fits every guest of that surname: where it matters, it must fit exactly one saved stay.
+-export const namesFit = (printed, guest) => !!printed && !!guest && (namesInFull(printed, guest) || partOfName(printed, guest)) && givenFits(printed, guest);
+ // "IBIZA LUXURY S.L." is the agency Ibiza Luxury. One word of an agency's name ("IBIZA", "White") is not that agency. With
+ // the list of agencies, the one that fits best: the same name first, else the longest name inside the printed one
+ // ("IBIZA LUXURY HOMES S.L." is Ibiza Luxury Homes, never Ibiza Luxury); two that fit equally well are neither. Without
+@@ -248,30 +356,121 @@ export function agencyMatch(printed, name, agencies) {
+ }
+ const guestOf = stay => stay.guest !== undefined ? stay.guest : stay.guest_name;
+ // a booking document is about this stay: the guest named (namesFit), BOTH dates read and the stay's, and its villa, when
+-// one was read. A document whose dates could not be read does not show which stay of a returning guest it is.
+-export const bookingPoints = (B, stay) => !!B.guest && !!B.arrival && !!B.departure && namesFit(B.guest, guestOf(stay))
++// one was read. A document whose dates could not be read does not show which stay of a returning guest it is. loose: the
++// guest named read one way or the other (the other stays the document could be about).
++export const bookingPoints = (B, stay, loose) => !!B.guest && !!B.arrival && !!B.departure && namesFit(B.guest, guestOf(stay), loose)
+   && B.arrival === stay.arrival && B.departure === stay.departure && (!B.villa_id || !stay.house_id || stay.house_id === B.villa_id);
+-// a line of money received names this stay's guest: in full in its payer or its reference, or its payer is part of the
+-// guest's name as banks shorten it ("J HENDERSON", "HENDERSON J"). A payer that carries the guest's surname is that
+-// person: its first name or initial must fit a guest saved with an initial ("MARY HENDERSON" is not J. Henderson). A
+-// payer without it (an agency, a company) says nothing about the guest named in the reference.
+-export function linePoints(line, stay) {
+-  const guest = guestOf(stay);
+-  if (line.payer && nameWords(guest).some(w => hasWord(line.payer, w)) && !givenFits(line.payer, guest)) return false;
+-  return namesInFull([line.payer, line.reference].filter(Boolean).join(' '), guest) || (!!line.payer && partOfName(line.payer, guest));
++// A payer that is a company or a bank (a company form, one of his agencies, a bank's name) is no person: its name lends
++// no word to a guest's name, and only the reference can name the guest ("WHITE ANGEL SL" says nothing of Ángel Martínez).
++// A bank by its name, never by a word that merely ends in "bank": Eubank, Fairbank and Burbank are guests.
++const COMPANY_WORD = /(?:^| )(?:sl|slu|sau|ltd|limited|gmbh|bv|bvba|llc|sarl|sas|srl|spa|plc|inc|corp|kg)(?: |$)/;
++const BANK_WORD = /(?:^| )(?:bank|banco|banque|banca|caixa|bbva|bankinter|sabadell|unicaja|ibercaja|abanca|cajamar|sparkasse|raiffeisen|revolut|hsbc|barclays|lloyds|natwest|paribas|caixabank|kutxabank|openbank|rabobank|postbank|commerzbank|deutschebank|hypovereinsbank|citibank|santanderbank|triodos|bunq|monzo|unicredit)(?: |$)/;
++export const companyPayer = (payer, agencies) => !!payer && (isCompany(payer) || COMPANY_WORD.test(fold(payer)) || BANK_WORD.test(fold(payer)) || (agencies || []).some(a => a && inPrinted(payer, a.name)));
++// What a bank or an agency writes around the guest's name in a reference: never a name. (No word here is a first name;
++// a month that is also a name, "June", "Julio", "May", "Jan", is one only beside a figure, "JULIO 2027", because "June
++// Smith" and "Julio Ruiz" are names. Any other month, "AGOSTO", "SEPTEMBER", is never a name.) A few are also
++// surnames ("Neto", "Weeks", "Segundo"): they still end a name in a reference, but staysNamedBy looks them up.
++const REF_WORDS = new Set(['liquidacion', 'liquidation', 'abrechnung', 'afrekening', 'saldo', 'solde', 'final', 'finale', 'restante', 'resto', 'restbetrag', 'restzahlung', 'restbetaling', 'pagos', 'pagado', 'paid', 'zahlung', 'betaling', 'payout', 'uitbetaling',
++  'anzahlung', 'aanbetaling', 'acompte', 'anticipo', 'senal', 'deposito', 'depot', 'fianza', 'miete', 'mietzahlung', 'huur', 'loyer', 'location', 'renta', 'reservation', 'reservierung', 'buchung', 'boeking', 'temporada', 'season', 'saison', 'seizoen', 'stagione',
++  'factura', 'invoice', 'rechnung', 'facture', 'fattura', 'referencia', 'reference', 'referenz', 'verwendungszweck', 'omschrijving', 'motivo', 'causale', 'virement', 'uberweisung', 'overboeking', 'bonifico', 'for', 'por', 'para', 'pour', 'fur', 'voor',
++  'estancia', 'stay', 'aufenthalt', 'sejour', 'verblijf', 'soggiorno', 'semana', 'semanas', 'week', 'weeks', 'woche', 'wochen', 'semaine', 'semaines', 'weken', 'settimana', 'noche', 'noches', 'night', 'nights', 'nacht', 'nachte', 'nuit', 'nuits',
++  'total', 'importe', 'amount', 'betrag', 'montant', 'bedrag', 'importo', 'cuota', 'plazo', 'primer', 'primera', 'segundo', 'segunda', 'first', 'second', 'propietario', 'owner', 'neto', 'net', 'commission', 'comision',
++  // the stay, the holiday, the island, thanks: "VILLA RENTAL HENDERSON", "HENDERSON HOLIDAY", "HENDERSON IBIZA", "SALDO HENDERSON GRACIAS"
++  'rental', 'rentals', 'holiday', 'holidays', 'vacation', 'vacations', 'vacaciones', 'vacances', 'urlaub', 'ferien', 'vakantie', 'vacanza', 'vacanze', 'affitto', 'alquileres', 'arrendamiento', 'mietvertrag',
++  'ibiza', 'eivissa', 'formentera', 'baleares', 'balears', 'spain', 'espana', 'home', 'homes', 'vivienda', 'ferienhaus', 'vakantiehuis', 'apartment', 'apartamento',
++  'gracias', 'thanks', 'thank', 'you', 'merci', 'danke', 'dank', 'bedankt', 'grazie', 'obrigado', 'cheers', 'regards', 'saludos',
++  'remaining', 'remainder', 'partial', 'parcial', 'full', 'advance', 'adelanto', 'acconto', 'caparra', 'cobro', 'recibo', 'receipt', 'pagamento',
++  'cleaning', 'limpieza', 'reinigung', 'endreinigung', 'menage', 'schoonmaak', 'pulizia', 'extras', 'service', 'services', 'servicio', 'servicios', 'fee', 'fees', 'tasa', 'tax', 'vat',
++  'sl', 'slu', 'sau', 'sa', 'ltd', 'limited', 'gmbh', 'bv', 'bvba', 'llc', 'sarl', 'sas', 'srl', 'spa', 'plc', 'inc', 'corp', 'kg', 'ag', 'nv']);
++const MONTHS = new Set(['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec',
++  'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'setiembre', 'octubre', 'noviembre', 'diciembre', 'ene', 'abr', 'ago', 'dic',
++  'januar', 'februar', 'marz', 'maerz', 'mai', 'juni', 'juli', 'oktober', 'dezember', 'okt', 'dez', 'janvier', 'fevrier', 'mars', 'avril', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre',
++  'januari', 'februari', 'maart', 'mei', 'augustus', 'gennaio', 'febbraio', 'aprile', 'maggio', 'giugno', 'luglio', 'settembre', 'ottobre', 'dicembre']);
++// months that are also first names or surnames: a name, unless a figure stands beside them
++const NAME_MONTHS = new Set(['april', 'may', 'june', 'july', 'august', 'jan', 'mar', 'jun', 'abril', 'mayo', 'julio', 'mai', 'juli', 'mars', 'avril', 'mei', 'augustus']);
++// The parts of a reference that hold the guest's name: from a word of it (never a word of one of his villas' names: "CAN
++// ROCA" is the villa), over the words around it that may belong to a name (other words, initials, titles, particles), up
++// to a word that is no name (a figure, "LIQUIDACION", "RENTAL", "GRACIAS", "VILLA", "AGOSTO", a month that is also a
++// name only beside a figure). "LIQUIDACION MARY HENDERSON JULIO 2027" -> "MARY HENDERSON"; "LIQUIDACION AGOSTO
++// HENDERSON" -> "HENDERSON".
++function nameRuns(toks, G, villaWords) {
++  const figure = t => !!t && t.parts.some(p => /\d/.test(p.f));
++  const stop = (t, k) => {
++    if (figure(t)) return true;
++    if (t.parts.length > 1) return false;
++    const f = t.parts[0].f;
++    return REF_WORDS.has(f) || villaWords.has(f) || (NAME_FILLER.has(f) && !TITLES.has(f) && !NAME_JOIN.has(f)) || (MONTHS.has(f) && (!NAME_MONTHS.has(f) || figure(toks[k - 1]) || figure(toks[k + 1])));
++  };
++  const runs = []; let cur = [];
++  const flush = () => { if (cur.length && carries(cur, G)) runs.push(cur); cur = []; };
++  toks.forEach((t, k) => { if (stop(t, k)) flush(); else cur.push(t); });
++  flush();
++  return runs;
+ }
+-// The saved stays a line of money names, looked up by every name word of its payer and reference: a line that names more
+-// than one (the same family in two seasons, two namesakes) points to none of them.
+-export async function staysNamedBy(ctx, line) {
+-  const words = [...new Set(nameWords([line.payer, line.reference].filter(Boolean).join(' ')))].slice(0, 8);
+-  const found = await Promise.all(words.map(w => ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { query: w, from: '2000-01-01', limit: 25, today: ctx.today } })));
+-  const out = new Map();
+-  for (const r of found) for (const s of (r && r.rows) || []) if (s.kind === 'stay' && linePoints(line, s)) out.set(s.id, s);
+-  return [...out.values()].sort((a, b) => (a.arrival < b.arrival ? -1 : a.arrival > b.arrival ? 1 : 0));
++// A line of money received names this stay's guest: its payer, when that is a person, names the guest (namesFit: in full,
++// or part of the name as banks shorten it, "J HENDERSON", "HENDERSON J"), or its reference does (the guest in full, or a
++// part of the reference that is part of the name, as agencies write it: "HENDERSON J", "LIQUIDACION MARTINEZ"). A name
++// printed with the guest's surname is that person: its first name or initial must fit a guest saved with an initial,
++// wherever it is printed ("MARY HENDERSON" is not J. Henderson), unless the payer himself names the guest with the first
++// name or initial saved ("JAMES HENDERSON" or "J HENDERSON" for J. Henderson): then a word beside the surname in the
++// reference vetoes nothing. Payer and reference are read apart: a word of the one does not complete a name in the other.
++// opts: { agencies, villas, loose } (loose: names the guest read one way or the other).
++export function linePoints(line, stay, opts) {
++  const o = opts || {}, guest = guestOf(stay), G = guestParts(guest);
++  const person = !!line.payer && !companyPayer(line.payer, o.agencies);
++  if (!G.words.length) return !!fold(guest) && ((person && fold(line.payer) === fold(guest)) || fold(line.reference) === fold(guest));
++  const pt = person ? tokensOf(line.payer, 'p') : [], rt = tokensOf(line.reference, 'r');
++  const villaWords = new Set((o.villas || []).flatMap(v => nameWords(v.name).concat(nameWords(v.short_name))));
++  const runs = nameRuns(rt, G, villaWords), refFull = inFull(rt, G), payerCarries = carries(pt, G);
++  return eachReading(ambiguousOf(pt).concat(ambiguousOf(rt)).slice(0, 6), asTitle => {
++    if (person && G.initials.length && givenOf(pt, G, asTitle).length && fitsName(pt, G, asTitle)) return true;
++    if ((payerCarries && !givenOk(pt, G, asTitle)) || runs.some(r => !givenOk(r, G, asTitle))) return false;
++    return (person && fitsName(pt, G, asTitle)) || refFull || runs.some(r => partOf(r, G, asTitle));
++  }, o.loose);
++}
++export const lineOpts = ctx => ({ agencies: ctx.pre.agencies, villas: ctx.pre.villas });
++// The saved stays a line of money names, looked up by every word of three letters or more of its payer (a person) and
++// its reference, however long the reference (a word that is also a reference word too: "NETO", "WEEKS" are surnames), in
++// each way the database may have it written ("MUELLER" is looked up as mueller and muller, "STRAUSS" as strauss and
++// straus, "O'BRIEN" as obrien and brien): a line that names more than one (the same family in two seasons, two
++// namesakes) points to none of them. A word of two letters is looked up only when it is a word of the name of a stay the
++// line names (the stay being checked, or one found): "HO" for David Ho, "DO" for Minh Do. It matches too many names to
++// be sure every stay was seen when the lookup is cut short: then .unsure. A two-letter word that is no word of such a
++// name ("ON", "IN", "TO") is no name and makes nothing unsure. stay: the stay the line is checked against, if any.
++const LOOKUPS = 16;
++const lookupForms = f => [f, f.replace(/ue/g, 'u').replace(/oe/g, 'o').replace(/ae/g, 'a'), f.replace(/ss/g, 's')];
++export async function staysNamedBy(ctx, line, stay) {
++  const raw = [companyPayer(line.payer, ctx.pre.agencies) ? '' : line.payer, line.reference].filter(Boolean).join(' ');
++  const plain = [raw, raw.replace(/[äöüÄÖÜ]/g, c => UMLAUT[c])].flatMap(t => fold(t).split(' '));
++  const all = [...new Set(tokensOf(raw).flatMap(t => t.parts).flatMap(formsOf).concat(plain))].filter(f => f && !/\d/.test(f) && !NAME_FILLER.has(f));
++  const words = new Set(), pairs = new Set();
++  for (const f of all) { if (f.length >= 3) lookupForms(f).forEach(w => words.add(w)); else if (f.length === 2) pairs.add(f); }
++  const opts = Object.assign({ loose: true }, lineOpts(ctx)), out = new Map();
++  let unsure = false;
++  const look = async (list, short) => {
++    const found = await Promise.all(list.map(w => ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { query: w, from: '2000-01-01', limit: 25, today: ctx.today } })));
++    found.forEach(r => {
++      if (short && r && r.more > 0) unsure = true;
++      for (const s of (r && r.rows) || []) if (s.kind === 'stay' && linePoints(line, s, opts)) out.set(s.id, s);
++    });
++  };
++  // a reference too long to look every word up is not read as naming one stay
++  if (words.size > LOOKUPS) unsure = true;
++  await look([...words].slice(0, LOOKUPS), false);
++  // the two-letter words of the line that are words of a name it fits
++  const nameWordsOf = s => guestParts(guestOf(s)).words.flatMap(e => formsOf(e.part));
++  const inNames = new Set([...out.values()].concat(stay ? [stay] : []).flatMap(nameWordsOf));
++  const short = [...pairs].filter(w => inNames.has(w));
++  if (short.length > 4) unsure = true;
++  if (short.length) await look(short.slice(0, 4), true);
++  const named = [...out.values()].sort((a, b) => (a.arrival < b.arrival ? -1 : a.arrival > b.arrival ? 1 : 0));
++  if (unsure) named.unsure = true;
++  return named;
+ }
+ // Does a text name a saved stay of ANOTHER guest ("Yes, the García one", "the Müller stay or the García stay?")? Looked up
+ // by every name word of the text that is not a word of this guest's name; a stay counts when that word is a whole word
+ // of its guest's name ("Reyes" is not named by "yes").
++const hasWord = (text, w) => { const t = ' ' + fold(text) + ' '; return t.includes(' ' + w + ' ') || t.includes(' ' + w + 's ') || (w.length > 4 && w.endsWith('s') && t.includes(' ' + w.slice(0, -1) + ' ')); };
+ export async function otherGuestsNamed(ctx, text, guest) {
+   const words = [...new Set(nameWords(text).filter(w => !hasWord(guest, w)))].slice(0, 8);
+   const found = await Promise.all(words.map(w => ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { query: w, from: '2000-01-01', limit: 25, today: ctx.today } })));
+@@ -548,14 +747,14 @@ export function docAmounts(R) {
+ }
+ 
+ // ------------------------------------------------------------------ is this booking already in the records?
+-// Before the model is asked: the one stay of this guest (named in full) on exactly these dates (in the printed villa, when
++// Before the model is asked: the one stay of this guest (named so read every way, and no other stay named read any way) on exactly these dates (in the printed villa, when
+ // one was read), what on the document differs from it, and which lines of rent received it does not have yet. The rent an
+ // agency's document shows as received is the agency's: never "missing" from the stay.
+ export async function bookingInRecords(ctx, B) {
+   if (!B.guest || !B.arrival || !B.departure) return null;
+   const found = await ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { from: B.arrival, to: B.arrival, limit: 25, today: ctx.today } });
+-  const hits = (found.rows || []).filter(s => s.kind === 'stay' && s.arrival === B.arrival && s.departure === B.departure && namesFit(B.guest, s.guest) && (!B.villa_id || s.house_id === B.villa_id));
+-  if (hits.length !== 1) return null;
++  const hits = (found.rows || []).filter(s => s.kind === 'stay' && s.arrival === B.arrival && s.departure === B.departure && namesFit(B.guest, s.guest, true) && (!B.villa_id || s.house_id === B.villa_id));
++  if (hits.length !== 1 || !namesFit(B.guest, hits[0].guest)) return null;
+   const s = await ctx.rpc('assistant_get_stay', { p_workspace: ctx.ws, p_id: hits[0].id, p_today: ctx.today });
+   if (!s) return null;
+   const differs = [];
+diff --git a/worker/src/propose.js b/worker/src/propose.js
+index fab9dde..0bc706c 100644
+--- a/worker/src/propose.js
++++ b/worker/src/propose.js
+@@ -18,7 +18,7 @@ import { toolMoney, moneyCandidates, NUMBER_WORDS } from '../../site/assistant/m
+ import { addDays, diffDays, resolvePeriod } from '../../site/assistant/dates.js';
+ import { LIMITS, SERVICE_STATUS, EVENT_STATUS, REQUEST_STATUS, PREP_STATUS } from '../../site/assistant/constants.js';
+ import { fold, isUuid, remember, resolveVilla, villaNamed, stayLabel } from './tools.js';
+-import { sameName, namesInFull, namesFit, agencyMatch, agencyOf, agencyReceived, bookingPoints, linePoints, staysNamedBy, otherGuestsNamed, isCompany, receivedText, pendingCards, docAmounts } from './documents.js';
++import { sameName, namesInFull, namesFit, agencyMatch, agencyOf, agencyReceived, bookingPoints, linePoints, lineOpts, staysNamedBy, otherGuestsNamed, isCompany, receivedText, pendingCards, docAmounts } from './documents.js';
+ import { say } from './strings.js';
+ 
+ const no = text => ({ reject: text });
+@@ -122,12 +122,42 @@ const ownerAmounts = ctx => ctx.turn.ownerSaid || (ctx.turn.ownerSaid = moneyCan
+ const ownerSaidDay = (ctx, iso) => new RegExp('(^|[^\\d])0?' + Number(iso.slice(8)) + '(?!\\d)').test(String(ctx.ownerWords || ''));
+ const ownerSaysConfirmed = ctx => { const t = fold(ctx.ownerWords || ''); return /\b(confirmed|it s confirmed|is confirmed|signed|confirmad[oa]s?|firmad[oa]s?|confirme(e|es|s)?|signe(e|es|s)?)\b/.test(t) && !/\b(not|no|un|sin|pas|non|nicht) (yet )?(confirm|sign|firm)/.test(t); };
+ const ownerNamedVilla = (ctx, id) => { const v = ctx.pre.villas.find(x => x.id === id); const said = fold(ctx.recentOwnerText); return !!v && [v.name, v.short_name].filter(Boolean).some(n => { const f = fold(n); return f.length >= 3 && said.includes(f); }); };
+-// He says it is another booking: "no, it's a new booking", "a second stay", the button "New Müller booking", "otra
+-// reserva"; not "not a new booking". (His words lower-cased, accents and punctuation kept: "No, es una nueva reserva"
+-// says new, "No es una nueva reserva" says not new.)
+-const ANOTHER_RE = /\b(?:new|another|second|other|different|nueva|otra|nouvelle|autre|neue|andere|nieuwe)(?: [\w']+){0,2} (?:booking|stay|reservation|reserva|buchung|reservierung|boeking)\b/;
++// He says it is another booking: "no, it's a new booking", "a second stay", "an extra week", "a separate booking", the
++// button "New Müller booking", "otra reserva", "una semana más", "eine weitere Woche"; not "not a new booking". (His
++// words lower-cased, accents and punctuation kept: "No, es una nueva reserva" says new, "No es una nueva reserva" says
++// not new. A leading "no" answers the question and negates nothing after it, comma or not: "No its a new booking" says
++// new.)
++const ANOTHER_ADJ = "new|another|second|other|different|extra|additional|separate|further|nuev[oa]s?|otr[oa]s?|segund[oa]s?|adicional(?:es)?|aparte|nouvelles?|nouveaux?|autres?|deuxiemes?|secondes?|supplementaires?|neue[nrs]?|andere[nrs]?|zweite[nrs]?|weitere[nrs]?|zusatzliche[nrs]?|nieuwe|tweede";
++// the words that only ever ADD a stay: "an extra week", "an additional week", "una semana más", "eine weitere Woche"
++const MORE_ADJ = "extra|additional|separate|further|adicional(?:es)?|aparte|supplementaires?|weitere[nrs]?|zusatzliche[nrs]?";
++const BOOKING_NOUN = "bookings?|stays?|reservations?|reservas?|estancias?|buchung(?:en)?|reservierung(?:en)?|aufenthalt|boeking(?:en)?|verblijf|sejours?";
++const STAY_NOUN = BOOKING_NOUN + "|semanas?|wochen?|weeks?|weken|semaines?|holidays?|vacations?|visits?|trips?|vacaciones|vacances|urlaub|vakantie|ferien";
++const nounAdj = (adj, nouns, after) => new RegExp('\\b(?:' + adj + ')(?: [\\w\'’]+){0,2} (?:' + nouns + ')\\b|\\b(?:' + nouns + ')(?: [\\w\'’]+)? (?:' + after + ')\\b');
++const ANOTHER_RE = nounAdj(ANOTHER_ADJ, BOOKING_NOUN, 'mas|extra|aparte|adicional|nuev[oa]|de plus|en plus|supplementaires?|nouvelle|mehr');
++const ANOTHER_STAY_RE = nounAdj(ANOTHER_ADJ, STAY_NOUN, 'mas|extra|aparte|adicional|nuev[oa]|de plus|en plus|supplementaires?|nouvelle|mehr');
++const MORE_STAY_RE = nounAdj(MORE_ADJ, STAY_NOUN, 'mas|extra|aparte|adicional|de plus|en plus|supplementaires?|mehr');
++// "they are coming back", "again", "as well", "otra vez", "encore", "wieder", "weer": the same guests once more
++const AGAIN_RE = /\b(?:again|as well|also|coming back|come back|comes back|came back|returning|encore|de nouveau|a nouveau|aussi|reviennent|revient|revenir|en plus|otra vez|de nuevo|tambien|vuelven|vuelve|repiten|wieder|nochmal|noch einmal|nochmals|zuruck|auch|weer|opnieuw|nog een keer|nog eens|terug|ook)\b/;
++const NOT_BEFORE_RE = /(?:\b(?:not|nicht|kein\w*|pas|niet|geen|non|never|jamais|nunca|nie|nooit)|n['’]t|\bno\s+(?:es|son|era|eran|fue|fueron|sera|seran|hay|e|sono|est|sont|etait))\s+(?:[\w'’]+\s+){0,2}$/;
+ const softWords = ctx => String(ctx.ownerText || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+-const saysAnother = ctx => { const t = softWords(ctx), m = ANOTHER_RE.exec(t); return !!m && !/\b(?:not|nicht|kein|pas|niet|geen|no es|no son|non e)\s+(?:(?:an?|una?|une?|eine?n?|een)\s+)?$/.test(t.slice(0, m.index)); };
++const unnegated = (t, re) => { const m = re.exec(t); return !!m && !NOT_BEFORE_RE.test(t.slice(0, m.index)); };
++const saysAnother = ctx => unnegated(softWords(ctx), ANOTHER_RE);
++// He says the guests MOVED or CHANGED their stay ("the Müllers moved their stay to September", "a change: they swapped
++// to a different week", "haben umgebucht", "cambiaron la reserva"), and not that nothing moved ("nothing changed", "they
++// didn't move it", "no change") or that they changed their mind.
++const MOVE_RE = /\b(?:mov(?:e|ed|es|ing)|chang(?:e|ed|es|ing)|swap(?:s|ped|ping)?|switch(?:ed|es|ing)?|shift(?:s|ed|ing)?|re-?book(?:s|ed|ing)?|postpon(?:e|ed|es|ing)|brought forward|bring forward|pushed back|push back|umgebucht|umbuchen|umbuchung|verschoben|verschieben|verlegt|verlegen|geandert|andern|cambi(?:o|a|an|ar|ado|ada|aron|amos)|movi(?:do|da|eron|o)|traslad\w*|aplaz\w*|deplac\w*|decal\w*|modifi\w*|verplaats\w*|omgeboekt|omboeken|verzet|gewijzigd|veranderd|spostat\w*|cambiat\w*)\b/g;
++const MOVE_NOT_BEFORE_RE = /(?:\b(?:not|never|nothing|nicht|nichts|kein\w*|pas|rien|nada|niet|niets|geen|nie|non|nunca|jamais|nooit|without|sin|sans|ohne|zonder)|n['’]t)\s+(?:[\w'’]+\s+)?$|\bno\s+(?:(?:han|ha|hemos|he|se|lo|la|los|las|le|les)\s+)?$/;
++const saysMove = t => [...t.matchAll(MOVE_RE)].some(m => { const before = t.slice(0, m.index), after = t.slice(m.index + m[0].length); return !MOVE_NOT_BEFORE_RE.test(before) && !/^\s+(?:nothing|nichts|rien|nada|niets|niente)\b/.test(after) && !/^\s+(?:(?:their|his|her|my|our|its|the)\s+)?minds?\b/.test(after); });
++// ... or another week or holiday of the same guests, or that they come again ("an extra week", "the Müllers are coming
++// back in September as well"): never a change of the stay they already have. When he says they moved or changed it,
++// "also", "as well", "auch" and "a different / the second / another week" are about that change ("they moved their stay
++// to the second week of September, the rent is the same as well"); "a new booking" and "an extra week" still add one.
++const saysAnotherStay = ctx => {
++  const t = softWords(ctx);
++  if (unnegated(t, ANOTHER_RE) || unnegated(t, MORE_STAY_RE)) return true;
++  if (saysMove(t)) return false;
++  return unnegated(t, ANOTHER_STAY_RE) || unnegated(t, AGAIN_RE);
++};
+ // his answer is no ("No", "Nein"), or that it is another booking
+ const saidNo = ctx => /^(no|nope|non|nein|nee|niet)\b/.test(fold(ctx.ownerText)) || saysAnother(ctx);
+ // his answer is yes ("Yes", "yes please", "ok", "correct", "sí", "oui", "d'accord", "ja", "klopt"): then what the question
+@@ -136,8 +166,40 @@ const saidYes = ctx => !saidNo(ctx) && /^(yes|yeah|yep|yup|ok|okay|correct|right
+ // The question he answered offers a choice ("the Müller stay or the García stay?", "..., or a new booking?", "Villa Sol or
+ // Casa Blanca?", "¿... o una reserva nueva?"): a "yes" to it says neither. ("O'Brien" and "4 o'clock" offer nothing.)
+ const offersChoice = ctx => /(?:^|[\s,(])(?:or|o|ou|oder|oppure|ovvero)(?=[\s,?])|\bof (?:een|de|het|nieuwe)\b/.test(String(ctx.lastAsked || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''));
+-// he names the guest only to deny it ("No, not the Müllers", "nicht die Müllers", "no son los Müller")
+-const deniedName = (ctx, name) => { const t = softWords(ctx); return fold(name).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !FILLER.has(w)).some(w => new RegExp('\\b(?:not|nicht|kein\\w*|pas|niet|geen|neither|nor|no son|no es|non sono|non e)\\s+(?:[\\w\']+\\s+){0,2}' + w + 's?\\b').test(t)); };
++// He names the guest only to deny it, in any phrasing: "No, not the Müllers", "That isn't the Webers'", "Nothing to do
++// with the Webers", "It can't be the Webers", "not paid by the Webers", "The Webers? No.", "The Webers no", "the Webers
++// didn't pay it", "nicht die Müllers", "no son los Müller", "rien à voir avec les Weber". Read clause by clause: a
++// negation is a denial of the NAME only when nothing but articles, titles, "is", "be", "from", "to do with" or "paid by"
++// stands between it and the name, or when the name is followed by a bare "no" (in its clause or as the next one). A
++// negation about something else in the sentence denies nothing: "The Webers didn't pay the full balance, only 1,000
++// came in", "Don't forget the Webers paid 1,000", "The Müllers can't make June, they moved their stay". A leading "No,"
++// that answers a question is no denial of a name in the next clause ("No, it is the Webers' deposit").
++const CLAUSE_SPLIT = /[.,;:!?¿¡()\n]+|\s[-–—]\s|\b(?:but|pero|mais|aber|maar|sino|sondern|however|though|although)\b/i;
++const DENY_NEG = new Set(['not', 'never', 'nothing', 'none', 'nobody', 'neither', 'nor', 'cannot', 'nicht', 'kein', 'keine', 'keinen', 'keiner', 'keines', 'nie', 'niemals', 'nichts', 'pas', 'jamais', 'rien', 'ni', 'niet', 'geen', 'nooit', 'niets', 'nada', 'nunca', 'ningun', 'ninguno', 'ninguna', 'tampoco', 'niente', 'non', 'nao']);
++const DENY_COPULA = new Set(['be', 'been', 'being', 'is', 'are', 'was', 'were', 'es', 'son', 'era', 'eran', 'fue', 'fueron', 'sera', 'seran', 'est', 'sont', 'etait', 'ist', 'sind', 'war', 'waren', 'zijn', 'e', 'sono']);
++const DENY_SKIP = new Set([...DENY_COPULA, 'the', 'a', 'an', 'die', 'der', 'den', 'dem', 'das', 'des', 'los', 'las', 'les', 'la', 'le', 'el', 'l', 'lo', 'de', 'del', 'du', 'd', 'van', 'von', 'vom', 'het', 'een', 'ein', 'eine', 'einen', 'un', 'una', 'une', 'uno', 'il', 'gli', 'dei', 'della', 'delle', 'degli', 'al', 'au', 'aux',
++  'mr', 'mrs', 'ms', 'miss', 'herr', 'frau', 'familie', 'family', 'familia', 'famille', 'famiglia', 'senor', 'senora', 'sr', 'sra', 'mme', 'monsieur', 'madame', 'dhr', 'mevr',
++  'from', 'for', 'of', 'to', 'with', 'about', 'por', 'para', 'con', 'pour', 'avec', 'fur', 'mit', 'voor', 'met', 'per', 'di', 'do', 'anything', 'que', 'ver', 'voir', 'te', 'maken', 'zu', 'tun', 'even', 'really', 'money', 'payment']);
++const DENY_BY = new Set(['by', 'por', 'par', 'von', 'door', 'da']);
++const DENY_PAID = new Set(['paid', 'sent', 'transferred', 'wired', 'made', 'pagado', 'pagada', 'enviado', 'enviada', 'transferido', 'paye', 'payee', 'envoye', 'vire', 'bezahlt', 'gezahlt', 'geschickt', 'uberwiesen', 'betaald', 'gestuurd', 'overgemaakt', 'pagato', 'inviato']);
++const negAt = (ws, k) => DENY_NEG.has(ws[k]) || (ws[k] === 't' && k > 0 && /n$/.test(ws[k - 1])) || (ws[k] === 'no' && DENY_COPULA.has(ws[k + 1]));
++const gapOk = gap => gap.every((w, i) => DENY_SKIP.has(w) || (DENY_BY.has(w) && DENY_PAID.has(gap[i - 1])) || (DENY_PAID.has(w) && DENY_BY.has(gap[i + 1])));
++const AFTER_NO_RE = /^(?:no|nope|nah|non|nein|nee|niet|not|nicht|not them|no way|not really|not at all)$/;
++const NOT_PAID_RE = /^(?:\w+n t|(?:did|do|does|have|has|had|will|would|could|can)\s+(?:not|never)|never|not)\s+(?:yet\s+)?(?:pay|paid|send|sent|transfer|transferred|wire|wired)(?:\s+(?:me|us|him|her|them))?(?:\s+(?:it|this|that|anything|yet|so far|at all|this one|that one))*$/;
++const BARE_NO_RE = /^(?:no|nope|nah|non|nein|nee|niet|not really|not at all|no way|of course not|definitely not|certainly not|absolutely not|no no)$/;
++const deniedName = (ctx, name) => {
++  const keys = nameKeys(name); if (!keys.length) return false;
++  const clauses = String(ctx.ownerText || '').split(CLAUSE_SPLIT).map(c => c || '');
++  return clauses.some((c, i) => textForms(c).some(f => {
++    const ws = f.split(' ').filter(Boolean);
++    return ws.some((w, j) => {
++      if (!keys.some(k => w === k || w === k + 's')) return false;
++      for (let k = j - 1; k >= 0 && k >= j - 7; k--) if (negAt(ws, k) && gapOk(ws.slice(k + 1, j))) return true;
++      const rest = ws.slice(j + 1); if (rest[0] === 's') rest.shift();
++      return AFTER_NO_RE.test(rest.filter(x => !DENY_SKIP.has(x)).join(' ')) || NOT_PAID_RE.test(rest.join(' ')) || BARE_NO_RE.test(fold(clauses[i + 1] || ''));
++    });
++  }));
++};
+ // The villas a text names as whole words. The villa is named: in this message; carried over a question, also in that
+ // question when his answer is yes and it named this villa and no other (a "yes" to "Villa Sol or Casa Blanca?" names neither).
+ const villasIn = (ctx, t) => { const s = ' ' + fold(t) + ' '; return ctx.pre.villas.filter(v => [v.name, v.short_name].filter(Boolean).map(fold).some(f => f.length >= 3 && s.includes(' ' + f + ' '))); };
+@@ -160,6 +222,12 @@ function stayDoc(ctx, v, before) {
+   const keys = Object.keys(v).filter(k => v[k] !== undefined);
+   if (keys.length && !keys.some(k => DOC_STAY_FIELDS.includes(k))) return null;
+   const B = A.reading.booking, guest = before ? before.guest_name : v.guest;
++  // he names the villa of that stay himself, and not the villa printed: his change of that stay ("the Brandts in Casa
++  // Blanca are 8 now"), not the document's
++  if (before && B.villa_id && before.house_id && B.villa_id !== before.house_id) {
++    const said = villasIn(ctx, ctx.ownerText).map(x => x.id);
++    if (said.includes(before.house_id) && !said.includes(B.villa_id)) return null;
++  }
+   return !A.used && B.guest && guest && sameName(B.guest, guest) ? A : null;
+ }
+ // A stay card from a booking document: who, when and where as read; every amount the reading's, in the role it was read
+@@ -179,14 +247,15 @@ async function docStayValues(ctx, D, v, before) {
+     // James Smith; or by the owner in this message), and the dates read must be that stay's, unless the owner himself
+     // names that stay: he names the guest, and it is that guest's only stay that has not ended (the document then moves
+     // its dates, and the card shows it). His words in this message name it, unless they say it is another booking ("New
+-    // Müller booking", "the Müllers made a second booking") or deny the name ("No, not the Müllers"); a leading "no" that
++    // Müller booking", "the Müllers made a second booking", "an extra week", "they are coming back in September as well")
++    // or deny the name ("No, not the Müllers", "That isn't the Müllers'"); a leading "no" that
+     // answers "Is this a new booking?" does not ("No, the Müllers moved their dates"). Carried over the question, also the
+     // question he answers ("Is this a change of the Müller stay?" "Yes"), when his answer is yes and that question was
+     // about this stay alone (yesNames).
+     const docName = namesFit(B.guest || '', before.guest_name), ownerFull = namesInFull(ctx.ownerText || '', before.guest_name);
+     const fullName = docName || ownerFull;
+     const sameDates = !!B.arrival && !!B.departure && B.arrival === before.arrival && B.departure === before.departure;
+-    const ownerNames = namedNow(ctx, before.guest_name) ? !saysAnother(ctx) && !deniedName(ctx, before.guest_name) : !strict && await yesNames(ctx, before.guest_name);
++    const ownerNames = !saysAnotherStay(ctx) && (namedNow(ctx, before.guest_name) ? !deniedName(ctx, before.guest_name) : !strict && await yesNames(ctx, before.guest_name));
+     ownerStay = fullName && !sameDates && ownerNames && String(before.departure) >= ctx.today;
+     if (ownerStay) {
+       const theirs = (await ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { query: before.guest_name, limit: 10, today: ctx.today } })).rows
+@@ -317,7 +386,7 @@ function notOnDocument(R, cents) {
+ // villa read, or a surname printed alone that fits two guests ("Mr Henderson"). Then it shows none of them.
+ async function bookingTwins(ctx, B, id) {
+   const rows = (await ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { from: B.arrival, to: B.arrival, limit: 25, today: ctx.today } })).rows || [];
+-  return rows.filter(s => s.kind === 'stay' && s.id !== id && bookingPoints(B, s));
++  return rows.filter(s => s.kind === 'stay' && s.id !== id && bookingPoints(B, s, true));
+ }
+ const asRow = (ctx, stay, id) => ({ id, guest: stay.guest_name, villa: villaName(ctx, stay.house_id), arrival: stay.arrival, departure: stay.departure });
+ async function docPointsTo(ctx, P, stay, id) {
+@@ -326,12 +395,12 @@ async function docPointsTo(ctx, P, stay, id) {
+     const twins = await bookingTwins(ctx, P.R.booking, id);
+     return twins.length ? { ok: false, several: { booking: true, stays: [asRow(ctx, stay, id)].concat(twins) } } : { ok: true };
+   }
+-  const lines = (P.line ? [P.line] : P.R.money_in).filter(l => linePoints(l, stay));
++  const lines = (P.line ? [P.line] : P.R.money_in).filter(l => linePoints(l, stay, lineOpts(ctx)));
+   let several = null;
+   for (const l of lines) {
+-    const named = await staysNamedBy(ctx, l);
+-    if (!named.some(s => s.id !== id)) return { ok: true };
+-    several = several || { line: l, stays: named.some(s => s.id === id) ? named : named.concat([asRow(ctx, stay, id)]) };
++    const named = await staysNamedBy(ctx, l, stay);
++    if (!named.unsure && !named.some(s => s.id !== id)) return { ok: true };
++    several = several || { line: l, unsure: !!named.unsure, stays: named.some(s => s.id === id) ? named : named.concat([asRow(ctx, stay, id)]) };
+   }
+   return { ok: false, several };
+ }
+@@ -341,8 +410,9 @@ async function docPointsTo(ctx, P, stay, id) {
+ // stay says nothing against his words.
+ async function docElsewhere(ctx, P, stay, id) {
+   if (P.R.kind === 'booking') return !bookingPoints(P.R.booking, stay) || (await bookingTwins(ctx, P.R.booking, id)).length > 0;
+-  const l = P.line; if (!l || linePoints(l, stay)) return false;
+-  return (await staysNamedBy(ctx, l)).some(s => s.id !== id);
++  const l = P.line; if (!l || linePoints(l, stay, lineOpts(ctx))) return false;
++  const named = await staysNamedBy(ctx, l);
++  return !!named.unsure || named.some(s => s.id !== id);
+ }
+ // his words that the guest paid HIM, not the agency: "paid me directly", "transferred it direct", "directly to me",
+ // "me pagaron directamente", "m'ont payé directement"
+@@ -350,6 +420,7 @@ const PAID_HIM_DIRECT_RE = /\b(?:pa(?:y|ys|id|ying)|transfer\w*|sent|send\w*|wir
+ const agencyStayMoney = (agency, cents) => eur(cents) + ' is money this booking document shows as received, and the stay is an agency booking in the records (' + agency + '), while the document is no direct contract: the guest paid the agency, not the owner, so no payment is recorded from it. Make no card. Tell the owner in one sentence: record what the agency paid you (its payout or the bank line), for example by photographing the agency\'s payout note.';
+ function notPointed(P, before, several) {
+   if (several && several.booking) { const B = P.R.booking; return 'This document is about ' + B.guest + ', ' + B.arrival + ' to ' + B.departure + (B.villa_id ? '' : ' (no villa read)') + ', and that fits more than one saved stay: ' + several.stays.map(s => stayLabel(s)).join('; ') + '. Do not choose: call ask_choice asking the owner which stay it is for, with one option per stay.'; }
++  if (several && several.unsure && several.stays.length < 2) { const l = several.line; return 'This money is from ' + (l.payer || 'a payer that is not printed') + (l.reference ? ', reference ' + l.reference : '') + ': the name on it is too short, or the reference too long, to tell it apart from every other saved stay, so it does not show that it is the stay of ' + several.stays.map(s => stayLabel(s)).join('; ') + '. Do not choose: ask the owner which stay it is for.'; }
+   if (several) { const l = several.line; return 'This money is from ' + (l.payer || 'a payer that is not printed') + (l.reference ? ', reference ' + l.reference : '') + ', and that names more than one saved stay: ' + several.stays.map(s => stayLabel(s)).join('; ') + '. Do not choose: call ask_choice asking the owner which stay it is for, with one option per stay.'; }
+   if (P.R.kind === 'booking') { const B = P.R.booking; return 'This document is about ' + (B.guest || 'another guest') + (B.arrival && B.departure ? ', ' + B.arrival + ' to ' + B.departure : ' (its dates are not read)') + ': it does not show that it is the stay of ' + before.guest_name + ', ' + before.arrival + ' to ' + before.departure + ' (that needs the guest named in full and that stay\'s dates). Money it shows can only go on the stay it is about. If the owner means that stay, ask him.'; }
+   const l = P.line || {};
+@@ -357,9 +428,9 @@ function notPointed(P, before, several) {
+ }
+ // a word of this name in the question he was just asked, with buttons or in plain words ("Is this a change of the Müller
+ // stay?"): his answer to it is about that stay
+-const askedAbout = (ctx, name) => { const a = ' ' + fold(ctx.lastAsked) + ' '; return fold(name).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !FILLER.has(w)).some(w => a.includes(' ' + w + ' ') || a.includes(' ' + w + 's ')); };
++const askedAbout = (ctx, name) => wordsIn(ctx.lastAsked, name);
+ // a word of this name in what he wrote in THIS message
+-const namedNow =(ctx, name) => { const said = ' ' + fold(ctx.ownerText) + ' '; return fold(name).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !FILLER.has(w)).some(w => said.includes(' ' + w + ' ') || said.includes(' ' + w + 's ')); };
++const namedNow = (ctx, name) => wordsIn(ctx.ownerText, name);
+ // His "yes" names the stay the question he answered was about ("Is this a change of the Müller stay?" "Yes", "Ok", "Sí")
+ // only when that question was about this stay alone: it offered no choice ("the Müller stay or the García stay?", "...,
+ // or a new booking?"), and neither it nor his answer names another saved guest ("Yes, the García one").
+@@ -379,7 +450,7 @@ function quoteCarried(ctx, text) {
+ function lastDocHint(ctx, before, cents) {
+   const A = ctx.turn.attachment, S = A ? (A.carried ? A : null) : ctx.turn.lastDoc;
+   if (!S || (S.reading.kind !== 'booking' && S.reading.kind !== 'payment')) return '';
+-  const R = S.reading, lines = (R.kind === 'booking' ? R.booking.received : R.money_in.filter(l => linePoints(l, before))).filter(l => l.amount !== null);
++  const R = S.reading, lines = (R.kind === 'booking' ? R.booking.received : R.money_in.filter(l => linePoints(l, before, lineOpts(ctx)))).filter(l => l.amount !== null);
+   if (!lines.length || (R.kind === 'booking' && !bookingPoints(R.booking, before))) return '';
+   lines.forEach(l => quote(ctx, l.amount));
+   const list = lines.map(l => eur(l.amount) + (l.date ? ' on ' + l.date : '')).join('; ');
+@@ -391,7 +462,13 @@ const DOC_NEEDS_STAY = 'Money from a document goes on the stay it belongs to, ne
+ // Did the owner himself mention this person? True when a word of the name (three letters or more, not a filler such as
+ // "family") appears in what he wrote lately or in a button he tapped. "the Müllers", "Weber's" and "ricci" all count.
+ const FILLER = new Set(['familie', 'family', 'familia', 'famiglia', 'famille', 'the', 'and', 'los', 'las', 'les', 'der', 'die', 'von', 'van', 'del', 'mrs', 'herr', 'frau', 'señor', 'senor', 'señora', 'senora']);
+-const nameIn = (text, name) => { const said = fold(text); return fold(name).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !FILLER.has(w)).some(w => said.includes(w)); };
++// (ä, ö, ü are also read as ae, oe, ue, as SEPA forms and German keyboards without umlauts write them: "Mueller" is Müller)
++const UMLAUT = { 'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue' };
++const textForms = t => { const raw = String(t === null || t === undefined ? '' : t).normalize('NFC'); return [...new Set([fold(raw), fold(raw.replace(/[äöüÄÖÜ]/g, c => UMLAUT[c]))])]; };
++const nameKeys = name => [...new Set(textForms(name).flatMap(f => f.split(' ')).filter(w => w.length >= 3 && !FILLER.has(w)))];
++// a word of this name as a whole word of the text ("the Müllers", "Weber's")
++const wordsIn = (text, name) => { const forms = textForms(text).map(f => ' ' + f + ' '); return nameKeys(name).some(w => forms.some(t => t.includes(' ' + w + ' ') || t.includes(' ' + w + 's '))); };
++const nameIn = (text, name) => { const forms = textForms(text); return nameKeys(name).some(w => forms.some(t => t.includes(w))); };
+ function nameSaid(ctx, name) { return nameIn(ctx.recentOwnerText, name); }
+ // ... in what he wrote himself lately, without the question he was asked
+ const ownNameSaid = (ctx, name) => nameIn(ctx.recentOwnText === undefined ? ctx.recentOwnerText : ctx.recentOwnText, name);
+@@ -773,6 +850,15 @@ async function payment(ctx, c) {
+     // (a refusal from the last photo waits until it is known that the owner did not name the stay himself)
+     if (P && P.refuse && (!P.last || !c.targetId)) return no(P.refuse);
+     if (P && !c.targetId) return no(P.strict && P.R.kind === 'booking' ? NEEDS_SAVED_STAY : DOC_NEEDS_STAY);
++    // several lines of this amount (two deposits of 9,000 on one agency statement): the card is the line of that amount
++    // that names the stay it is for, not the first one
++    if (P && P.line && P.R.kind === 'payment') {
++      const seen = ctx.turn.seen.get(String(c.targetId)), stay = seen && seen.kind === 'stay' ? seen.row : null;
++      if (stay && !linePoints(P.line, stay, lineOpts(ctx))) {
++        const i = P.R.money_in.findIndex((l, k) => k !== P.index && l.amount === v.amount && !P.src.usedLines.has(k) && linePoints(l, stay, lineOpts(ctx)));
++        if (i >= 0) { P.index = i; P.line = P.R.money_in[i]; }
++      }
++    }
+     // a line whose payer or reference calls it a security deposit (fianza, caution, Kaution): held and given back, never rent
+     if (P && P.line && securityLine(P.line.payer, P.line.reference)) return no('The document calls this money a SECURITY deposit (' + (P.line.reference || P.line.payer) + '): money held against damage and given back. It is not rent and must not be recorded as money received for the stay, or the stay would look paid. Make no payment card; tell the owner in one sentence that the app keeps the amount of a security deposit on the stay (propose_stay update, deposit) and ask whether he wants that.');
+     const docWarnings = [];
+@@ -806,7 +892,9 @@ async function payment(ctx, c) {
+       // On the photo itself, only his words in this message count beside it (a name from an earlier matter does not).
+       // A name that only the question he answered held counts when his answer is yes, and a "no" to a question about
+       // that guest names nobody, whatever he wrote before: "No" to "Is this 2,000 the Webers' balance?". Naming a guest
+-      // to deny it ("not the Webers") is no naming either.
++      // to deny it ("not the Webers", "That isn't the Webers'") is no naming either, and then no document puts the money
++      // on that stay: he said it is not theirs.
++      if (namedNow(ctx, before.guest_name) && deniedName(ctx, before.guest_name)) return no('The owner said in this message that this money is not from ' + before.guest_name + ', so it cannot be put on that stay, whatever a document shows. Ask him whose money it is: call ask_choice with the likely stays as options (written "guest · villa · dates"), or ask in one short sentence.');
+       const named = n => {
+         if (namedNow(ctx, n) && !deniedName(ctx, n)) return true;
+         if ((P && P.strict) || !nameSaid(ctx, n) || namedNow(ctx, n) || (saidNo(ctx) && askedAbout(ctx, n))) return false;
+@@ -973,11 +1061,15 @@ async function expense(ctx, c) {
+     }
+     let billWaiting = null;
+     if (outLine) {
+-      // An expense card for this same money (the same amount, the same day) is already waiting for Confirm, made from an
+-      // earlier photo in any chat (the same statement in another villa's chat, or cropped with one more line): it is not in
+-      // the records yet, and a second card could be confirmed beside it.
++      // An expense card for this same line (the same amount, the same day, and the same payee or reference) is already
++      // waiting for Confirm, made from an earlier photo in any chat (the same statement in another villa's chat, or cropped
++      // with one more line): it is not in the records yet, and a second card could be confirmed beside it. The same amount
++      // on the same day to someone else (the gardener's 300 and the cleaner's 300) is another line: a warning on the card.
+       const pend = (await pendingCards(ctx)).filter(p => p.tool === tool && p.action === 'create' && p.patch && Number(p.patch.gross_cents) === v.amount);
+-      const waiting = pend.find(p => p.patch.date === date);
++      const payee = v.vendor || outLine.payee, ref = fold(outLine.reference);
++      const sameLine = p => p.patch.date === date && ((!!payee && !!p.patch.vendor && (namesInFull(p.patch.vendor, payee) || namesInFull(payee, p.patch.vendor)))
++        || (!!ref && [p.patch.description, p.patch.invoice_number].some(x => !!x && fold(x) === ref)));
++      const waiting = pend.find(sameLine);
+       if (waiting) {
+         ctx.turn.alreadyThere = say(ctx.lang, 'doc_card_waiting');
+         return no('A card for this same money (' + eur(v.amount) + ' paid out on ' + date + (waiting.patch.vendor ? ', ' + waiting.patch.vendor : '') + ') is already waiting for the owner from an earlier message. Make no second card: tell him in one sentence to confirm or dismiss that one.');
+@@ -987,6 +1079,7 @@ async function expense(ctx, c) {
+       // would count the bill twice. The same amount alone is a warning on the card.
+       // (the same vendor by every word of its name: "PISCINAS IBIZA SL" is Piscinas Ibiza SL, "FERRETERIA IBIZA" is not)
+       const before45 = pend.filter(p => p.patch.date && p.patch.date < date && p.patch.date >= addDays(date, -45));
++      const sameDay = pend.find(p => p.patch.date === date);
+       const bill = before45.find(p => (!!v.vendor && !!p.patch.vendor && (namesInFull(p.patch.vendor, v.vendor) || namesInFull(v.vendor, p.patch.vendor))) || (numKey(p.patch.invoice_number).length >= 4 && numKey(outLine.reference).includes(numKey(p.patch.invoice_number))));
+       if (bill) {
+         ctx.turn.alreadyThere = say(ctx.lang, 'bill_card_waiting', { bill: [bill.patch.vendor, showEur(v.amount)].filter(Boolean).join(' ') });
+@@ -1002,6 +1095,7 @@ async function expense(ctx, c) {
+       }
+       if (near.length) warnings.push('An expense of the same amount (' + (near[0].vendor || 'no vendor') + ', ' + near[0].date + ') already exists. Check this bank line is not that bill.');
+       if (billWaiting) warnings.push('An expense card of the same amount (' + (billWaiting.patch.vendor || 'no vendor') + ', ' + billWaiting.patch.date + ') is waiting for Confirm. Check this bank line is not that bill.');
++      else if (sameDay) warnings.push('An expense card of the same amount on the same day (' + (sameDay.patch.vendor || 'no vendor') + ', ' + sameDay.patch.date + ') is waiting for Confirm. Check this bank line is not that one.');
+     } else if (v.vendor) { const same = (await ctx.rpc('assistant_find_expenses', { p_workspace: ctx.ws, p: { query: v.vendor, amount_cents: v.amount, from: date, to: date, limit: 3 } })).rows; if (same.length) warnings.push('An expense of the same amount to ' + same[0].vendor + ' on ' + same[0].date + ' already exists. Check this is not the same one.'); }
+     const patch = { house_id: villa.id, category: v.category || 'other', vendor: v.vendor || null, description: v.description || '', gross_cents: v.amount, method: v.method || null, date, invoice_number: v.invoice_number || null, source: 'chat', needs_review: !v.category || v.category === 'other' };
+     if (v.base !== undefined) patch.net_cents = v.base; if (v.iva !== undefined) patch.vat_cents = v.iva; if (v.iva_pct !== undefined) patch.vat_bps = v.iva_pct;

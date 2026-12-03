@@ -9,3 +9,8 @@ These patches are not live. They are kept here so a fresh session can carry on.
 - `deposits-3-partial.patch` and `documents-3-partial.patch` (against ab02ad5): the round-3 work that the usage limit stopped halfway. Untested, kept for reference only.
 
 In progress (3 December, evening): workflow "casa-finish-deposits-and-live-photos" runs deposits round 3 and live-photo stage 3, then checks. Each agent saves `fix7/<key>.partial.patch` and `fix7/<key>.progress.txt` in the session scratchpad after every item. Copy them here when a run stops.
+
+Round 4 (3 December, night), results in `round4-checks.json`:
+- `deposits-4.patch` (against ab02ad5): its final check still found 10 blocking items, most of them regressions in the "fold" (how a second message is treated while a deposit card or question is open). Next: turn every scenario from all proof scripts into one table test, and redesign the fold to be minimal until the whole table passes.
+- `live-photos-stage3.patch` (cumulative against 40d632c + `deposits-1.patch`): all 36 photo problems worked on. Its final check found 4 blocking items: a second 25,000 from another payer on the same day is refused as a duplicate; confirming a card drops the next queued question; a second photo drops lines still waiting from the first; a credit-note check still fires on payments.
+- `proof-scripts-round4.tgz`: the checkers' scripts from this round.

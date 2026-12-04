@@ -11,7 +11,7 @@
 //   SUPABASE_URL · SUPABASE_ANON_KEY (Secret) · ALLOWED_ORIGINS (Text, comma separated, no spaces)
 //   GEMINI_PRICE_IN · GEMINI_PRICE_OUT (Text, optional: US dollars per million tokens, used for the monthly cap; default 0.30 and 2.50)
 // Binding (wrangler.jsonc): AI_LIMITER, the burst limit per person.
-import { CATEGORIES, OPS_STATUS, SOURCES, PREF_KEYS, KINDS, RECORD_KINDS, fold, LANG, S, buildContext, resolve, resolveInThread, stripLabel, idleState, interpret, has, contactAnswer, finalize, applyAnswer, summarize, detectContact, forKind, depositFold, requiredFor, namesOther, kindFold, kindQuestion, sideStay, noSavedClaim } from '../site/assistant-core.js';
+import { CATEGORIES, OPS_STATUS, SOURCES, PREF_KEYS, KINDS, RECORD_KINDS, fold, LANG, S, buildContext, resolve, resolveInThread, stripLabel, idleState, interpret, has, contactAnswer, finalize, applyAnswer, summarize, detectContact, forKind, depositFold, requiredFor, namesOther, kindFold, kindQuestion, sideStay, noSavedClaim, openCardsOf } from '../site/assistant-core.js';
 import { stripFences, parseLoose, normalise } from './src/normalise.js';
 import { lineSource } from '../site/assistant/payments.js';
 import { handleChat } from './src/chat.js';
@@ -558,6 +558,12 @@ async function handleIntake(env, req, user, ectx, body, early) {
   const [mem, digest] = wsId ? await Promise.all([fresh ? early.mem : loadMemory(env, req, wsId), fresh ? early.digest : loadDigest(env, req, chatId)]) : [{ memories: [], profile: null }, null];
   raw.facts = (raw.facts || []).concat(mem.memories.map(m => ({ id: m.id, active: true, label: m.text, value: (m.kind === 'relationship' || m.kind === 'contact') ? { people_name: m.subject, people_role: m.predicate === 'role' ? String((m.value && m.value.people_role) || m.value || '') : m.predicate.replace(/_/g, ' '), phone: m.predicate === 'phone' ? String(m.value) : null, email: m.predicate === 'email' ? String(m.value) : null } : null })));
   const ctx = buildContext(raw, thread, { budgetChars: 26000 });
+  // the new booking cards still open in this chat, by their key ({ key, guest_name, house_id, arrival }): "Which stay?"
+  // offers them as buttons, and a reply to a security deposit's "Which stay?" may name one ("The Hendricks, their new
+  // booking"); only these keys are taken (round 9b)
+  // (round 9c: from the browser, so only a key and a short label of each, his villas only, at most six: they offer the
+  // buttons, never written, never deciding a stay alone; assistant-core.js openCardsOf)
+  ctx.open_new_stays = openCardsOf(body.newCards, ctx.houses);
   ctx.memory = wsId ? await retrieveMemories(env, req, wsId, mem.memories, lastText0(thread), thread, ctx) : [];
   const um = (user && (user.user_metadata || {})) || {};
   ctx.profile = Object.assign({ name: um.full_name || um.name || null, email: (user && user.email) || null, language: ctx.language }, mem.profile || {}); if (!ctx.profile.name) ctx.profile.name = um.full_name || um.name || null;
@@ -611,12 +617,32 @@ async function handleIntake(env, req, user, ectx, body, early) {
       const fin = finalize({ kind: ap.state.kind, reply: '', fields: {}, field_sources: [] }, ap.state, ctx, thread, { docId });
       if (!fin.proposal.summary) fin.proposal.summary = summarize(fin.proposal.kind, fin.proposal.fields, ctx);
       fin.proposal.field_sources = Object.keys(fin.proposal.fields).filter(k => fin.proposal.fields[k] != null).map(k => ({ field: k, source: 'explicit' }));
+      // (the card read with it, shown while this record was asked about, stays the open card once the answer makes this
+      // record's card: a correction of it still replaces it; round 9b)
+      if (state.card && state.card.kind && fin.state && RECORD_KINDS.includes(fin.proposal.kind) && fin.proposal.kind !== state.card.kind && !fin.state.card) fin.state.card = state.card;
       // a card that waited is being corrected through questions: the card the answers make replaces it, also after a
       // further question ("Why was part of it kept?" after "Kept")
       if (state.revising && fin.proposal.kind === state.kind) { fin.proposal.revises_open_card = true; if (fin.state.mode === 'gathering') fin.state.revising = true; }
       return respond(fin.proposal, fin.state);
     }
     body.__pinField = intent.field;
+  }
+  // Rule A, round 9b: "20,000 security deposit, 5,000 rent" typed to "Is the 25,000 € rent, or the security deposit?"
+  // (kindSplit: two figures that add up to the money asked about): the question is replaced by two cards, the security
+  // deposit and the rent, each to confirm. Nothing is filed without Confirm; a part that cannot be made, the question again.
+  if (intent.intent === 'split' && state.mode === 'gathering' && state.field === 'money_kind' && state.draft) {
+    const part = (cents, v) => {
+      const ap = applyAnswer(Object.assign({}, state, { draft: Object.assign({}, state.draft, { amount: cents / 100 }) }), 'money_kind', v, ctx);
+      if (!ap || ap.say || ap.ask) return null;
+      const f = finalize({ kind: ap.state.kind, reply: '', fields: {}, field_sources: [] }, ap.state, ctx, thread, { docId });
+      if (!RECORD_KINDS.includes(f.proposal.kind)) return null;
+      if (!f.proposal.summary || f.proposal.kind === 'record_payment') f.proposal.summary = summarize(f.proposal.kind, f.proposal.fields, ctx);
+      return f;
+    };
+    const a = part(intent.security, '__security'), b = part(intent.rent, '__rent');
+    if (!a || !b) return kindReask();
+    const bst = b.proposal.done ? null : Object.assign({}, b.state); if (bst) delete bst.pending;
+    return respond(a.proposal, a.state, undefined, [{ proposal: b.proposal, state: bst }]);
   }
 
   { const nm = lastText.match(/^(?:my name is|i am|i'm|call me|je m'appelle|mon nom est|me llamo|mi nombre es)\s+([A-ZÀ-Ýa-zà-ÿ][\wÀ-ÿ'-]+(?:\s+[A-ZÀ-Ýa-zà-ÿ][\wÀ-ÿ'-]+){0,3})\s*[.!]?$/i);
@@ -785,7 +811,9 @@ async function handleIntake(env, req, user, ectx, body, early) {
   // agency, or direct?" beside the old card (check of round 6, December 2026).
   // A record of another kind he gives while "rent, or the security deposit?" is open (an expense, a booking) is its own
   // record, and the question is asked again after it: the money asked about was lost without a word.
-  const fixesCard = !tapped && intent.intent !== 'new' && state.mode === 'gathering' && state.field && state.draft && state.card && state.card.kind && state.card.draft && typeof state.card.draft === 'object' && RECORD_KINDS.includes(parsed.kind) && parsed.kind === state.card.kind && parsed.kind !== state.kind && parsed.revises_draft === true;
+  // (round 9b: also once the record's question is answered and its card waits for Confirm: "The rent is 65,000, not
+  // 60,000" after "Security deposit" was tapped became a second booking card, and the money stayed with the first)
+  const fixesCard = !tapped && intent.intent !== 'new' && ((state.mode === 'gathering' && state.field) || state.mode === 'confirming') && state.draft && state.card && state.card.kind && state.card.draft && typeof state.card.draft === 'object' && RECORD_KINDS.includes(parsed.kind) && parsed.kind === state.card.kind && parsed.kind !== state.kind && parsed.revises_draft === true;
   // (money he gives while the question is open: the same money with nothing that decides it, the question again; money of
   // another family or another figure, its own record, rule B)
   const kf = kindOpen && !fixesCard && RECORD_KINDS.includes(parsed.kind) ? kindFold(state, parsed, lastText, ctx) : null;
@@ -795,10 +823,12 @@ async function handleIntake(env, req, user, ectx, body, early) {
   if (fixesCard || ownRecord) {
     const c = state.card, lastAt = thread.map(m => m.role).lastIndexOf('user'), before = lastAt >= 0 ? thread.slice(0, lastAt) : thread;
     const st0 = Object.assign({}, state, { field: null, pending: undefined, card: undefined, dep_pending: undefined, revising: undefined, asked: (state.asked || []).filter(f => f !== state.field) }, state.field === 'money_kind' ? { kind_ask: true } : {});
-    const again = finalize({ kind: state.kind, reply: '', fields: {}, field_sources: [] }, st0, ctx, before, { docId });
-    if (!again.proposal.summary || again.proposal.kind === 'record_payment') again.proposal.summary = summarize(again.proposal.kind, again.proposal.fields, ctx);
-    const ast = again.state ? Object.assign({}, again.state) : null; if (ast) delete ast.pending;
-    const item = again.proposal.kind === 'answer' ? [] : [{ proposal: again.proposal, state: again.proposal.done ? null : ast }];
+    // (its card already shown, waiting for Confirm: nothing to ask again, the card stays as it is)
+    const shownCard = fixesCard && state.mode === 'confirming';
+    const again = shownCard ? null : finalize({ kind: state.kind, reply: '', fields: {}, field_sources: [] }, st0, ctx, before, { docId });
+    if (again && (!again.proposal.summary || again.proposal.kind === 'record_payment')) again.proposal.summary = summarize(again.proposal.kind, again.proposal.fields, ctx);
+    const ast = again && again.state ? Object.assign({}, again.state) : null; if (ast) delete ast.pending;
+    const item = !again || again.proposal.kind === 'answer' ? [] : [{ proposal: again.proposal, state: again.proposal.done ? null : ast }];
     const queue = item.concat(Array.isArray(state.pending) ? state.pending : []);
     state = fixesCard ? Object.assign({ mode: 'confirming', kind: c.kind, draft: c.draft, asked: Array.isArray(c.asked) ? c.asked : [], skipped: Array.isArray(c.skipped) ? c.skipped : [], field: null, questions: 0 }, state.doc || c.doc ? { doc: true } : {}, { pending: queue }) : Object.assign(idleState(), { pending: queue });
   }
@@ -905,7 +935,7 @@ export default {
     const h = cors(env, req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     const url = new URL(req.url);
-    if (url.pathname === '/health') return json({ ok: true, v: 65, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
+    if (url.pathname === '/health') return json({ ok: true, v: 66, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
     if (req.method !== 'POST') return json({ error: 'Use POST' }, 405, h);
     if (!['/ai/chat', '/ai/intake', '/ai/transcribe'].includes(url.pathname)) return json({ error: 'Not found' }, 404, h);
     // fix 16: refuse other websites before anything else happens

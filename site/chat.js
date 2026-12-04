@@ -1,16 +1,16 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vi38wixqar';
+import { html } from './h.js?vttepmb3m5';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vi38wixqar';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vi38wixqar';
-import { clashesFor, ClashSheet } from './forms.js?vi38wixqar';
-import * as db from './db.js?vi38wixqar';
-import * as ai from './ai.js?vi38wixqar';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vi38wixqar';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vi38wixqar';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vi38wixqar';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vttepmb3m5';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vttepmb3m5';
+import { clashesFor, ClashSheet } from './forms.js?vttepmb3m5';
+import * as db from './db.js?vttepmb3m5';
+import * as ai from './ai.js?vttepmb3m5';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vttepmb3m5';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vttepmb3m5';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vttepmb3m5';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
-import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain } from './assistant/payments.js';
+import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
 import { findInvoice } from './assistant/invoices.js';
 
@@ -264,6 +264,7 @@ export function Chat({ S, open, toast }) {
   const [local, setLocal] = useState([]); // messages shown instantly, before Supabase confirms
   // The cards read off a photo in this conversation (kept here at once: the messages on the screen follow a moment later).
   const shownRecs = useRef([]);
+  const photoReads = useRef({});
   const merged = S.messages.concat(local.filter(l => !S.messages.some(m => m.id === l.id)));
   const [localChats, setLocalChats] = useState([]);
   const [hiddenChats, setHiddenChats] = useState([]);
@@ -396,7 +397,13 @@ export function Chat({ S, open, toast }) {
     const seq = ++runSeq.current;
     try {
       const thread = visible.slice(-30).filter(m => m.kind !== 'error').map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.kind === 'card' ? '(showed a card to confirm: ' + (m.body.summary || '') + ')' : m.kind === 'saved' ? '(saved: ' + (m.body.chip || '') + ')' : m.kind === 'question' ? (m.body.text || '') : m.kind === 'photo' ? '(sent a photo of an invoice)' : (m.body && m.body.text) || '' })).filter(m => m.text);
-      const res = await ai.intake({ state: sess.state || null, workspaceId: S.ws.id, chatId: (typeof chatId !== 'undefined' && chatId) || localStorage.getItem('casa.chat.' + S.ws.id) || 'general', justSaved: !!sess.justSaved, messages: (() => { const newest = sess.messages.filter(m => m.role === 'user').slice(-1); const rest = sess.messages.filter(m => !newest.includes(m) && !thread.some(t2 => t2.text === m.text)); const last = thread[thread.length - 1]; const ends = last && newest[0] && last.role === 'user' && last.text === newest[0].text; return thread.concat(rest, ends ? [] : newest).slice(-40); })(), image: sess.image, context: context(S), draft: sess.proposal ? sess.proposal.fields : null, draftKind: sess.proposal ? sess.proposal.kind : null, questionsAsked: sess.asked, answeredFields: sess.answered || [], skipped: sess.skipped || [], answerField: sess.answerField || null, answerValue: sess.answerValue || null, unresolved: sess.proposal ? sess.proposal.unresolved : [], askedFields: visible.filter(m => m.kind === 'question' && m.body && m.body.field).map(m => m.body.field), typedWhileOpen: sess.typedWhileOpen || null, docId: sess.photoMsgId ? String(sess.photoMsgId) : null });
+      // the new booking cards still open in this chat, by their key: "Which stay?" offers them as buttons (a reply to a
+      // security deposit's may name one, "The Hendricks, their new booking"), and the money goes onto the stay that card
+      // makes (round 9b)
+      const newCards = visible.map(m => overrides[m.id] ? Object.assign({}, m, overrides[m.id], { body: Object.assign({}, m.body, overrides[m.id].body || {}) }) : m)
+        .filter(m => m.kind === 'card' && m.body && m.body.proposal && m.body.proposal.kind === 'create_booking' && typeof m.body.newStay === 'string')
+        .slice(-6).map(m => { const bf = m.body.proposal.fields || {}; return { key: m.body.newStay, guest_name: bf.guest_name || null, house_id: bf.house_id || null, arrival: isDay(bf.arrival) ? bf.arrival : null }; });
+      const res = await ai.intake({ newCards, state: sess.state || null, workspaceId: S.ws.id, chatId: (typeof chatId !== 'undefined' && chatId) || localStorage.getItem('casa.chat.' + S.ws.id) || 'general', justSaved: !!sess.justSaved, messages: (() => { const newest = sess.messages.filter(m => m.role === 'user').slice(-1); const rest = sess.messages.filter(m => !newest.includes(m) && !thread.some(t2 => t2.text === m.text)); const last = thread[thread.length - 1]; const ends = last && newest[0] && last.role === 'user' && last.text === newest[0].text; return thread.concat(rest, ends ? [] : newest).slice(-40); })(), image: sess.image, context: context(S), draft: sess.proposal ? sess.proposal.fields : null, draftKind: sess.proposal ? sess.proposal.kind : null, questionsAsked: sess.asked, answeredFields: sess.answered || [], skipped: sess.skipped || [], answerField: sess.answerField || null, answerValue: sess.answerValue || null, unresolved: sess.proposal ? sess.proposal.unresolved : [], askedFields: visible.filter(m => m.kind === 'question' && m.body && m.body.field).map(m => m.body.field), typedWhileOpen: sess.typedWhileOpen || null, docId: sess.photoMsgId ? String(sess.photoMsgId) : null });
       if (abandoned.current === seq) { logAi(res.usage); return; }     // he was told it took too long and said it again
       sess = Object.assign({}, sess, { answerField: null, answerValue: null });
       logAi(res.usage);
@@ -405,6 +412,14 @@ export function Chat({ S, open, toast }) {
       const p = res.proposal; if (!p || !p.kind) { console.error('unreadable answer', res); throw new Error(t('The answer could not be read.')); }
       if (['answer', 'chat', 'unclear'].includes(p.kind) && !(p.reply && p.reply.trim())) p.reply = p.summary || t('Ready when you are — a booking, a payment, a photo of a document or a job.');
       if (!p.field_sources) p.field_sources = []; if (!p.fields) p.fields = {};
+      // round 9c: every line of money a photo reads, the first time its reply comes (shown, asked or still to come): two
+      // photos of one page are known by their whole reading at Confirm (payments.js savedFromEarlierPhoto), also when the
+      // earlier photo's other lines never became cards
+      if (sess.photoMsgId && !photoReads.current[sess.photoMsgId]) {
+        const money = q => q && (q.kind === 'record_payment' || q.kind === 'security_deposit');
+        const pend = res.state && Array.isArray(res.state.pending) ? res.state.pending.map(x => x && x.proposal) : [];
+        photoReads.current[sess.photoMsgId] = [p].concat(extra, pend).filter(money).map(q => ({ kind: q.kind, fields: Object.assign({}, q.fields || {}) }));
+      }
       // a card read off a document takes its villa from the Worker, which puts the open villa only on a document that prints
       // none: a villa printed that he does not have is asked, and left empty when he skips it (boo5)
       if (p.fields && !p.fields.house_id && houseCtx && !p.document && ['create_booking', 'create_expense', 'create_task'].includes(p.kind)) { p.fields.house_id = houseCtx; (p.field_sources = p.field_sources || []).push({ field: 'house_id', source: 'inferred' }); }
@@ -437,7 +452,8 @@ export function Chat({ S, open, toast }) {
       // open_card): a corrected version of it replaces it ("The rent is 65,000, not 60,000" while the Garcias' 25,000 is
       // asked "rent, or the security deposit?"; check of round 6, December 2026).
       let openCardId = null;
-      const pushExtras = async () => { const ids = []; for (const q of extra) { if (q.kind === 'answer') { if (q.reply) await push({ role: 'app', kind: 'text', body: { text: q.reply }, house_id: hid }); continue; } q.done = true; q.question = null; const k = keyOf(q); const c = await push({ role: 'app', kind: 'card', body: Object.assign({ proposal: q, summary: q.summary, reply: q.reply || '', photoMsgId: fromPhoto(q) }, k ? { newStay: k } : {}), house_id: q.fields && q.fields.house_id || hid }); if (c) ids.push(c.id); if (c && q.open_card === true) { if (q.revises_open_card === true && sess.replaceCardId && sess.replaceCardId !== c.id) await patch(sess.replaceCardId, { kind: 'text', body: { text: t('Replaced by the version below.') } }); openCardId = c.id; } } return ids; };
+      const replaced = q => (sess.openCard && q && q.kind === sess.openCard.kind ? sess.openCard.id : null) || sess.replaceCardId;
+      const pushExtras = async () => { const ids = []; for (const q of extra) { if (q.kind === 'answer') { if (q.reply) await push({ role: 'app', kind: 'text', body: { text: q.reply }, house_id: hid }); continue; } q.done = true; q.question = null; const k = keyOf(q); const c = await push({ role: 'app', kind: 'card', body: Object.assign({ proposal: q, summary: q.summary, reply: q.reply || '', photoMsgId: fromPhoto(q) }, k ? { newStay: k } : {}), house_id: q.fields && q.fields.house_id || hid }); if (c) ids.push(c.id); if (c && q.open_card === true) { if (q.revises_open_card === true && replaced(q) && replaced(q) !== c.id) await patch(replaced(q), { kind: 'text', body: { text: t('Replaced by the version below.') } }); openCardId = c.id; } } return ids; };
       // a card of his own shown while a question stays open: confirming it keeps the question open
       const withSide = (s, ids) => ids.length ? Object.assign({}, s, { sideCards: (s.sideCards || []).concat(ids) }) : s;
       if ((p.kind === 'answer' || p.kind === 'unclear' || p.kind === 'chat') && p.question && p.question.field && (p.question.options || []).length && sess.proposal) {
@@ -467,11 +483,12 @@ export function Chat({ S, open, toast }) {
         const card = await push({ role: 'app', kind: 'card', body: Object.assign({ proposal: p, summary: p.summary, reply: p.reply, photoMsgId: fromPhoto(p) }, pk ? { newStay: pk } : {}), house_id: hid });
         // Fixes 1 and 12: the card that was waiting is replaced ONLY when the Worker says this card is a corrected
         // version of it. An answer, an error, a question or a different record never touches a waiting card.
-        if (card && p.revises_open_card === true && sess.replaceCardId && sess.replaceCardId !== card.id) await patch(sess.replaceCardId, { kind: 'text', body: { text: t('Replaced by the version below.') } });
+        if (card && p.revises_open_card === true && replaced(p) && replaced(p) !== card.id) await patch(replaced(p), { kind: 'text', body: { text: t('Replaced by the version below.') } });
         await pushExtras();
         // (a booking card carries its key from here; money of a booking shown earlier keeps the key in the session for the
         // money still asked about after it)
-        const cardSess = Object.assign({}, next, { proposal: Object.assign({}, p, { done: true }), cardMsgId: card.id, replaceCardId: null, openCardId: undefined }, p.kind === 'create_booking' ? { newStayKey: undefined, newStayGuest: undefined, cardNewStay: nsKey || undefined } : nsKey ? { newStayKey: nsKey, newStayGuest: bGuest == null ? undefined : bGuest } : {});
+        const keepOpen = next.state && next.state.card && sess.openCardId && !(p.revises_open_card === true && replaced(p) === sess.openCardId) ? sess.openCardId : undefined;
+        const cardSess = Object.assign({}, next, { proposal: Object.assign({}, p, { done: true }), cardMsgId: card.id, replaceCardId: null, openCard: undefined, openCardId: keepOpen }, p.kind === 'create_booking' ? { newStayKey: undefined, newStayGuest: undefined, cardNewStay: nsKey || undefined } : nsKey ? { newStayKey: nsKey, newStayGuest: bGuest == null ? undefined : bGuest } : {});
         // a record of an earlier document put aside by this photo: asked again now, below this card
         if (sess.parked && sess.parked.length) setSession(await resumeParked(cardSess, Object.assign({}, cardSess, { parked: undefined }))); else setSession(cardSess);
       }
@@ -500,7 +517,10 @@ export function Chat({ S, open, toast }) {
       const sess = Object.assign({}, session, { messages: session.messages.concat([{ role: 'user', text: labelled }]), asked: session.asked + (isAnswer ? 1 : 0), changeMode: false, pendingRetry: false, answered: (session.answered || []).concat(q && q.field ? [q.field] : []), answerField: null, answerValue: null, typedWhileOpen: q ? q.field : null });
       // the waiting card stays where it is; run() replaces it only if the reply is a corrected version of that same card
       // (while a record of a document is asked about, the open card is the one shown beside its question)
-      run(Object.assign({}, sess, { replaceCardId: (session.state && session.state.card && session.openCardId) || session.cardMsgId || null }));
+      // (round 9b: the open card stays open once the record's question is answered and its card waits; a correction
+      // replaces the card of its own kind: the booking corrected replaces the booking card, never the money's)
+      const oc = session.state && session.state.card && session.openCardId ? { id: session.openCardId, kind: session.state.card.kind } : null;
+      run(Object.assign({}, sess, { replaceCardId: (oc && session.state.mode !== 'confirming' ? oc.id : null) || session.cardMsgId || (oc && oc.id) || null, openCard: oc }));
     } else {
       const hist = visible.filter(m => (m.kind === 'text' || m.kind === 'saved') && m.body && (m.body.text || m.body.chip)).slice(-6).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: String(m.kind === 'saved' ? '(saved: ' + m.body.chip + ')' : m.body.text).slice(0, 300) }));
       run({ messages: hist.concat([{ role: 'user', text }]), asked: 0, image: null, proposal: null });
@@ -602,6 +622,8 @@ export function Chat({ S, open, toast }) {
   // chat: the first Confirm says what is already there and writes nothing; Confirm again writes it. It was refused for
   // good, so a guest's second transfer of 25,000 was never filed (check of the photo fixes, 3 December 2026).
   const dupAsked = useRef(new Set());
+  // cards of a page photographed again whose line was already saved from the earlier photo (round 9b): never written
+  const dupSaved = useRef(new Set());
   const [confirming, setConfirming] = useState(null);
   // Money read off the same document as a NEW booking (the Worker marks it for_new_stay; or a booking card of the same
   // photo is in this chat) is for the stay that booking card makes. While that card waits, Confirm refuses; once it is
@@ -662,6 +684,24 @@ export function Chat({ S, open, toast }) {
     savingCards.current.add(msg.id); setConfirming(msg.id);
     try { return await confirmCardOnce(msg); } finally { savingCards.current.delete(msg.id); setConfirming(c => c === msg.id ? null : c); }
   }
+  // the line a card of a photo shares with a line saved from an earlier photo, as he reads it ("KLEIN PETER, €30.000, 3 Dec")
+  const twinWords = (f, cents) => { const c0 = cents(f.amount); return [f.guest_name || '', c0 ? fmt(Math.abs(c0)) : '', isDay(f.date) ? fmtDay(f.date) : ''].filter(Boolean).join(', '); };
+  // Round 9d: his answer on a card asked "Is this the same page as the earlier photo, or other transfers?" (confirmCardOnce).
+  // Same page: nothing is written and the card closes, saying it was not added again. Other transfers: another_ok, and it
+  // is written as Confirm writes it (the app says what was saved, once it is).
+  async function twinAnswer(msg, which) {
+    if (savingCards.current.has(msg.id) || savedCards.current.has(msg.id) || !msg.body || !msg.body.twinAsk) return;
+    const p = msg.body.proposal, f = p.fields || {};
+    if (which === 'same') {
+      dupSaved.current.add(msg.id);
+      await patch(msg.id, { kind: 'text', body: { text: t('Already saved from the earlier photo: {x}. It is not added again.').replace('{x}', msg.body.twinAsk.x || ''), twinAsk: null } });
+      await release(msg.id);
+      return;
+    }
+    const p2 = Object.assign({}, p, { fields: Object.assign({}, f, { another_ok: true }) }), body = Object.assign({}, msg.body, { proposal: p2, twinAsk: null });
+    await patch(msg.id, { body });
+    return confirmCard(Object.assign({}, msg, { body }));
+  }
   async function confirmCardOnce(msg) {
     const p = msg.body.proposal, f = p.fields || {};
     const flagged = !p.done || (p.confidence != null && p.confidence < 0.75) || (p.unresolved || []).length > 0;
@@ -671,6 +711,25 @@ export function Chat({ S, open, toast }) {
     // A date that is not a day is never written, and a record read off a document is never dated today without a word.
     if (['date', 'arrival', 'departure', 'due'].some(k => f[k] != null && f[k] !== '' && !isDay(f[k]))) { toast(t('The date on the card could not be read — tap it on the card to set it')); return; }
     if (msg.body.photoMsgId && (p.kind === 'create_expense' || p.kind === 'record_payment') && !f.date) { toast(t('Add the date first — tap Date on the card')); return; }
+    // Round 9b: the same line of a page photographed twice, read alike (payments.js savedFromEarlierPhoto: same kind,
+    // amount, day, name and reference printed, and the page known to be the same), already saved from the card of the
+    // earlier photo: a duplicate, never written a second time, however often Confirm is tapped (as the same invoice).
+    // Tapping Confirm again where the app asked wrote it twice: 185,000 for a statement of 125,000 (check of round 8,
+    // December 2026). Two documents of one transfer are still asked once below (paymentTwin), never refused.
+    // Round 9c: once he answered "Another payment" (f.another_ok) it is written: two genuine transfers of 30,000 the same
+    // day with one printed reference, photographed separately, were refused at every Confirm and the second was lost
+    // (check of round 9b, December 2026).
+    // Round 9d: never refused for good. Two screenshots of genuine transfers printed alike (four of 30,000 from KLEIN PETER
+    // the same day, one reference, two per screenshot) sent before any Confirm read exactly as one page photographed twice:
+    // code cannot tell them apart, and the second screenshot's two were refused at every Confirm, 60,000 lost (check of
+    // round 9c, December 2026). Now nothing is written and the card asks "Is this the same page as the earlier photo, or
+    // other transfers?" (body.twinAsk, twinAnswer below): Same page closes the card, not added again; Other transfers
+    // writes it (another_ok). Another card of that photo is asked the same once more only if it too matches a saved line.
+    if ((p.kind === 'record_payment' || p.kind === 'security_deposit') && msg.body.photoMsgId && !f.another_ok) {
+      const savedNow = id => savedCards.current.has(id) || merged.some(m => m.id === id && m.kind === 'saved');
+      const was = savedFromEarlierPhoto(shownRecords(), { msgId: msg.id, kind: p.kind, fields: f }, msg.body.photoMsgId, savedNow, id => dupSaved.current.has(id), doc => photoReads.current[doc] || null);
+      if (was) { await patch(msg.id, { body: Object.assign({}, msg.body, { twinAsk: { x: twinWords(f, cents) } }) }); return 'twin'; }   // (the whole body: the database keeps what it is given)
+    }
     try {
       let ref = null, chip = '';
       const H = id => S.houses.find(h => h.id === id);
@@ -754,7 +813,9 @@ export function Chat({ S, open, toast }) {
         // (its booking discarded or undone: he picks the stay, or No stay, on the card; never money of no stay unasked)
         if (ns && !ns.stay) { toast(t('Pick the stay first — tap Goes to on the card')); return; }
         if (ns) bk = ns.stay;
-        if (!ns && !bk && f.guest_name) {
+        // ("No stay" chosen: money of no stay, as the card shows. A stay whose guest is called like the payer took it: the
+        // card said "No stay — income for the villa" and Confirm wrote the money onto the Henderson stay; check of round 8)
+        if (!ns && !bk && f.guest_name && !f.no_stay) {
           const waiting = S.messages.concat(local).some(m => m.kind === 'card' && m.id !== msg.id && m.body && m.body.proposal && m.body.proposal.kind === 'create_booking' && sameName((m.body.proposal.fields || {}).guest_name));
           if (waiting) { toast(t('Confirm the booking first, then this payment.')); return; }
           const stays = S.bookings.filter(b => !b.deleted_at && b.status !== 'cancelled' && b.source !== 'income' && sameName(b.guest_name));
@@ -790,6 +851,10 @@ export function Chat({ S, open, toast }) {
         } else {
           // money read off a document is money of no stay only when he said so (No stay)
           if (fromDoc && !f.no_stay) { toast(t('Pick the stay first — tap Goes to on the card')); return; }
+          // money of no stay is income of a villa: with no villa known nothing is written and he picks it on the card. The
+          // database refuses a row with no villa and showed its raw message ("No stay" tapped on money picked at Confirm in
+          // All villas; check of round 9a, December 2026). Once he sets the villa, Confirm writes it on that villa.
+          if (!f.house_id || !H(f.house_id)) { toast(t('Pick a villa first — tap Villa on the card')); return; }
           // money of no stay read off a document is checked against the money of no stay already written, as a line on a
           // stay is (paymentTwin): the same amount within three days from the same payer is asked once, never refused
           // (check of round 4, 3 December 2026: WEBER KLAUS's 45,000 of one page photographed twice was written twice)
@@ -1133,7 +1198,7 @@ export function Chat({ S, open, toast }) {
             ${m.kind === 'question' && html`<div class="bubble">${m.body.text}</div>
               ${liveQ === m.id && S.canWrite && html`<div class="chips">${onceEach(m.body.options || []).map(o => { const val = String(o && typeof o === 'object' ? (o.id != null ? o.id : o.label) : o); const lab = String(o && typeof o === 'object' ? (o.label != null ? o.label : o.id) : o); return html`<button key=${String(val)} class="chip" style="border:1.5px solid #1C1A17;" onClick=${() => answer(m.body.field, val, lab)}>${lab}</button>`; })}${/date|due|arrival|departure|when/i.test(m.body.field || '') ? html`<${DateField} past=${/(^|_)date$|received|paid/i.test(m.body.field || '') && !/due|arrival|departure/i.test(m.body.field || '')} placeholder="dd/mm/yyyy" style="width:150px;min-height:40px;border-radius:999px;" value="" onChange=${x => x && answer(m.body.field, x)} />` : null}<button class="chip" style="border-style:dashed;color:#5F5850;" onClick=${() => taRef.current && taRef.current.focus()}>${t('Type it')}</button>${m.body.field === 'money_kind' ? null : html`<button class="link" onClick=${skip}>${t('Skip')}</button>`}</div>`}`}
             ${m.kind === 'card' && m.body.reply && String(m.body.reply).trim() ? html`<div class="bubble">${String(m.body.reply).trim()}</div>` : null}
-            ${m.kind === 'card' && html`<${Card} S=${S} m=${m} newStay=${stayShown(m)} newOpts=${newChoices(m)} busy=${busy || confirming === m.id} canAct=${S.canWrite} onConfirm=${() => confirmCard(m)} onChange=${() => { setSession(Object.assign({}, session || { messages: [{ role: 'user', text: m.body.summary }], asked: MAX_Q, image: null }, { proposal: m.body.proposal, cardMsgId: m.id, changeMode: true })); setTimeout(() => taRef.current && taRef.current.focus(), 50); }} onDiscard=${async () => { shownRecs.current = shownRecs.current.filter(r => r.msgId !== m.id); await patch(m.id, { kind: 'text', body: { text: t('Discarded. Your words are still above if you want to try again.') } }); await release(m.id); }} onField=${(k, v) => setField(m, k, v)} />`}
+            ${m.kind === 'card' && html`<${Card} S=${S} m=${m} newStay=${stayShown(m)} newOpts=${newChoices(m)} busy=${busy || confirming === m.id} canAct=${S.canWrite} onConfirm=${() => confirmCard(m)} onTwin=${w => twinAnswer(m, w)} onChange=${() => { setSession(Object.assign({}, session || { messages: [{ role: 'user', text: m.body.summary }], asked: MAX_Q, image: null }, { proposal: m.body.proposal, cardMsgId: m.id, changeMode: true })); setTimeout(() => taRef.current && taRef.current.focus(), 50); }} onDiscard=${async () => { shownRecs.current = shownRecs.current.filter(r => r.msgId !== m.id); await patch(m.id, { kind: 'text', body: { text: t('Discarded. Your words are still above if you want to try again.') } }); await release(m.id); }} onField=${(k, v) => setField(m, k, v)} />`}
             ${m.kind === 'saved' && html`<div class="bubble">${m.body.text}</div>
               <button class=${'savedchip' + (m.body.voided ? ' void' : '')} onClick=${() => m.body.ref && ((m.body.ref.type === 'booking' || m.body.ref.type === 'expense') ? open({ kind: m.body.ref.type, id: m.body.ref.id }) : (m.body.ref.type === 'ops' || m.body.ref.type === 'ops_field') ? open({ kind: 'stay_ops', id: m.body.ref.id }) : null)}>${m.body.chip}</button>
               ${m.body.voided ? html`<p class="muted" style="margin:0;font-size:13px;">Withdrawn. The accountant\u2019s sheet shows this row as VOID.</p>` : null}
@@ -1171,7 +1236,7 @@ function Photo({ path, local }) {
   return url ? html`<img src=${url} alt="Document" style="width:210px;height:280px;object-fit:contain;background:#F2EEE7;border-radius:12px;border:1px solid #E7E1D7;box-shadow:0 6px 18px rgba(28,26,23,0.08);" />` : html`<div class="bubble" style="width:210px;height:280px;background:#F2EEE7;"></div>`;
 }
 
-function Card({ S, m, busy, canAct, onConfirm, onChange, onDiscard, onField, newStay, newOpts }) {
+function Card({ S, m, busy, canAct, onConfirm, onChange, onDiscard, onField, newStay, newOpts, onTwin }) {
   const p = m.body.proposal; const rows = fieldRows(S, p, !!m.body.photoMsgId, newStay, newOpts, m.body.newStay);
   const [editing, setEditing] = useState(null);
   const flagged = !p.done || (p.unresolved || []).length > 0 || (p.confidence != null && p.confidence < 0.75);
@@ -1186,7 +1251,12 @@ function Card({ S, m, busy, canAct, onConfirm, onChange, onDiscard, onField, new
       ${editing === r.key && r.type !== 'choice' && html`<input class="input" style="margin:6px 0 8px;border-color:#1C1A17;" type=${r.type === 'date' ? 'date' : 'text'} inputmode=${r.type === 'money' || r.type === 'number' ? 'decimal' : 'text'} autoFocus value=${r.type === 'date' ? (p.fields[r.key] || '') : ''} placeholder=${r.type === 'money' ? '1.234,56' : ''} onKeyDown=${e => { if (e.key === 'Enter') e.target.blur(); }} onBlur=${e => { const raw = e.target.value.trim(); if (raw === '') { setEditing(null); return; } let val = raw; if (r.type === 'money') { const c = parseMoney(raw); val = c == null ? null : c / 100; } if (r.type === 'number') val = parseFloat(raw.replace(',', '.')); onField(r.key, val); setEditing(null); }} />`}
     </div>`)}
     ${(p.unresolved || []).length ? html`<div class="unres">${p.unresolved.map(u => html`<div>${u}</div>`)}</div>` : null}
-    ${canAct && html`<p style="margin:12px 0 0;font-size:15px;font-weight:700;color:#3A342D;">${t('Read it over. Tap a line to change it, or just type what to change below.')}</p>
+    ${canAct && m.body.twinAsk ? html`<p style="margin:12px 0 0;font-size:15px;font-weight:700;color:#3A342D;">${t('An earlier photo has the same line, already saved: {x}. Nothing was written yet.').replace('{x}', m.body.twinAsk.x || '')} ${t('Is this the same page as the earlier photo, or other transfers?')}</p>
+    <div class="form" style="gap:8px;margin-top:14px;">
+      <button class="btn soft" style="min-height:50px;" disabled=${busy} onClick=${() => onTwin && onTwin('same')}>${t('Same page')}</button>
+      <button class="btn soft" style="min-height:50px;" disabled=${busy} onClick=${() => onTwin && onTwin('other')}>${t('Other transfers')}</button>
+      <button class="link" disabled=${busy} onClick=${onDiscard}>${t('Discard')}</button>
+    </div>` : canAct && html`<p style="margin:12px 0 0;font-size:15px;font-weight:700;color:#3A342D;">${t('Read it over. Tap a line to change it, or just type what to change below.')}</p>
     <div class="form" style="gap:8px;margin-top:14px;">
       <button class="btn primary" disabled=${busy} onClick=${async () => { const r = await onConfirm(); if (r === 'pick_stay') setEditing('booking_id'); }}>${t(cancelling ? 'Cancel the booking' : SAVE[p.kind] || 'Confirm')}</button>
       <button class="btn soft" style="min-height:50px;" disabled=${busy} onClick=${onDiscard}>${t('Discard')}</button>

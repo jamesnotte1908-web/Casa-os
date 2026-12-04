@@ -76,6 +76,15 @@ D.es = Object.assign({ "The finished records of the earlier document are above, 
 // rule C: money typed beside new bookings whose stay could not be told (round 8 of the ask-first rule, December 2026)
 D.fr = Object.assign({ "Which stay is this for? Tap it on the card.": "Pour quel séjour ? Touchez-le sur la carte.", "new stay": "nouveau séjour" }, D.fr);
 D.es = Object.assign({ "Which stay is this for? Tap it on the card.": "¿Para qué estancia es? Tócala en la tarjeta.", "new stay": "estancia nueva" }, D.es);
+// a line of a page photographed twice, already saved from the earlier photo (round 9b of the ask-first rule)
+D.fr = Object.assign({ "Already saved from the earlier photo: {x}. It is not added again.": "Déjà enregistré depuis la photo précédente : {x}. Ce n’est pas ajouté une deuxième fois." }, D.fr);
+D.es = Object.assign({ "Already saved from the earlier photo: {x}. It is not added again.": "Ya guardado desde la foto anterior: {x}. No se añade otra vez." }, D.es);
+// a card of a photo whose line was saved from an earlier photo: asked, never refused (round 9d of the ask-first rule)
+D.fr = Object.assign({ "An earlier photo has the same line, already saved: {x}. Nothing was written yet.": "Une photo précédente a la même ligne, déjà enregistrée : {x}. Rien n’a encore été enregistré.", "Is this the same page as the earlier photo, or other transfers?": "Est-ce la même page que la photo précédente, ou d’autres virements ?", "Same page": "Même page", "Other transfers": "D’autres virements" }, D.fr);
+D.es = Object.assign({ "An earlier photo has the same line, already saved: {x}. Nothing was written yet.": "Una foto anterior tiene la misma línea, ya guardada: {x}. Todavía no se ha guardado nada.", "Is this the same page as the earlier photo, or other transfers?": "¿Es la misma página que la foto anterior, u otras transferencias?", "Same page": "La misma página", "Other transfers": "Otras transferencias" }, D.es);
+// money of no stay with no villa known: he picks the villa on the card (round 9c of the ask-first rule)
+D.fr = Object.assign({ "Pick a villa first — tap Villa on the card": "Choisissez d’abord la villa — touchez Villa sur la carte" }, D.fr);
+D.es = Object.assign({ "Pick a villa first — tap Villa on the card": "Elige primero la villa — toca Villa en la tarjeta" }, D.es);
 export const VOICE_LOCALE = { en: 'en-GB', fr: 'fr-FR', es: 'es-ES' };
 export function getLang() { return localStorage.getItem('casa.lang') || 'en'; }
 export function setLang(l) { localStorage.setItem('casa.lang', l); window.dispatchEvent(new Event('casa:lang')); }

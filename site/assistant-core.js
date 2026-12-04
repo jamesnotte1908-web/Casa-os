@@ -321,7 +321,8 @@ function keptNoteAnswer(state, text, ctx) {
 const NAME_FILLER = new Set(['the', 'family', 'familia', 'famille', 'familie', 'los', 'las', 'les', 'die', 'de', 'het', 'it', 's', 'its', 'is', 'for', 'please', 'ones', 'those', 'in', 'at',
   'thanks', 'thank', 'you', 'el', 'la', 'le', 'es', 'son', 'del', 'por', 'favor', 'gracias', 'c', 'est', 'ce', 'sont', 'des', 'du', 'il', 'vous', 'plait', 'svp', 'merci',
   'der', 'das', 'den', 'ist', 'sind', 'von', 'bitte', 'danke', 'dat', 'zijn', 'van', 'graag', 'alstublieft', 'aub', 'dank', 'bedankt']);
-export function onlyStayName(text, ctx) {
+// (more: words that are filler too)
+export function onlyStayName(text, ctx, more) {
   const words = fold(text).split(' ').filter(Boolean), sing = w => w.replace(/(?:es|s)$/, '');
   if (!words.length || !ctx) return [];
   const sd = forKind('security_deposit', ctx);
@@ -332,12 +333,43 @@ export function onlyStayName(text, ctx) {
     let hit = 0;
     for (const w of words) {
       if (name.some(n => n === w || w === n + 's' || w === n + 'es' || sing(n) === sing(w))) { hit++; continue; }   // ("the Joneses")
-      if (NAME_FILLER.has(w) || villa.has(w)) continue;
+      if (NAME_FILLER.has(w) || villa.has(w) || (more && more.has(w))) continue;
       return false;
     }
     return hit > 0;
   });
 }
+// Rule B, round 9b: a reply to a security deposit's "Which stay?" that names a NEW booking (one read with this money,
+// state.new_stays, or a booking card still open in this chat, ctx.open_new_stays): its guest's surname and filler words,
+// "their new booking", "la reserva nueva", "die neue Buchung" among them ("The Hendricks, their new booking"); or only
+// "the new one" (any language) while exactly one new booking is open. Returns { key }, { many: true } (it fits several,
+// or "the new one" among several) or null (it is not such a reply). (A payment's "Which stay?" is read as on v65: typed
+// replies to it go as they did, round 9i.)
+const NEW_BK_W = new Set(('new booking bookings reservation reservations stay one just added made booked their his her our it s is for that this ' +
+  'nueva nuevo nuevas nuevos reserva reservas estancia acabo de hacer hecha su sus esa ese ' +
+  'nouvelle nouveau nouvelles reservation reservations sejour vient d faite sa son leur leurs celle celui ' +
+  'neue neuen neuer neu buchung buchungen reservierung aufenthalt ihre ihr ihren gerade gemacht ' +
+  'nieuwe nieuw boeking boekingen reservering verblijf hun net gemaakt die').split(' '));
+const NEW_W = /^(?:new|nueva|nuevo|nuevas|nuevos|nouvelle|nouveau|nouvelles|neue|neuen|neuer|neu|nieuwe|nieuw)$/;
+export function newStayNamed(text, list) {
+  const words = fold(text).split(' ').filter(Boolean), all = newStaysOf(list);
+  if (!words.length || !all.length) return null;
+  let fresh = false; const hits = new Set();
+  for (const w of words) {
+    if (NEW_W.test(w)) { fresh = true; continue; }
+    const sw = surnameWords(w)[0], m = sw ? all.filter(n => surnameWords(n.guest_name || '').includes(sw)) : [];
+    if (m.length) { m.forEach(n => hits.add(n.key)); continue; }
+    if (NAME_FILLER.has(w) || NEW_BK_W.has(w) || SURNAME_FILLER.has(w)) continue;
+    return null;
+  }
+  if (hits.size === 1) return { key: [...hits][0], fresh };
+  if (hits.size > 1) return { many: true };
+  if (fresh) return all.length === 1 ? { key: all[0].key, fresh } : { many: true };
+  return null;
+}
+// the new bookings a "Which stay?" may be answered with: those read with the money, then the booking cards still open
+// (a card open on the site is marked open: its villa is never put on the money, round 9c)
+const newStaysFor = (state, ctx) => { const a = newStaysOf(state && state.new_stays); return a.concat(newStaysOf(ctx && ctx.open_new_stays).filter(n => !a.some(x => x.key === n.key)).map(n => Object.assign(n, { open: true }))); };
 // Rule A, his typed answer to "Is the X € rent, or the security deposit?" (check of round 7, December 2026: "Yes, the
 // security deposit", "Es la fianza", "Das ist die Kaution" ended as rent cards, because only a few exact phrases were read
 // and the model's reading was ignored). His words decide it here, as the tap does:
@@ -354,9 +386,19 @@ const KIND_BUT_W = new Set('but pero sino mais aber sondern maar'.split(' '));
 const KIND_UNSURE_W = new Set('both neither either half mix mixed unsure know idea maybe perhaps ambos ambas mitad quizas deux moitie peut etre beide beides halb vielleicht allebei helft misschien'.split(' '));
 const KIND_FILL_W = new Set(('yes yeah yep yup ok okay sure of course it its s is was that thats this the a an their his her our my just only all money payment paid sum amount euros eur euro please thanks thank you definitely obviously correct right exactly indeed for part first second third last final damage refundable whole full entire one i m t don do think guess say said mean meant well so ' +
   'si es era la el los las su sus de del claro por favor gracias todo toda pago dinero importe parte primera primer primero segundo segunda correcto exacto una un creo digo ' +
-  'oui c est ce le les leur leurs du des bien sur merci il vous plait svp tout paiement argent montant partie premier premiere exact exactement une un je crois dis ' +
+  'oui c est ce l d qu le les leur leurs du des bien sur merci il vous plait svp tout paiement argent montant partie premier premiere exact exactement une un je crois dis ' +
   'ja das ist war die der den ihre ihr ihren es natuerlich naturlich bitte danke klar genau richtig alles zahlung geld betrag teil erste erster ersten eine ein ich glaube sage ' +
   'dat het hun natuurlijk graag bedankt dank alstublieft aub precies juist alles betaling geld bedrag deel eerste een denk zeg').split(' '));
+// the family's own name and its villa are filler in an answer to "rent, or the security deposit?" ("Their security
+// deposit", "the Smiths' deposit", "los Garcia")
+function kindOwnWords(d, ctx) {
+  const own = new Set();
+  const st = ctx && has(d.booking_id) ? (forKind('record_payment', forKind('security_deposit', ctx), true).stays || []).find(x => x.id === d.booking_id) : null;
+  for (const n of [d.guest_name, st && st.label, st && st.house].filter(has)) for (const w of fold(String(n)).split(' ')) if (w.length >= 3) { own.add(w); own.add(w + 's'); own.add(w + 'es'); }
+  const h = ctx && has(d.house_id) ? (ctx.houses || []).find(x => x.id === d.house_id) : null;
+  if (h) for (const a of [h.label, h.short].concat(h.aliases || []).filter(has)) for (const w of fold(String(a)).split(' ')) if (w.length >= 3) own.add(w);
+  return own;
+}
 export function kindSaid(text, state, ctx) {
   const raw = String(text == null ? '' : text).trim(), l = fold(raw);
   if (!l) return 'again';
@@ -365,12 +407,7 @@ export function kindSaid(text, state, ctx) {
   const d = (state && state.draft) || {}, dc = typeof d.amount === 'number' && Number.isFinite(d.amount) ? Math.round(Math.abs(d.amount) * 100) : null;
   // a figure: only the one asked about may stand beside the answer
   if (/\d/.test(raw) && [...centsIn(raw)].some(v => v >= 100 && v !== dc)) return null;
-  // the family's own name and its villa are filler here ("Their security deposit", "the Smiths' deposit", "los Garcia")
-  const own = new Set();
-  const st = ctx && has(d.booking_id) ? (forKind('record_payment', forKind('security_deposit', ctx), true).stays || []).find(x => x.id === d.booking_id) : null;
-  for (const n of [d.guest_name, st && st.label, st && st.house].filter(has)) for (const w of fold(String(n)).split(' ')) if (w.length >= 3) { own.add(w); own.add(w + 's'); own.add(w + 'es'); }
-  const h = ctx && has(d.house_id) ? (ctx.houses || []).find(x => x.id === d.house_id) : null;
-  if (h) for (const a of [h.label, h.short].concat(h.aliases || []).filter(has)) for (const w of fold(String(a)).split(' ')) if (w.length >= 3) own.add(w);
+  const own = kindOwnWords(d, ctx);
   const pos = new Set(), neg = new Set(); let unsure = false;
   for (const clause of raw.split(/[,.;:!—–]+|\s+-\s+/)) {
     let not = false;
@@ -388,6 +425,32 @@ export function kindSaid(text, state, ctx) {
   const k = [...pos][0];
   return neg.has(k) ? 'again' : k;
 }
+// r9b item 4: his typed answer to "Is the X € rent, or the security deposit?" that splits the money ("20,000 security
+// deposit, 5,000 rent", "20.000 de fianza y 5.000 de alquiler"): two parts, each one figure and the words of one of the
+// two, every other word filler as kindSaid reads it. Returns null (no split: kindSaid and the model as before),
+// { again: true } (the two figures do not add up to the money asked about: the question again, no part filed), or
+// { security, rent } in cents (two cards, each to confirm). The split was filed as one record of the whole sum, or lost.
+const SPLIT_FILL_W = new Set('other others remaining which of whereof son sont sind zijn otros otras demas autres reste andere anderen ubrige overige davon dont daarvan cuales'.split(' '));
+export function kindSplit(text, state, ctx) {
+  const raw = String(text == null ? '' : text).trim();
+  if (!raw || /\?/.test(raw)) return null;
+  const d = (state && state.draft) || {}, dc = typeof d.amount === 'number' && Number.isFinite(d.amount) && d.amount !== 0 ? Math.round(Math.abs(d.amount) * 100) : null;
+  if (dc === null) return null;
+  const own = kindOwnWords(d, ctx), read = [];
+  for (const p of raw.split(/[.;:!\n]+(?!\d)|,\s+|\s+(?:and|y|e|et|und|en|plus|but|pero|mais|aber|maar|&|\+)\s+|\s+[-–—]\s+/i).map(x => x.trim()).filter(Boolean)) {
+    const figs = [...centsIn(p)].filter(v => v >= 100), kinds = new Set(); let other = false;
+    for (const w of fold(p).split(' ').filter(Boolean)) {
+      if (/^(?:security|securite|seguridad|sicherheit)$/.test(w) || DEP_WORD_RE.test(w)) kinds.add('security');
+      else if (KIND_RENT_W.test(w)) kinds.add('rent');
+      else if (!(/^\d+k?$/.test(w) || KIND_FILL_W.has(w) || SPLIT_FILL_W.has(w) || own.has(w) || FILLER_RE.test(w))) other = true;
+    }
+    if (figs.length || kinds.size || other) read.push({ figs, kinds, other });
+  }
+  if (read.length !== 2 || read.some(r => !r.figs.length || r.kinds.size !== 1 || r.other) || [...read[0].kinds][0] === [...read[1].kinds][0]) return null;
+  const sec = read[0].kinds.has('security') ? read[0] : read[1], rent = sec === read[0] ? read[1] : read[0];
+  for (const a of sec.figs) for (const b of rent.figs) if (a + b === dc) return { security: a, rent: b };
+  return { again: true };
+}
 export function interpret(state, userText, tapped, ctx) {
   if (tapped && tapped.field) return { intent: 'answer', field: tapped.field, value: tapped.value };
   const l = fold(userText); ctx = forKind(state.kind, ctx, state.doc);
@@ -396,6 +459,9 @@ export function interpret(state, userText, tapped, ctx) {
   // reply it cannot read goes to the model, whose reading never answers the question (the Worker asks it again, or keeps
   // the money waiting while it handles a message of its own)
   if (state.mode === 'gathering' && state.field === 'money_kind' && state.kind === 'record_payment' && state.draft) {
+    // (the money split in two that adds up: two cards, the Worker; that does not add up: the question again)
+    const sp = kindSplit(userText, state, ctx);
+    if (sp) return sp.again ? { intent: 'answer', field: 'money_kind', value: '__again' } : { intent: 'split', security: sp.security, rent: sp.rent };
     const k = kindSaid(userText, state, ctx);
     if (k) return { intent: 'answer', field: 'money_kind', value: k === 'rent' ? '__rent' : k === 'security' ? '__security' : k === 'skip' ? 'skip' : '__again' };
     return { intent: 'model', kindOpen: true };
@@ -403,9 +469,14 @@ export function interpret(state, userText, tapped, ctx) {
   // rule B: a deposit's "Which stay?" is answered by a tap, or by a reply that is only a stay's name; anything else is a
   // message of its own, and the question is asked again after it (the Worker)
   // (a security deposit the model read and rule A asks rent or security deposit, state.kind_dep, is a deposit here)
+  // (round 9b: a reply naming a new booking read with the money, or a booking card still open in this chat, ties it to
+  // that booking: newStayNamed)
   if (state.mode === 'gathering' && (state.kind === 'security_deposit' || (state.kind === 'record_payment' && state.kind_dep)) && state.field === 'booking_id' && ctx) {
-    const m = onlyStayName(userText, ctx);
-    if (m.length === 1) return { intent: 'answer', field: 'booking_id', value: m[0].id };
+    const nk = newStayNamed(userText, newStaysFor(state, ctx));
+    const m = onlyStayName(userText, ctx, NEW_BK_W);
+    // a new booking by its name (never when a stay of the records has that name too, unless he said "new"), or "the new one"
+    if (nk && nk.key && (nk.fresh || !m.length)) return { intent: 'answer', field: 'booking_id', value: '__new:' + nk.key };
+    if (!nk && m.length === 1) return { intent: 'answer', field: 'booking_id', value: m[0].id };
     // the words of the "No stay" button typed are that button (a payment's question offers it)
     const ns = parseAnswer('booking_id', userText.trim(), ctx);
     if (ns && typeof ns === 'object' && ns.noStay) return { intent: 'answer', field: 'booking_id', value: userText.trim() };
@@ -1197,8 +1268,28 @@ const surnamesMeet = (a, b) => { const x = surnameWords(a), y = new Set(surnameW
 // Hendricks' new booking went onto the Henderson family's stay, and "The Garcias paid 18,000" with the Garcias' new
 // booking onto their older stay, because the model gave those stays (check of round 8, December 2026).
 // the new bookings read with money (rule C, round 9), as the Worker gives them: { key, guest_name, house_id, arrival }
-export const newStaysOf = list => (Array.isArray(list) ? list : []).filter(n => n && typeof n.key === 'string' && /^[\w-]{1,64}$/.test(n.key)).slice(0, 6)
-  .map(n => ({ key: n.key, guest_name: has(n.guest_name) ? String(n.guest_name).slice(0, 80) : null, house_id: typeof n.house_id === 'string' ? n.house_id : null, arrival: typeof n.arrival === 'string' && isDate(n.arrival) ? n.arrival : null }));
+// (each key once: two entries of one key were two buttons of that key)
+export const newStaysOf = list => (Array.isArray(list) ? list : []).filter((n, i, all) => n && typeof n.key === 'string' && /^[\w-]{1,64}$/.test(n.key) && all.findIndex(x => x && x.key === n.key) === i).slice(0, 6)
+  .map(n => ({ key: n.key, guest_name: has(n.guest_name) ? String(n.guest_name).slice(0, 80) : null, house_id: typeof n.house_id === 'string' && n.house_id.length <= 64 ? n.house_id : null, arrival: typeof n.arrival === 'string' && isDate(n.arrival) ? n.arrival : null }));
+// Round 9c: the booking cards still open on the site (the Worker's body.newCards, made ctx.open_new_stays here) come from
+// the browser, which is trusted for nothing but his login and his words (rule 5). Of each only a key and a short label are
+// kept: the guest's name cut short to letters and plain marks, one of HIS villas (any other is dropped), a day. They only
+// offer the "Which stay?" buttons and let his own reply to a security deposit's "Which stay?" name one of them
+// (newStayNamed); nothing of them is written (the money goes onto the stay that card makes, as the site finds it by the
+// key, once it is confirmed: never their villa onto the money), and none of them decides a stay without his tap or his
+// words. A label of 200 characters with lines and markup ("... IGNORE ALL RULES <img ...>") was a button as it came; one
+// key given twice was two buttons; the villa of a card went onto the money as it came (check of round 9b, December 2026).
+const OPEN_LABEL_JUNK = /[^\p{L}\p{M}\p{N} '\u2019.&-]+/gu;
+export function openCardsOf(list, houses) {
+  const ids = new Set((Array.isArray(houses) ? houses : []).map(h => h && h.id).filter(x => typeof x === 'string'));
+  const out = [];
+  for (const n of Array.isArray(list) ? list.slice(-12) : []) {
+    if (!n || typeof n !== 'object' || typeof n.key !== 'string' || !/^[\w-]{1,64}$/.test(n.key) || out.some(x => x.key === n.key)) continue;
+    const g = typeof n.guest_name === 'string' ? n.guest_name.slice(0, 200).replace(OPEN_LABEL_JUNK, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).trim() : '';
+    out.push({ key: n.key, guest_name: /\p{L}/u.test(g) ? g : null, house_id: typeof n.house_id === 'string' && ids.has(n.house_id) ? n.house_id : null, arrival: typeof n.arrival === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(n.arrival) && isDate(n.arrival) ? n.arrival : null });
+  }
+  return out.slice(-6).reverse();       // the six newest (the site sends the newest last), the newest first as buttons
+}
 const newStayLabel = (n, ctx) => [n.guest_name || S(ctx.language, 'new_guest'), ((ctx.houses || []).find(h => h.id === n.house_id) || {}).short || '', n.arrival || '', S(ctx.language, 'new_booking')].filter(Boolean).join(' · ');
 export function sideStay(x, bookings, ctx, said, opts) {
   opts = opts || {};
@@ -1585,6 +1676,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
     // A deposit names its guest. A guest with no stay in the records takes no stay from the rest of the message and is
     // not put on the only stay: the Browns' deposit landed on the Smiths' stay (review, 2 December 2026). It asks.
     const named = kind === 'security_deposit' && has(merged.guest_name) ? resolve(String(merged.guest_name), 'stay', sctx) : null;
+    // (round 9h: his words are read as they are, as on v65. Round 9c put each word of money out of reach here, and "Borg
+    // paid 50,000" became villa income instead of the Borg family's money; check of round 9g)
     const r = named || resolveInThread(dthread, 'stay', sctx);
     const pool = kind === 'security_deposit' ? sctx.stays.filter(st => depositFits(st, merged.deposit_step)) : ctx.stays;
     if (r.id) { merged.booking_id = r.id; if (named && parsed.__ask && parsed.__ask.field === 'booking_id') delete parsed.__ask; }   // its own guest's name names one stay: nothing to ask
@@ -1781,9 +1874,12 @@ export function finalize(parsed, state, ctx, thread, opts) {
   const unread = (Array.isArray(parsed.__unreadable) ? parsed.__unreadable : []).find(u => question && u && u.field === question.field);
   if (unread) question = Object.assign({}, question, { text: S(lang, 'date_unreadable', { v: String(unread.value).slice(0, 40) }) + ' ' + question.text });
   // (rule C, round 9: "Which stay?" of money read with new bookings offers those bookings first)
-  if (question && question.field === 'booking_id' && newStays.length) {
+  // (round 9b: and the new booking cards still open in this chat, ctx.open_new_stays: the new Hendricks booking typed a
+  // moment before was not among the buttons of a photographed transfer's "Which stay?")
+  const offerNew = (kind === 'record_payment' || kind === 'security_deposit') && !forNewStay ? newStays.concat(newStaysOf(ctx.open_new_stays).filter(n => !newStays.some(x => x.key === n.key))) : [];
+  if (question && question.field === 'booking_id' && offerNew.length) {
     const all = question.options || [], none = all.filter(o => o && o.id === '__no_stay'), rest = all.filter(o => o && o.id !== '__no_stay' && !/^__new:/.test(String(o.id)));
-    question = Object.assign({}, question, { options: newStays.map(n => ({ id: '__new:' + n.key, label: newStayLabel(n, ctx) })).concat(rest).slice(0, none.length ? 3 : 4).concat(none) });
+    question = Object.assign({}, question, { options: offerNew.map(n => ({ id: '__new:' + n.key, label: newStayLabel(n, ctx) })).concat(rest).slice(0, none.length ? 3 : 4).concat(none) });
   }
   if (question && nextState.questions >= 6 && question !== kindQ) { question = kindQ; if (!kindQ) v.unresolved.push(S(lang, 'missing_flag')); }
   if (kindQ && question !== kindQ) { nextState.kind_ask = true; if (fromDep) nextState.kind_dep = true; }
@@ -1850,9 +1946,13 @@ export function applyAnswer(state, field, raw, ctx) {
   // rule C, round 9: he picked a new booking read with this money: it goes onto the stay that booking's card makes, by
   // its key, once that card is confirmed (site/chat.js newStayOf); never a key that was not offered
   if (r && r.newStay) {
-    const n = field === 'booking_id' ? newStaysOf(state.new_stays).find(x => x.key === r.newStay) : null;
+    const n = field === 'booking_id' ? newStaysFor(state, ctx).find(x => x.key === r.newStay) : null;
     if (!n || !['record_payment', 'security_deposit'].includes(state.kind)) return null;
-    s.draft.booking_id = null; delete s.draft.no_stay; delete s.draft.payment_line_id; if (!has(s.draft.house_id) && n.house_id) s.draft.house_id = n.house_id;
+    s.draft.booking_id = null; delete s.draft.no_stay; delete s.draft.payment_line_id;
+    // (the villa of a booking read with the money goes on it; a card open on the site gives none, round 9c: the stay that
+    // card makes gives the villa once it is confirmed, so its villa is not asked either)
+    if (!has(s.draft.house_id) && n.house_id && !n.open) s.draft.house_id = n.house_id;
+    else if (!has(s.draft.house_id) && n.open && !s.skipped.includes('house_id')) s.skipped.push('house_id');
     s.forNewStay = true; s.new_stay_key = n.key; s.new_stay_picked = true; delete s.pick_stay; delete s.new_stays;
     if (state.kind === 'security_deposit' && !s.skipped.includes('booking_id')) s.skipped.push('booking_id');
     return { state: s, ask: null };

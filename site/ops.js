@@ -1,15 +1,15 @@
 // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
-import { html } from './h.js?vi38wixqar';
+import { html } from './h.js?vttepmb3m5';
 import { useState, useEffect } from 'preact/hooks';
-import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?vi38wixqar';
-import { shrinkImage } from './ai.js?vi38wixqar';
-import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vi38wixqar';
+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?vttepmb3m5';
+import { shrinkImage } from './ai.js?vttepmb3m5';
+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vttepmb3m5';
 // the ONE test for "those nights are taken" and its question (forms.js uses this file too; each only calls the other from inside a function, so the order of loading does not matter)
-import { clashesFor, ClashSheet } from './forms.js?vi38wixqar';
-import { t } from './i18n.js?vi38wixqar';
-import * as db from './db.js?vi38wixqar';
-import { DepositSection } from './deposit-ui.js?vi38wixqar';
-import { depositsOn } from './deposits.js?vi38wixqar';
+import { clashesFor, ClashSheet } from './forms.js?vttepmb3m5';
+import { t } from './i18n.js?vttepmb3m5';
+import * as db from './db.js?vttepmb3m5';
+import { DepositSection } from './deposit-ui.js?vttepmb3m5';
+import { depositsOn } from './deposits.js?vttepmb3m5';
 import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
 const plainErr = e => db.plainError(e);
 const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };

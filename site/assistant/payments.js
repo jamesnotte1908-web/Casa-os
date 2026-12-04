@@ -72,6 +72,46 @@ export function sameRecordAgain(a, b) {
   if (a.kind === 'create_booking') return isDay(fa.arrival) && fa.arrival === fb.arrival && fa.departure === fb.departure && !!fold(fa.guest_name) && samePerson(fa.guest_name, fb.guest_name);
   return false;
 }
+// The same line of money read off two photos of one page, read alike (round 9b of the ask-first rule: a statement
+// photographed twice wrote 185,000 for a page of 125,000): sameRecordAgain, with the name and the reference printed exactly
+// alike. Two documents of one transfer (a guest's confirmation, the bank's statement) spell them differently: they are
+// asked once at Confirm (paymentTwin), never refused. a, b: { kind, fields }.
+export function samePageLine(a, b) {
+  if (!sameRecordAgain(a, b) || (a.kind !== 'record_payment' && a.kind !== 'security_deposit')) return false;
+  const fa = a.fields || {}, fb = b.fields || {};
+  return fold(fa.guest_name) === fold(fb.guest_name) && refKey(fa.reference) === refKey(fb.reference);
+}
+// Is `line` (on the photo `doc`) a line of a page already photographed, whose same line was saved from the earlier photo?
+// shown: [{ msgId, doc, kind, fields }] (every record shown off a photo); saved(msgId): written. The page is known to be the
+// same only when every line of money of this photo (two at least) is read alike on the earlier one. A reference printed
+// alike is not on its own proof that it is the same page: a guest's two transfers of 30,000 on one day carry the same
+// reference, and the second, photographed apart, was refused for good (check of round 9b, December 2026); one transfer
+// photographed twice is asked "Is this that payment, or another one?" instead (paymentTwin), and his answer "Another
+// payment" (fields.another_ok) is never refused here. Lines alike on one page are two payments (a bank caps one transfer
+// at 25,000): only as many are refused as the earlier photo saved (`done`: this photo's lines saved or refused already).
+// The earlier record, or null. read(doc), when given: every line of money that photo read the first time (shown, asked or
+// still to come): two photos of two lines or more read alike line for line (all of the shorter one on the longer one)
+// are one page too, also when the earlier photo's other lines never became cards (they were let go as also on the newer
+// photo while its first line was asked).
+// Round 9d: what it returns is asked, never refused for good (site/chat.js confirmCardOnce: "Is this the same page as the
+// earlier photo, or other transfers?"). Two screenshots of genuine transfers printed alike, sent before any Confirm, read
+// exactly as one page photographed twice, and the second screenshot's lines were lost (check of round 9c, December 2026).
+export function savedFromEarlierPhoto(shown, line, doc, saved, done, read) {
+  if (!line || !doc || (line.kind !== 'record_payment' && line.kind !== 'security_deposit') || (line.fields || {}).another_ok) return null;
+  const money = r => r && (r.kind === 'record_payment' || r.kind === 'security_deposit');
+  const mine = (shown || []).filter(r => money(r) && r.doc === doc && r.msgId !== line.msgId);
+  const alikeHere = mine.filter(r => samePageLine(r, line) && (saved(r.msgId) || (done && done(r.msgId)))).length;
+  const docs = [...new Set((shown || []).filter(r => money(r) && r.doc && r.doc !== doc && saved(r.msgId) && samePageLine(r, line)).map(r => r.doc))];
+  const reading = x => { const r = typeof read === 'function' ? read(x) : null; return Array.isArray(r) ? r.filter(money) : []; };
+  // all of the shorter reading on the longer one, line for line (each line of the longer one used once)
+  const readAlike = (a, b) => { if (a.length < 2 || b.length < 2) return false; const [s1, l1] = a.length <= b.length ? [a, b] : [b, a]; const used = new Set(); return s1.every(x => { const k = l1.findIndex((y, i) => !used.has(i) && samePageLine(x, y)); if (k < 0) return false; used.add(k); return true; }); };
+  for (const d of docs) {
+    const there = (shown || []).filter(r => money(r) && r.doc === d), alike = there.filter(r => saved(r.msgId) && samePageLine(r, line));
+    const whole = (mine.length >= 1 && there.length >= 2 && mine.concat([line]).every(m => there.some(r => samePageLine(r, m)))) || readAlike(reading(doc), reading(d));
+    if (whole && alike.length > alikeHere) return alike[0];
+  }
+  return null;
+}
 // The keys a line of money received keeps of where it came from, as short text (the payer and reference printed, the
 // photo's message): what paymentTwin compares. Empty keys are left out.
 export function lineSource(src) {

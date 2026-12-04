@@ -1,0 +1,73 @@
+{
+ "checkA": {
+  "step": "all steps done; verdict ship",
+  "notes": [
+   "patch applied cleanly (--3way) in worktree; LIVE copy at checkA/live with node_modules symlink; r9d tree at checkA/r9d",
+   "npm test on worktree: tests 2449, pass 2445, fail 0, todo 4 (rc=0)",
+   "step 4: own script checkA/mine/cr.mjs (64 rows, every changed_rows entry) on WT/LIVE/r9d: outputs checkA/mine/cr.{wt,live,r9d}.txt. Every entry confirmed as described: strong rows ask [s1,named...] noskip with nothing filed, each tap files on the tapped stay; der/de Jones, heute Morgen, Klein & Partners and all weak sentences kept on s1 = LIVE. LIVE kept s1 on all 64 rows (no rule 2).",
+   "step 2: checkA/cmp9.txt (round-9b/9c/9d per-row scripts, 354 rows) and cmp-r2atk*.txt. WT = r9d on every row except: a1 17,19 (heute Morgen, Klein & Partners) = LIVE (kept s1); a1 20-27 strong signs ask Which stay? (r9d moved to x1, LIVE filed s1); i3 3,4,10 (der Jones / de Jones / De Jones hebben) filed s1 = LIVE. WT-broken rows that hold on LIVE: a3 0 (twin question unanswered by the script, = r9d, judged before), own4 2 (= r9d, judged before). a3d 13 rows = r9d (row 6 broken on all three trees). k3full same 125000 / other 185000 = r9d (LIVE same 185000). r2atk 114 rows: 78 = LIVE, 36 differ: 31 strong-sign rows ask where LIVE filed s1 (wrong family), 4 N rows ask = r9d where LIVE filed on x1, row 93 s1 = r9d where LIVE asked; rows 47, 48 needless question (minor). r2atk2 14/14 and r2atk3 8/8 = LIVE. r2tap/r2tap2/r2tap3 crash on WT by design (no weak question any more); their start messages (mine/r9dcases.mjs, 16 cases incl. the r9e tightening examples) give WT = LIVE on all 16 (r9d moved 8 of them to x1).",
+   "item 2: mine/typed.mjs, 450 typed replies to rule 2's strong-sign Which stay? (7 starts: deposits en/de/fr/es/nl, payment en, Smiths named a message before; model plays s1, x1 or answer): every ordinal/name pick files on the picked stay only; every other reply (ok, Rossi, the third, 3, neither, the other one, not the first one, 'the first one, 25,000', no stay where not offered...) leaves nothing filed and the same question open; 'cancel' drops it (as LIVE). Output mine/typed.wt.txt, analysis an-typed.py.",
+   "step 3: older proofs on WT (out-wt 386 runall jobs, scr-wt 134 screens, r78-wt 16): normalised outputs identical to r9d's (fix14/check) for every file except r78-wt/m1c-fresh-other.txt, where the 4 der/de Jones rows are a finished Smiths card = LIVE (r9d held). Differences from LIVE are the same 18 files as r9d's, judged before (cmp-proofs.txt).",
+   "scenarios (mine/scen.mjs, scen2-4.mjs, WT and LIVE): money_kind question then rule 2 works in both orders; an expense typed while rule 2 is open gets its card and keeps the question; new money typed while it is open takes its stay only from its own words; a correction of an open card that rule 2 turns into a question marks revises_open_card. wrangler dry-run of worker OK; /health v 65; non-core site files differ only by the stamp."
+  ],
+  "blocking": [],
+  "open_on_live_too": [
+   "German 'Das ist die Kaution der Jones, 25.000', Dutch 'Dat is de borg van de Jones, 25.000', Dutch 'De Jones hebben het restant betaald, 50.000' (model gives the Smiths' stay s1): finished card on s1, the same as LIVE (i3 rows 3, 4, 10; m1c 4 rows; r9d moved or asked). Dropped on purpose (the 'die Jones' branch).",
+   "Photo of a SMITH JOHN transfer, then 'That is from the Winter family, not the Smiths' (Winter family stay x1): finished card on the Smiths' stay s1 on WT, LIVE and r9d ('the Smiths' is a strong sign of the model's own family, so no question).",
+   "'the kleins paid 50,000' typed in lower case (Klein family stay x1, model gives s1): finished on s1 on WT and LIVE."
+  ],
+  "minor": [
+   "r2atk row 47 English \"Winter's here and the rent came in, 50,000\" (Winter family x1) and row 48 Spanish \"Pagaron antes de los Reyes, 50.000\" (Familia Reyes x1): \"Which stay?\" [Smith, x1] with nothing filed where LIVE filed it on the Smiths' stay s1 (needless question; a tap on s1 files it).",
+   "Photo of a SMITH JOHN transfer (card finished on s1), then 'That is the Kleins\\' money' (Klein stay x1): 'Which stay?' [Smith, Klein] with no 'No stay' button (the document turn is over); a tap on Klein files it there with the printed payer SMITH JOHN replaced by 'Klein family'. LIVE filed it on the Smiths' stay s1 with SMITH JOHN.",
+   "site/chat.js MAX_Q = 6 client cap (line 469) does not exempt rule 2's 'Which stay?' (only money_kind is exempt): after six questions in one session the strong-sign record shows as a card with no stay, 'flagged for review'; Confirm writes it on a stay only by an exact guest-name match, or as income of the villa with no stay as the card shows. LIVE files it on the model's (wrong family's) stay s1 with no question. Same cap as r9d and as any booking_id question on LIVE."
+  ],
+  "verdict": "ship"
+ },
+ "checkB": {
+  "step": "all steps done: t1 new money, t2 typed answers, t3 combos, t4 rule C, s1-s6 screen, a1/a2/a3/a3d/k3full, r2atk WT vs LIVE. Verdict fix_needed (2 blocking).",
+  "blocking": [
+   {
+    "kind": "record lost",
+    "input": "Smith stay s1, Klein stay x1, Rossi stay s2. 'The security deposit from the Klein family came in, 25,000' (model dep s1) -> Which stay? [Smith/Klein]; then 'And the Rossis paid their security deposit too, 25,000' (model dep s2). Also de 'Familie Koch hat die Kaution bezahlt, 25.000' -> 'Die Rossis haben auch die Kaution überwiesen, 25.000'; 'Mr Klein paid 50,000' -> 'The Rossis paid 50,000 too' (model pay s2 50000); es 'Los Moreno pagaron 50.000' -> 'Los Rossi también pagaron 50.000'; photographed transfer SMITH JOHN + 'That is the Klein family's balance' -> Which stay? -> 'The Rossis paid 50,000 too'.",
+    "happened": "WT drops the Rossis' money without a word: no card, nothing pending, the reply is the same 'Which stay?' again. After tapping Klein and confirming every card, WT writes only the Klein money; the Rossis' deposit/payment is never recorded.",
+    "on_live": "LIVE shows a card for the Rossis' money on s2 and Confirm writes it there.",
+    "should": "Money of another family (his words name it strongly, the model files it on that family's stay) is its own record even at the same figure: its card, then rule 2's question again. Only the same money is the question again.",
+    "where": "worker/worker.js, '(payAsk || r2Hold)' block after the model call: '(c === null || c === dc)' returns the open question for r2Hold whatever family the new message names.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix15/checkB/mine/t1-newmoney.mjs rows 0,3,4,6; s1-screen-newmoney.mjs ROW=0,1; s4-screen-photo.mjs ROW=7 (ROOT=<tree>)"
+   },
+   {
+    "kind": "record written wrong",
+    "input": "Two records in one typed message, the model right on both. 'The Klein family paid 30,000, and the balance for Can Blau came in too, 50,000' (model pay x1 30,000 + extra pay s1 50,000); fr 'Les Klein ont payé 30 000 et le solde de Can Blau est arrivé, 50 000'; nl 'De familie Klein heeft 30.000 betaald en het restant voor Blau is binnen, 50.000'; es 'Los Klein pagaron 30.000 y llegó el resto de Blau, 50.000'. No second family needed: es with a Reyes or Salinas family stay, 'Pagamos 800 al jardinero de Blau y llegó el resto de Blau antes de los Reyes, 50.000' and 'Pagamos 800 al jardinero de Blau, y el resto de Blau, la casa de las Salinas, llegó, 50.000' (model expense + extra pay s1 50,000).",
+    "happened": "WT runs rule 2 on the side record with the whole message: a strong sign of another family ('los Klein', or the holiday 'los Reyes', or the place 'las Salinas') and none of the Smiths empties the Smiths' stay, and a typed side record never asks. Its card says 'Goes to: Recorded as income for the villa', the chat shows 'Which stay?' / '¿Qué estancia?' with no buttons, and Confirm writes 50,000 'Payment received' as Can Blau income. The Smiths' balance stays owed; villa income is 50,000 too high.",
+    "on_live": "LIVE files the 50,000 on the Smiths' stay and Confirm writes it there.",
+    "should": "Rule 2 never moves money. On a side record, keep the model's stay (as LIVE) or carry 'Which stay?' as that record's own question with its buttons; never a finished card with no stay.",
+    "where": "site/assistant-core.js finalize, round-9e rule 2 block (merged.booking_id = null), reached for extra_proposals through worker/worker.js extras map: finalize(..., idleState(), ...) then '(!hasPhoto && !kindAsk) ... p2.done = true; p2.question = null'.",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix15/checkB/mine/s3-screen-side2.mjs ROW=3,5,6,7; s6-screen-ordinary.mjs ROW=0,1 (ROOT=<tree>)"
+   }
+  ],
+  "open_on_live_too": [
+   "Model gives the other family's stay on weak words (a1 rows 39-41): both trees file it there.",
+   "'The Bonds paid' / 'The Prices paid' with a Bond or Price family stay (model s1): both file s1 (9c money-word exclusion).",
+   "Photo, then 'That is from the Winter family, not the Smiths' (model s1): both file s1 ('the Smiths' is a strong sign of the model's family).",
+   "Typed side record with an unclear name ends as no-stay income on LIVE too (LIVE s2 row 2 wrote 'Payment received' with no villa).",
+   "A correction of a shown payment card ('That was Mr Klein who paid it', model revises_draft) or of a shown deposit card ('No, that was the Klein family') makes a second card; the first stays, and Confirm on both writes the money twice (LIVE: Smith 100,000 / Smith + Klein deposits). s5 rows 4,5,8.",
+   "Tap Smith on rule 2's question, then 'No, it is the Rossis' money' (model revises): a second card for the Rossis, both written (LIVE same without the question). s5 row 3.",
+   "Mr Klein paid 30,000 typed beside 'Received 50,000 for Can Blau' (model both on Smith): side record wrong on both (WT Blau income, LIVE Smith). s2 rows 0,1."
+  ],
+  "minor": [
+   "A figure correction while rule 2's question is open ('Sorry, it was 20,000, not 25,000') becomes a separate record and the old question stays pending; LIVE replaces its card. t1 rows 7,9.",
+   "Needless repeat of rule 2's question for 'It's the Kleins' deposit', 'the Smiths, sorry', 'The Smiths also sent their security deposit, 25,000'. t1 rows 2,10,12.",
+   "Typed side security deposit that rule 2 empties: card 'Stay: Not set', Confirm refuses until he picks it (LIVE filed it on the Smiths). s3 row 4.",
+   "Main record asked although its own family is named weakly ('the Smith booking'). s2 row 3.",
+   "Needless 'Which stay?' where LIVE filed the model's stay on a strong sign of another family: 35 r2atk rows; 'Winter's here' (possessive); 'antes de los Reyes', 'antes de Todos los Santos' with a Reyes/Santos family (s6 rows 3,4).",
+   "'It is for the Rossis' (a third family, not offered) to rule 2's question keeps the question and records nothing (per spec item 2; LIVE wrote Smith + Rossi). s5 row 2.",
+   "Both look-alike photo buttons tapped (a3d row 6) broken on both trees."
+  ],
+  "notes": [
+   "setup: r9e applied clean in worktree; LIVE = git archive HEAD at checkB/live",
+   "t2: 495/495 typed answers as expected (names, ordinals en/es/fr/de/nl, No stay, non-answers keep the question and create nothing).",
+   "held: photo taps and No stay (s4 0-5), second photo while asked parks the question (s4 6), discard words drop it (s5 0,1), rule A + rule 2 and money split, rule C same as LIVE (t4), a3d 12/13 (LIVE worse), k3full right on WT, a1/a2 as earlier check.",
+   "r2atk WT vs LIVE: same 78, WT asks where LIVE filed 35 (minor), rows 88-91 WT asks where LIVE filed x1 (better), row 93 'Mr Smith paid the Bond, 25,000' WT files s1 where LIVE asks (right)."
+  ]
+ }
+}

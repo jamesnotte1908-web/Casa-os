@@ -1,33 +1,35 @@
 diff --git a/PROGRESS.md b/PROGRESS.md
-index 547ad4d..2c1cae9 100644
+index 547ad4d..f8633ab 100644
 --- a/PROGRESS.md
 +++ b/PROGRESS.md
-@@ -325,3 +325,5 @@ and refuses what `claude-sonnet-5-5` refuses. It proves the code. It does not pr
+@@ -325,3 +325,7 @@ and refuses what `claude-sonnet-5-5` refuses. It proves the code. It does not pr
    - Photos: a photographed transfer or payout goes on the stay its payer or reference names, stays that already left included; none or several fit: "Which stay?" with buttons; never a separate income booking. The same transfer photographed twice is asked about, two genuine equal payments are not refused. A payment equal to an open planned line marks that line received. Every line of a statement reaches a card; a second photo or a Confirm never drops lines still waiting. Dates are read day first and asked when unreadable; every amount goes through the one parser. Invoices: the IVA total is checked, an invoice already recorded is not filed again, a credit note is not filed as money received, a supplier's "fianza" stays an expense. Booking documents: a stay already in the records is not created again; a cancellation is a cancel, never a delete; the open villa is never guessed for a document that names another.
    - Tests: `tests/deposit-scenarios.test.mjs`, `tests/deposit-review3.test.mjs`, `tests/live-photo-fixes.test.mjs` (51), `tests/live-photo-round4.test.mjs`, `tests/live-photo-round5.test.mjs`, `tests/deposit-photo-merge.test.mjs`. Full suite: 1585 tests, 1581 pass, 4 to-do.
    - Still open, found by the check of the merged change (being fixed next): a photographed deposit slip waiting for "Which stay?" when he types another family's balance; a rent deposit photographed right after a security deposit card is read as a security deposit; a slip that prints the bare French "caution" or Dutch "borg" is filed as rent; a deposit card from a discarded new booking can land on the family's other stay.
 +- 2026-12-04 (the four left open by the check of the merged change; not live yet, Worker `/health` unchanged): (1) a photographed security deposit slip waiting for "Which stay?" and his typed "The Rossis paid their balance, 50,000 by transfer": a reply with rent or balance words, or a figure different from the slip's, is its own card and the deposit question is asked again; it is never folded into the deposit card. (2) On a photographed document, the earlier card or saved line in the chat (the Smiths' security deposit) no longer decides that "DEPOSIT 30% VILLA ROCA ROSSI" is a security deposit: it is rent or the Rent/Security question. (3) Money received off a document printing "caution" or "borg" alone (not the payer's name) is the security deposit or the Rent/Security question, never a rent line; a rent line labelled Deposit reads "Acompte" in French and "Señal" in Spanish (it read "Caution" and "Fianza"), and the booking card's row for the stay's security deposit now says "Security deposit" (Caution, Fianza) instead of "Deposit". (4) A security deposit or payment read off the same document as a new booking waits for that booking card; discarded, it has no stay and Confirm asks which; it never lands on the family's other stay by name. Tests: new rows m5, m3b, m1, m7 in `tests/deposit-scenarios.test.mjs`, and one in `tests/deposit-photo-merge.test.mjs`.
 +- 2026-12-04, later (four things the 2026-12-04 change broke, fixed; not live yet, Worker `/health` unchanged): (1) "Which stay?" open on a security deposit slip and he names the family with a figure a bank fee off the slip's, or adds "rent comes separately/later/already paid": the deposit card goes on that stay, never a rent card; a figure far from the slip's is asked "How much arrived?" with both figures, unless it is clearly more and said as paid (its own card) or matches an open line on the stay. (2) What the app said about the same family's security deposit before a photographed deposit slip counts again; another family's or none named: asked Rent / Security deposit; a slip printing rent words or a share % for that family: asked. (3) A lone "caution"/"borg" no longer makes a security deposit when the document says it is apart, not included, already paid or due on arrival (HORS, SANS, EXCL, ZONDER, DEJA VERSEE, AL BETAALD, VOLGT, A L'ARRIVEE), when it is the payer's or a guest's surname (Borg), when it only appears in the reader's "Caution:" note, or when the document prints rent words or a share. (4) Money typed in the same message as a new booking goes onto that new stay once its card is confirmed; before that Confirm waits, and if the booking is discarded or undone Confirm asks which stay; it is never money of no stay. Tests: rows l4-a1, l4-a2, l4-a3, l4-a6, l4-a4 in `tests/deposit-scenarios.test.mjs` (861, the 644 earlier rows unchanged). Full suite: 1803 tests, 1799 pass, 4 to-do.
++- 2026-12-04, round 6 (ask, never guess; not live yet, Worker `/health` unchanged): the word lists that guessed rent or security deposit are gone. (A) Money received is the security deposit without a question only when his own words say security deposit for that figure; it is rent without a question only when no deposit word (deposit, depósito, caution, borg, fianza, garantía, Kaution, waarborg, dépôt; not "acompte") is in his words, on the document or in the model's label, the figure is not the stay's agreed security deposit, and the app's last question was not about this stay's security deposit. Otherwise "Is the X € rent, or the security deposit?" with two buttons, keeping everything else read. (B) An open "Which stay?" on a deposit is answered only by a tap or a reply that is only a stay's name; any other reply is a new message and the question is asked again after it; a stay the model filled in that he did not name never answers it. (C) Money given with a new booking goes on that stay only after its card is confirmed and only if it names that guest or nobody; money carrying an existing stay's id stays on that stay; otherwise Confirm asks "Which stay?". Rule B also covers a security deposit the model read that rule A turns into a question: a photographed "SECURITY DEPOSIT" slip of no stay was lost when he typed another family's payment instead of answering "Which stay?"; it now waits and is asked again; a typed "No stay" is that button. Also: a booking card still waiting while a money question is asked stays the open card, so "The rent is 65,000, not 60,000" replaces it instead of adding a second booking and losing the deposit. Tests: 189 new rows (round 6) in `tests/deposit-scenarios.test.mjs` (1050, the 861 earlier rows kept; 84 changed only from a direct card to a question) and the new `tests/deposit-scenarios-screen.test.mjs` (10 rows on the real chat screen and Worker). Full suite: 2002 tests, 1998 pass, 4 to-do.
++  - Seen, not fixed (also before this change): a typed booking that names no villa takes the villa of an earlier, different booking in the same chat instead of asking "Which villa?".
 diff --git a/site/ai.js b/site/ai.js
-index c0da9b0..871cc6f 100644
+index c0da9b0..e120ecb 100644
 --- a/site/ai.js
 +++ b/site/ai.js
 @@ -1,5 +1,5 @@
  // Talks to the Cloudflare Worker (which talks to Gemini). Also image shrinking and voice recording.
 -import { token } from './db.js?vbzp75xsp3';
-+import { token } from './db.js?vujetv9fq7';
++import { token } from './db.js?vzppv8330d';
  
  const cfg = window.CASA_CONFIG || {};
  export const workerConfigured = () => cfg.WORKER_URL && !/YOUR-SUBDOMAIN/.test(cfg.WORKER_URL);
 diff --git a/site/app.js b/site/app.js
-index 5896316..29f5ea1 100644
+index 5896316..8299ae7 100644
 --- a/site/app.js
 +++ b/site/app.js
 @@ -1,19 +1,19 @@
  window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
  // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
 -import { html, render } from './h.js?vbzp75xsp3';
-+import { html, render } from './h.js?vujetv9fq7';
++import { html, render } from './h.js?vzppv8330d';
  import { useState, useEffect, useMemo } from 'preact/hooks';
 -import { fmtFull, today, ACCENTS } from './lib.js?vbzp75xsp3';
 -import * as db from './db.js?vbzp75xsp3';
@@ -41,23 +43,23 @@ index 5896316..29f5ea1 100644
 -import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vbzp75xsp3';
 -import { t, getLang, startAutoTranslate } from './i18n.js?vbzp75xsp3';
 -import './theme.js?vbzp75xsp3';
-+import { fmtFull, today, ACCENTS } from './lib.js?vujetv9fq7';
-+import * as db from './db.js?vujetv9fq7';
-+import { workerConfigured, shrinkForUpload } from './ai.js?vujetv9fq7';
-+import { useToast, Chips, Field, Guard } from './ui.js?vujetv9fq7';
-+import { Today, Calendar, Todo, Accounts } from './screens.js?vujetv9fq7';
-+import { Operations, StayOps, ensureStayTasks } from './ops.js?vujetv9fq7';
-+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vujetv9fq7';
-+import { Chat } from './chat.js?vujetv9fq7';
-+import { Chat2 } from './chat2.js?vujetv9fq7';
-+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vujetv9fq7';
-+import { t, getLang, startAutoTranslate } from './i18n.js?vujetv9fq7';
-+import './theme.js?vujetv9fq7';
++import { fmtFull, today, ACCENTS } from './lib.js?vzppv8330d';
++import * as db from './db.js?vzppv8330d';
++import { workerConfigured, shrinkForUpload } from './ai.js?vzppv8330d';
++import { useToast, Chips, Field, Guard } from './ui.js?vzppv8330d';
++import { Today, Calendar, Todo, Accounts } from './screens.js?vzppv8330d';
++import { Operations, StayOps, ensureStayTasks } from './ops.js?vzppv8330d';
++import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vzppv8330d';
++import { Chat } from './chat.js?vzppv8330d';
++import { Chat2 } from './chat2.js?vzppv8330d';
++import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vzppv8330d';
++import { t, getLang, startAutoTranslate } from './i18n.js?vzppv8330d';
++import './theme.js?vzppv8330d';
  
  const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
  
 diff --git a/site/assistant-core.js b/site/assistant-core.js
-index b38db68..a1d6d36 100644
+index b38db68..84570dc 100644
 --- a/site/assistant-core.js
 +++ b/site/assistant-core.js
 @@ -219,7 +219,7 @@ export function parseAnswer(field, raw, ctx) {
@@ -69,7 +71,7 @@ index b38db68..a1d6d36 100644
      case 'same_stay': return v === '__same' || /^(same|the same|same stay|the same stay|yes|already|meme|meme sejour|le meme|misma|la misma|misma estancia)$/.test(l) ? 'same' : v === '__new_stay' || /^(new|new booking|a new booking|new stay|nouvelle|nouvelle reservation|nueva|reserva nueva|nueva reserva)$/.test(l) ? 'new' : undefined;
      case 'stay_change': return v === '__change' || /^(change|change it|change that stay|modify|move it|the same stay|modifier|modifier ce sejour|cambiar|cambiar esa estancia|cambiala)$/.test(l) ? 'change' : v === '__new_stay' || /^(new|new booking|a new booking|new stay|nouvelle|nouvelle reservation|nueva|reserva nueva|nueva reserva)$/.test(l) ? 'new' : undefined;
      case 'dup_check': return v === '__same' || /^(same|the same|same one|the same one|that one|that payment|that invoice|yes|already|la meme|le meme|meme|ce paiement|celle la|la misma|el mismo|mismo|misma|ese pago|esa)$/.test(l) ? 'same' : v === '__another' || /^(another|another one|another payment|another invoice|other|a new one|new|different|un autre|une autre|autre|un autre paiement|une autre facture|nouveau|nouvelle|otro|otra|otro pago|otra factura|nuevo|nueva|distinto|distinta)$/.test(l) ? 'another' : undefined;
-@@ -311,10 +311,41 @@ function keptNoteAnswer(state, text, ctx) {
+@@ -311,10 +311,45 @@ function keptNoteAnswer(state, text, ctx) {
    const r = resolve(text, 'stay', ctx);
    return ![r.id].concat((r.candidates || []).map(c => c.id)).some(id => id && id !== d.booking_id);
  }
@@ -89,7 +91,7 @@ index b38db68..a1d6d36 100644
 +    const villa = new Set([h.label, h.short, st.house].concat(h.aliases || []).filter(Boolean).map(x => fold(String(x))).join(' ').split(' ').filter(Boolean));
 +    let hit = 0;
 +    for (const w of words) {
-+      if (name.some(n => n === w || sing(n) === sing(w))) { hit++; continue; }
++      if (name.some(n => n === w || w === n + 's' || w === n + 'es' || sing(n) === sing(w))) { hit++; continue; }   // ("the Joneses")
 +      if (NAME_FILLER.has(w) || villa.has(w)) continue;
 +      return false;
 +    }
@@ -102,16 +104,20 @@ index b38db68..a1d6d36 100644
    if (state.mode !== 'idle' && /^(never ?mind|cancel|forget it|drop it|stop|laisse tomber|annule|oublie|olvidalo|cancela|dejalo)$/.test(l)) return { intent: 'discard' };
 +  // rule B: a deposit's "Which stay?" is answered by a tap, or by a reply that is only a stay's name; anything else is a
 +  // message of its own, and the question is asked again after it (the Worker)
-+  if (state.mode === 'gathering' && state.kind === 'security_deposit' && state.field === 'booking_id' && ctx) {
++  // (a security deposit the model read and rule A asks rent or security deposit, state.kind_dep, is a deposit here)
++  if (state.mode === 'gathering' && (state.kind === 'security_deposit' || (state.kind === 'record_payment' && state.kind_dep)) && state.field === 'booking_id' && ctx) {
 +    const m = onlyStayName(userText, ctx);
 +    if (m.length === 1) return { intent: 'answer', field: 'booking_id', value: m[0].id };
++    // the words of the "No stay" button typed are that button (a payment's question offers it)
++    const ns = parseAnswer('booking_id', userText.trim(), ctx);
++    if (ns && typeof ns === 'object' && ns.noStay) return { intent: 'answer', field: 'booking_id', value: userText.trim() };
 +    const p = m.length > 1 ? parseAnswer('booking_id', userText.trim(), ctx) : undefined;
 +    return p && typeof p === 'object' && p.ask ? { intent: 'answer', field: 'booking_id', value: userText.trim() } : { intent: 'model', newMessage: true };
 +  }
    if (state.mode === 'gathering' && state.field && ctx) {
      const words = l.split(' ').filter(Boolean).length;
      // "Why was part of it kept?": a short reply is the reason ("the broken glass table", "1,500 for the lamp and 500 for
-@@ -452,6 +483,12 @@ export function contactAnswer(text, thread, ctx) {
+@@ -452,6 +487,12 @@ export function contactAnswer(text, thread, ctx) {
  const SECURITY_RE = /\b(?:security|damage|damages|breakage|breakages|refundable)\s+deposits?\b(?!\s+(?:box|boxes|safe))|\bdeposits?\s+(?:for|against)\s+(?:damages?|breakages?)\b|\bfian[cz]as?\b|\b(?:la|sa|leur|une|ma|notre|votre|the|their|his|her)\s+cautions?\b|\bcautions?\s+(?:de|of)\s+\d|\b\w*kaution\w*\b|\bwaarborg(?:som)?\b|\bborgsom\b|\b(?:de|die|hun|zijn|haar|onze|het)\s+borg\b|\bcauzion[ei]\b|\bdeposito cauzionale\b|\bdepots? de garantie\b|\bdeposito de (?:garantia|seguridad)\b|\bgarantias?\b|\b(?:the|their|his|her)\s+(?:security\s+)?bond\b/;
  // a plain "deposit", counted as the security deposit only right after the app spoke of one ("Tell me when it arrives.")
  const BARE_DEPOSIT_RE = /\b(?:deposits?|deposito|depot)\b/;
@@ -124,7 +130,7 @@ index b38db68..a1d6d36 100644
  const KEPT_RE = /\b(?:kept|keep|keeping|keeps|retain(?:ed|ing)?|withh[eo]ld(?:ing)?|deduct(?:ed|ing)?|minus|less|garde|gardee?s?|garder|retenu|retenue|moins|quede|quedo|quedamos|retuv\w*|retenid[oa]|descontad[oa]|menos|behalten|einbehalten|abgezogen|abzuglich|ingehouden|gehouden|minder|conserve|conservee|conserves|conservees|conserver|conservons|trattenut[oaie])\b/;
  const BACK_RE = /\b(?:gave|give|giving|given|gives|paid|pay|paying|sent|send|sending|transferred|wired)\b.{0,60}?\bback\b|\b(?:returned|return|returning|refunded|refund|refunding|reimbursed|rendu|rendue|rendre|rembourse|remboursee|rembourser|restitu\w*|devuelt[oa]|devolvi\w*|devolver|devuelvo|zuruckgegeben|zuruckgezahlt|zuruckuberwiesen|terugbetaald|teruggegeven|teruggestort|terug|devolucion(?:es)?|reembolsos?|remboursements?|restitution|ruckzahlung|ruckerstattung|zuruckzahlung|zuruckerstattung|erstattung|ruckuberweisung|terugbetaling|terugstorting|teruggave)\b/;
  const RENT_RE = /\b(?:rent|rental|balance|instal+ments?|first payment|second payment|final payment|last payment|advance|payout|acompte|solde|loyer|senal|saldo|resto|alquiler|miete|anzahlung|restzahlung|huur|aanbetaling|commission|extras?|tip)\b/;
-@@ -496,7 +533,7 @@ function forOtherThing(x, ctx) {
+@@ -496,7 +537,7 @@ function forOtherThing(x, ctx) {
    return true;
  }
  // A money card from this message, when the owner spoke of a security deposit. euros: the card's amount; kind: the
@@ -133,7 +139,7 @@ index b38db68..a1d6d36 100644
  //   null                    the card is not about the deposit: it stays as it is
  //   { other: euros }        the deposit is a different figure said beside it: the card stays, with a warning
  //   { unsure: true }        it cannot be told whether this money is the deposit: the app asks (rule 2), never guesses
-@@ -523,7 +560,7 @@ export function securityDepositRead(text, euros, kind, opts) {
+@@ -523,7 +564,7 @@ export function securityDepositRead(text, euros, kind, opts) {
    // security deposit is the guests' deposit whatever it is for ("the security deposit for the wedding", "la fianza para
    // la boda", "the security deposit of Mr Klein" were money received; review of the fifth correction, 3 December 2026)
    const other = p => forOtherThing(fold(p), opts.ctx) && (kind === 'create_expense' || !SECURITY_RE.test(fold(p)));
@@ -142,7 +148,21 @@ index b38db68..a1d6d36 100644
    const parts = clausesOf(text); const sec = parts.filter(isSec);
    if (!sec.length) return null;
    // inv7: an expense read off a supplier's document (opts.supplier: a payee that is not a guest) is an expense, also a
-@@ -966,8 +1003,10 @@ export function depositFold(state, parsed, text, ctx) {
+@@ -931,8 +972,11 @@ function figureRole(text, euros) {
+   const said = new Set(all.map((x, i) => i === at ? null : label(i)).filter(r => r === 'kept' || r === 'back'));
+   return { at: null, clause: said.size === 1 ? [...said][0] : null };
+ }
+-// a name the model gives counts only when he said it ("Jones family": "the Joneses")
+-const saidIn = (name, w) => { const said = new Set(w.split(' ')); return tokens(name).some(t => t.length >= 3 && (said.has(t) || said.has(t + 's') || said.has(t + 'es'))); };
++// a name the model gives counts only when he said it ("Jones family": "the Joneses"). Words that are no name never count:
++// "Familie Schmidt" does not name the stay of "Familie Müller", nor "Herr", "Frau", "meneer" or "mevrouw" another family's
++// (check of round 6, December 2026)
++const NOT_A_NAME_W = new Set(['familie', 'famiglia', 'fam', 'herr', 'frau', 'meneer', 'mevrouw', 'mijnheer', 'heer', 'senor', 'senora', 'signor', 'signora', 'don', 'dona', 'mme', 'miss', 'party', 'guest', 'guests']);
++const saidIn = (name, w) => { const said = new Set(w.split(' ')); return tokens(name).some(t => t.length >= 3 && !NOT_A_NAME_W.has(t) && (said.has(t) || said.has(t + 's') || said.has(t + 'es'))); };
+ const MONEY_WORDS_G = new RegExp(MONEY_WORD_RE.source, 'g');
+ // "3,000" (en), "3 000" (fr), "3.000" (es): the figure as he would write it, in a question
+ const figure = (lang, n) => { const l = LANG(lang), [i, f] = Math.abs(Number(n)).toFixed(2).split('.'); return i.replace(/\B(?=(\d{3})+(?!\d))/g, l === 'fr' ? ' ' : l === 'es' ? '.' : ',') + (f === '00' ? '' : (l === 'en' ? '.' : ',') + f); };
+@@ -966,8 +1010,10 @@ export function depositFold(state, parsed, text, ctx) {
    const amt = mAmt !== null && said.includes(mAmt) ? mAmt / 100 : null;
    const why = [f0.kept_note, f0.description, f0.note].find(has);
    const nf = {}, draft = Object.assign({}, d0);
@@ -154,7 +174,7 @@ index b38db68..a1d6d36 100644
    const tail = () => { if (!out && has(f0.method)) nf.method = f0.method; if (has(f0.date)) nf.date = f0.date; return { fields: nf, draft }; };
    const ask = (n, note) => ({ ask: S(ctx.language, 'dep_kept_or_back', { n: figure(ctx.language, n) }), field: 'kept_or_back', options: [{ id: 'kept', label: S(ctx.language, 'dep_opt_kept') }, { id: 'back', label: S(ctx.language, 'dep_opt_back') }], pending: { amount: n, kept_note: note || null, date: has(f0.date) ? f0.date : null } });
    const put = (role, n) => { if (role === 'kept') { nf.kept = n; draft.amount = null; if (has(why) && !denies(why)) nf.kept_note = String(why); } else { nf.amount = n; draft.kept = null; } };
-@@ -1265,61 +1304,78 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1265,61 +1311,81 @@ export function finalize(parsed, state, ctx, thread, opts) {
    const rawU = docTurn ? ownWords(threadSinceDoc(thread)) : stripLabel(([...(thread || [])].reverse().find(m => m.role === 'user') || {}).text || '');
    const docText = opts.document ? [parsed.summary, fresh.description, fresh.note, fresh.vendor, fresh.guest_name].filter(Boolean).join('. ') : '';
    const forNewStay = !!(opts.forNewStay || state.forNewStay);
@@ -176,6 +196,9 @@ index b38db68..a1d6d36 100644
 +  const docSaid = docTurn ? [parsed.summary, merged.guest_name, merged.reference, merged.description, merged.note].filter(has).map(String).join('. ') : '';
 +  const depHint = () => depWordIn(rawU) || depWordIn(docSaid) || depWordIn(has(merged.payment_label) ? String(merged.payment_label) : '');
 +  let askKind = false;
++  // a security deposit the model read that only his words could make one (rule A): asked, and a deposit for rule B until
++  // he answers (state.kind_dep)
++  let fromDep = !!state.kind_dep;
 +  // rule B: a reply to a deposit's "Which stay?" that was more than a stay's name is a record of its own; a stay the model
 +  // fills in for it counts only when his words name it
 +  if (opts.ownStay && (kind === 'record_payment' || kind === 'security_deposit') && has(merged.booking_id)) {
@@ -265,7 +288,7 @@ index b38db68..a1d6d36 100644
 +      if (!(sd && (sd.step === 'received' || sd.step === 'due'))) {
 +        const keep = { booking_id: merged.booking_id || null, guest_name: merged.guest_name || null, house_id: merged.house_id || null, date: merged.date || null, amount: amt, method: merged.method || null, description: merged.description || null, reference: merged.reference || null };
 +        Object.keys(merged).forEach(k => { delete merged[k]; }); Object.assign(merged, keep);
-+        kind = 'record_payment'; askKind = true;
++        kind = 'record_payment'; askKind = true; fromDep = true;
 +      }
      }
 -    else if (!ctx.deposits_on) return answerOnly(S(lang, merged.deposit_step === 'returned' ? 'dep_not_expense' : 'dep_not_rent') + ' ' + S(lang, 'dep_later'));
@@ -276,7 +299,7 @@ index b38db68..a1d6d36 100644
    }
    if (kind === 'security_deposit') { if (typeof merged.amount === 'number') merged.amount = Math.abs(merged.amount); if (typeof merged.kept === 'number') merged.kept = Math.abs(merged.kept); }
    // read off a photographed document (this turn, or the question that began with it): only his answers since may decide
-@@ -1474,13 +1530,20 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1474,13 +1540,20 @@ export function finalize(parsed, state, ctx, thread, opts) {
    // owed their 48,000 balance after it was paid. pay10: more than the stay brings in (the rent, less the commission of
    // an agency stay) is said on the card; nothing is refused.
    if (kind === 'record_payment' && v.fields) delete v.fields.payment_line_id;
@@ -301,7 +324,7 @@ index b38db68..a1d6d36 100644
      if (st && c) {
        const lines = centsLines(st, ctx);
        const tw = isDoc && isDate(v.fields.date) && !v.fields.another_ok ? paymentTwin(lines, { cents: c, on: v.fields.date, payer: has(v.fields.guest_name) ? String(v.fields.guest_name) : null, reference: has(v.fields.reference) ? String(v.fields.reference) : null, doc: opts.docId }) : null;
-@@ -1516,15 +1579,27 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1516,15 +1589,27 @@ export function finalize(parsed, state, ctx, thread, opts) {
      if (twin && twin.sure) return answerOnly(S(lang, 'dup_invoice_doc', { v: [twin.vendor, twin.invoice].filter(Boolean).join(' ').slice(0, 80) || S(lang, 'the_supplier'), n: twin.cents == null ? '?' : centsWords(twin.cents, lang), d: twin.date ? dateYearWords(twin.date, lang) : '?' }));
      if (twin && !parsed.__ask) { const h = (ctx.houses.find(x => x.id === twin.house) || {}).short; parsed.__ask = { field: 'dup_check', text: S(lang, 'inv_maybe', { v: [twin.vendor, twin.invoice].filter(Boolean).join(' ').slice(0, 80) + (h ? ' (' + h + ')' : ''), n: twin.cents == null ? '?' : centsWords(twin.cents, lang), d: twin.date ? dateYearWords(twin.date, lang) : '?' }), options: [{ id: '__same', label: S(lang, 'same_one') }, { id: '__another', label: S(lang, 'another_inv') }] }; }
    }
@@ -327,11 +350,11 @@ index b38db68..a1d6d36 100644
    if (unread) question = Object.assign({}, question, { text: S(lang, 'date_unreadable', { v: String(unread.value).slice(0, 40) }) + ' ' + question.text });
 -  if (question && nextState.questions >= 6) { question = null; v.unresolved.push(S(lang, 'missing_flag')); }
 +  if (question && nextState.questions >= 6 && question !== kindQ) { question = kindQ; if (!kindQ) v.unresolved.push(S(lang, 'missing_flag')); }
-+  if (kindQ && question !== kindQ) nextState.kind_ask = true;
++  if (kindQ && question !== kindQ) { nextState.kind_ask = true; if (fromDep) nextState.kind_dep = true; }
    if (question && question === depDateAsk) v.fields.date = null;            // the date still to come is asked: off the card
    else if (depDateAsk) v.unresolved.push(depDateAsk.text);                 // it cannot be asked any more: said on the card
    // a document payment with no stay is never written as money of no stay: he picks the stay on the card (the site refuses
-@@ -1541,6 +1616,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1541,6 +1626,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
    // replaced by "How much was it?" alone, so he did not learn why he was asked)
    if (question && (!reply || /\?\s*$/.test(reply))) { const before = reply.replace(/[^.!?]*\?\s*$/, '').trim(); reply = before && before !== reply ? before + ' ' + question.text : question.text; }
    const proposal = { kind, reply, summary: parsed.summary || '', document: doc, done, confidence: parsed.confidence == null ? 0.8 : parsed.confidence, question: question ? { text: question.text, field: question.field, options: (question.options || []).slice(0, question.field === 'booking_id' ? 4 : 3) } : null, fields: v.fields, field_sources: Array.isArray(parsed.field_sources) ? parsed.field_sources : [], unresolved: v.unresolved };
@@ -341,22 +364,23 @@ index b38db68..a1d6d36 100644
    return { proposal, state: nextState };
  }
  // apply a tapped/typed answer deterministically; returns null when the answer needs the model
-@@ -1550,6 +1628,7 @@ export function applyAnswer(state, field, raw, ctx) {
+@@ -1550,6 +1638,8 @@ export function applyAnswer(state, field, raw, ctx) {
    const s = { mode: state.mode, kind: state.kind, draft: Object.assign({}, state.draft || {}), asked: (state.asked || []).slice(), skipped: (state.skipped || []).slice(), field: null, questions: state.questions || 0 };
    if (state.doc) s.doc = true; if (Array.isArray(state.pending) && state.pending.length) s.pending = state.pending;   // read off a document; the other records of it, waiting
    if (state.forNewStay) s.forNewStay = true;   // for a new booking read off the same document
 +  if (state.kind_ask) s.kind_ask = true;       // rule A: "rent, or the security deposit?" still to ask
++  if (state.kind_dep) s.kind_dep = true;       // ...for a security deposit the model read (a deposit for rule B)
    if (r && r.skip) { s.skipped.push(field); return { state: s, ask: null }; }
    if (r === undefined) return null;
    // the figure that was asked about (remembered with the question) is what was kept or what was given back; the reason
 diff --git a/site/chat.js b/site/chat.js
-index 9762fc8..eca5e6f 100644
+index 9762fc8..336f26f 100644
 --- a/site/chat.js
 +++ b/site/chat.js
 @@ -1,14 +1,14 @@
  // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
 -import { html } from './h.js?vbzp75xsp3';
-+import { html } from './h.js?vujetv9fq7';
++import { html } from './h.js?vzppv8330d';
  import { useState, useEffect, useRef } from 'preact/hooks';
 -import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vbzp75xsp3';
 -import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vbzp75xsp3';
@@ -366,14 +390,14 @@ index 9762fc8..eca5e6f 100644
 -import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vbzp75xsp3';
 -import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vbzp75xsp3';
 -import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vbzp75xsp3';
-+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vujetv9fq7';
-+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vujetv9fq7';
-+import { clashesFor, ClashSheet } from './forms.js?vujetv9fq7';
-+import * as db from './db.js?vujetv9fq7';
-+import * as ai from './ai.js?vujetv9fq7';
-+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vujetv9fq7';
-+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vujetv9fq7';
-+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vujetv9fq7';
++import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vzppv8330d';
++import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vzppv8330d';
++import { clashesFor, ClashSheet } from './forms.js?vzppv8330d';
++import * as db from './db.js?vzppv8330d';
++import * as ai from './ai.js?vzppv8330d';
++import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vzppv8330d';
++import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vzppv8330d';
++import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vzppv8330d';
  // the lines of money on a stay: one source with the stay sheet and the assistant's core
  import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain } from './assistant/payments.js';
  // is this invoice already filed: one source with the assistant's core (inv4)
@@ -409,7 +433,19 @@ index 9762fc8..eca5e6f 100644
    } else if (p.kind === 'security_deposit') {
      const bk = S.bookings.find(b => b.id === f.booking_id && !b.deleted_at); const d = bk ? depositOf(bk) : null;
      // The stay is a choice of the stays that fit this step: holding a deposit (given back), or none or one still to come
-@@ -401,7 +408,22 @@ export function Chat({ S, open, toast }) {
+@@ -366,8 +373,10 @@ export function Chat({ S, open, toast }) {
+   // this chat's: a Discard in All villas used to remove every villa's stored conversation, so the Roca chat's open question
+   // and its waiting lines were lost without a word (check of round 4, 3 December 2026).
+   async function release(msgId) {
+-    const s = session;
++    let s = session;
+     if (!s) return 'released';
++    // the open card shown beside a question is confirmed or discarded: it is no longer there to be corrected
++    if (s.openCardId === msgId) { s = Object.assign({}, s, { openCardId: undefined }, s.state && s.state.card ? { state: Object.assign({}, s.state, { card: undefined }) } : {}); setSession(s); }
+     if (s.cardMsgId && s.cardMsgId !== msgId) return 'kept';                                   // another card is the open one
+     if ((s.sideCards || []).includes(msgId)) return 'kept';                                    // a card shown beside the open question
+     const open = (s.proposal && !s.proposal.done) || (s.state && Array.isArray(s.state.pending) && s.state.pending.length > 0);
+@@ -401,7 +410,26 @@ export function Chat({ S, open, toast }) {
        // so when the main record asked a question the others were lost. A record read off the photo keeps the photo
        // (only the first card did); a spoken one never takes it (review, 3 December 2026). Gives the ids of the cards shown.
        const fromPhoto = q => q.document !== false && sess.photoMsgId ? sess.photoMsgId : undefined;
@@ -429,11 +465,15 @@ index 9762fc8..eca5e6f 100644
 +      // the key of a record: a booking of this reply carries its own; money for a new booking, the key of the booking of
 +      // its guest (of this reply, or of an earlier one whose key waits in the session while the money was asked about)
 +      const keyOf = q => !q ? null : q === bookingQ ? nsKey : !q.for_new_stay ? null : bookingQ ? (guestFits(q.fields && q.fields.guest_name, bGuest) ? nsKey : null) : sess.newStayKey && guestFits(q.fields && q.fields.guest_name, sess.newStayGuest) ? sess.newStayKey : null;
-+      const pushExtras = async () => { const ids = []; for (const q of extra) { if (q.kind === 'answer') { if (q.reply) await push({ role: 'app', kind: 'text', body: { text: q.reply }, house_id: hid }); continue; } q.done = true; q.question = null; const k = keyOf(q); const c = await push({ role: 'app', kind: 'card', body: Object.assign({ proposal: q, summary: q.summary, reply: q.reply || '', photoMsgId: fromPhoto(q) }, k ? { newStay: k } : {}), house_id: q.fields && q.fields.house_id || hid }); if (c) ids.push(c.id); } return ids; };
++      // The card shown while the next record of the same document is asked about stays the open card (the Worker marks it
++      // open_card): a corrected version of it replaces it ("The rent is 65,000, not 60,000" while the Garcias' 25,000 is
++      // asked "rent, or the security deposit?"; check of round 6, December 2026).
++      let openCardId = null;
++      const pushExtras = async () => { const ids = []; for (const q of extra) { if (q.kind === 'answer') { if (q.reply) await push({ role: 'app', kind: 'text', body: { text: q.reply }, house_id: hid }); continue; } q.done = true; q.question = null; const k = keyOf(q); const c = await push({ role: 'app', kind: 'card', body: Object.assign({ proposal: q, summary: q.summary, reply: q.reply || '', photoMsgId: fromPhoto(q) }, k ? { newStay: k } : {}), house_id: q.fields && q.fields.house_id || hid }); if (c) ids.push(c.id); if (c && q.open_card === true) { if (q.revises_open_card === true && sess.replaceCardId && sess.replaceCardId !== c.id) await patch(sess.replaceCardId, { kind: 'text', body: { text: t('Replaced by the version below.') } }); openCardId = c.id; } } return ids; };
        // a card of his own shown while a question stays open: confirming it keeps the question open
        const withSide = (s, ids) => ids.length ? Object.assign({}, s, { sideCards: (s.sideCards || []).concat(ids) }) : s;
        if ((p.kind === 'answer' || p.kind === 'unclear' || p.kind === 'chat') && p.question && p.question.field && (p.question.options || []).length && sess.proposal) {
-@@ -415,7 +437,7 @@ export function Chat({ S, open, toast }) {
+@@ -415,7 +443,7 @@ export function Chat({ S, open, toast }) {
          await pushExtras();
          if (!sess.proposal && sess.parked && sess.parked.length) setSession(await resumeParked(sess));
          else setSession(sess.proposal ? Object.assign({}, sess, { pendingRetry: false }) : null);
@@ -442,12 +482,12 @@ index 9762fc8..eca5e6f 100644
          // the cards that are ready come first, so the question stays the last message and its answers can be tapped; a
          // record of his own said while a question was open ("Also paid 300 cash for pool chemicals" to "Why was part of
          // it kept?") is its card, then the open question again. Confirming that card keeps the question open.
-@@ -424,15 +446,18 @@ export function Chat({ S, open, toast }) {
+@@ -424,15 +452,18 @@ export function Chat({ S, open, toast }) {
          // whenever the reply ended with the question)
          const qt = p.question.text, r0 = (p.reply || '').trim(), at = r0.toLowerCase().lastIndexOf(qt.toLowerCase().replace(/\?$/, '')), said = (at >= 0 ? r0.slice(0, at) : r0).trim();
          await push({ role: 'app', kind: 'question', body: { text: said ? said + '\n' + qt : qt, options: (p.question.options || []).slice(0, p.question.field === 'booking_id' ? 4 : 3), field: p.question.field }, house_id: hid });
 -        setSession(withSide(next, side));
-+        setSession(withSide(nsKey ? Object.assign({}, next, { newStayKey: nsKey, newStayGuest: bGuest == null ? undefined : bGuest }) : next, side));
++        setSession(withSide(Object.assign({}, next, nsKey ? { newStayKey: nsKey, newStayGuest: bGuest == null ? undefined : bGuest } : {}, { openCardId: openCardId || undefined }), side));
        } else {
          if (!p.done) p.unresolved = (p.unresolved || []).concat(['Some details are still missing — it will be flagged for review']);
 -        const card = await push({ role: 'app', kind: 'card', body: { proposal: p, summary: p.summary, reply: p.reply, photoMsgId: fromPhoto(p) }, house_id: hid });
@@ -460,11 +500,21 @@ index 9762fc8..eca5e6f 100644
 -        const cardSess = Object.assign({}, next, { proposal: Object.assign({}, p, { done: true }), cardMsgId: card.id, replaceCardId: null });
 +        // (a booking card carries its key from here; money of a booking shown earlier keeps the key in the session for the
 +        // money still asked about after it)
-+        const cardSess = Object.assign({}, next, { proposal: Object.assign({}, p, { done: true }), cardMsgId: card.id, replaceCardId: null }, p.kind === 'create_booking' ? { newStayKey: undefined, newStayGuest: undefined, cardNewStay: nsKey || undefined } : nsKey ? { newStayKey: nsKey, newStayGuest: bGuest == null ? undefined : bGuest } : {});
++        const cardSess = Object.assign({}, next, { proposal: Object.assign({}, p, { done: true }), cardMsgId: card.id, replaceCardId: null, openCardId: undefined }, p.kind === 'create_booking' ? { newStayKey: undefined, newStayGuest: undefined, cardNewStay: nsKey || undefined } : nsKey ? { newStayKey: nsKey, newStayGuest: bGuest == null ? undefined : bGuest } : {});
          // a record of an earlier document put aside by this photo: asked again now, below this card
          if (sess.parked && sess.parked.length) setSession(await resumeParked(cardSess, Object.assign({}, cardSess, { parked: undefined }))); else setSession(cardSess);
        }
-@@ -563,6 +588,38 @@ export function Chat({ S, open, toast }) {
+@@ -460,7 +491,8 @@ export function Chat({ S, open, toast }) {
+       const labelled = q && q.field ? 'Answer to "' + q.text.split('\n').pop() + '" (' + q.field + '): ' + text : text;
+       const sess = Object.assign({}, session, { messages: session.messages.concat([{ role: 'user', text: labelled }]), asked: session.asked + (isAnswer ? 1 : 0), changeMode: false, pendingRetry: false, answered: (session.answered || []).concat(q && q.field ? [q.field] : []), answerField: null, answerValue: null, typedWhileOpen: q ? q.field : null });
+       // the waiting card stays where it is; run() replaces it only if the reply is a corrected version of that same card
+-      run(Object.assign({}, sess, { replaceCardId: session.cardMsgId || null }));
++      // (while a record of a document is asked about, the open card is the one shown beside its question)
++      run(Object.assign({}, sess, { replaceCardId: (session.state && session.state.card && session.openCardId) || session.cardMsgId || null }));
+     } else {
+       const hist = visible.filter(m => (m.kind === 'text' || m.kind === 'saved') && m.body && (m.body.text || m.body.chip)).slice(-6).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: String(m.kind === 'saved' ? '(saved: ' + m.body.chip + ')' : m.body.text).slice(0, 300) }));
+       run({ messages: hist.concat([{ role: 'user', text }]), asked: 0, image: null, proposal: null });
+@@ -563,6 +595,38 @@ export function Chat({ S, open, toast }) {
    // good, so a guest's second transfer of 25,000 was never filed (check of the photo fixes, 3 December 2026).
    const dupAsked = useRef(new Set());
    const [confirming, setConfirming] = useState(null);
@@ -503,7 +553,7 @@ index 9762fc8..eca5e6f 100644
    async function confirmCard(msg) {
      if (savingCards.current.has(msg.id)) return;
      if (savedCards.current.has(msg.id)) { await patch(msg.id, savedCards.current.get(msg.id)); return; }
-@@ -619,9 +676,13 @@ export function Chat({ S, open, toast }) {
+@@ -619,9 +683,13 @@ export function Chat({ S, open, toast }) {
          ref = { type: 'extra', id: bk.id, xid: extra.id, extra }; chip = extra.label + ' · ' + bk.guest_name + ' · ' + fmt(extra.price) + (extra.cost ? ' (costs ' + fmt(extra.cost) + ')' : '');
        } else if (p.kind === 'security_deposit') {
          let b = S.bookings.find(x => x.id === f.booking_id && !x.deleted_at);
@@ -518,7 +568,7 @@ index 9762fc8..eca5e6f 100644
            const sameName = x => String(x || '').trim().toLowerCase() === String(f.guest_name).trim().toLowerCase();
            if (S.messages.concat(local).some(m => m.kind === 'card' && m.id !== msg.id && m.body && m.body.proposal && m.body.proposal.kind === 'create_booking' && sameName((m.body.proposal.fields || {}).guest_name))) { toast(t('Confirm the booking first, then this security deposit.')); return; }
            const stays = S.bookings.filter(x => !x.deleted_at && x.status !== 'cancelled' && x.source !== 'income' && sameName(x.guest_name));
-@@ -646,7 +707,13 @@ export function Chat({ S, open, toast }) {
+@@ -646,7 +714,13 @@ export function Chat({ S, open, toast }) {
          // that belongs to no stay, beside the stay itself: counted twice. So: the booking card of that guest first; and
          // once exactly one stay carries that guest's name, the payment goes onto that stay.
          const sameName = x => !!f.guest_name && String(x || '').trim().toLowerCase() === String(f.guest_name).trim().toLowerCase();
@@ -533,7 +583,7 @@ index 9762fc8..eca5e6f 100644
            const waiting = S.messages.concat(local).some(m => m.kind === 'card' && m.id !== msg.id && m.body && m.body.proposal && m.body.proposal.kind === 'create_booking' && sameName((m.body.proposal.fields || {}).guest_name));
            if (waiting) { toast(t('Confirm the booking first, then this payment.')); return; }
            const stays = S.bookings.filter(b => !b.deleted_at && b.status !== 'cancelled' && b.source !== 'income' && sameName(b.guest_name));
-@@ -786,6 +853,10 @@ export function Chat({ S, open, toast }) {
+@@ -786,6 +860,10 @@ export function Chat({ S, open, toast }) {
          toast(t('I cannot save this kind of card yet. Nothing was changed.')); return;
        }
        const savedAs = { kind: 'saved', body: { chip, ref, text: p.kind === 'send_message' ? (f.channel === 'whatsapp' ? 'WhatsApp opened with the message ready — press send there.' : 'Gmail opened with the draft ready — press send there.') : p.kind === 'create_booking' && !f.friend ? (ref && ref.type === 'booking' && (S.bookings.find(b => b.id === ref.id) || {}).status === 'confirmed' || f.status === 'confirmed' ? t('Saved as confirmed.') : f.status === 'enquiry' ? t('Saved as an enquiry.') : 'Saved as an option. Confirm it when the contract is signed.') : p.kind === 'export_csv' ? 'File made — it downloaded to this device.' : 'Saved.' } };
@@ -545,7 +595,7 @@ index 9762fc8..eca5e6f 100644
        await patch(msg.id, savedAs);
        toast(chip.split(' · ')[0] + ' saved');
 diff --git a/site/chat2.js b/site/chat2.js
-index 5b61d0a..d05c560 100644
+index 5b61d0a..89b4b37 100644
 --- a/site/chat2.js
 +++ b/site/chat2.js
 @@ -4,14 +4,14 @@
@@ -553,7 +603,7 @@ index 5b61d0a..d05c560 100644
  // word "Saved" is only ever shown after the database has answered that the write succeeded.
  // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
 -import { html } from './h.js?vbzp75xsp3';
-+import { html } from './h.js?vujetv9fq7';
++import { html } from './h.js?vzppv8330d';
  import { useState, useEffect, useRef } from 'preact/hooks';
 -import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vbzp75xsp3';
 -import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vbzp75xsp3';
@@ -561,17 +611,17 @@ index 5b61d0a..d05c560 100644
 -import * as ai from './ai.js?vbzp75xsp3';
 -import { t, getLang } from './i18n.js?vbzp75xsp3';
 -import { useVoice, fmtClock } from './voice.js?vbzp75xsp3';
-+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vujetv9fq7';
-+import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vujetv9fq7';
-+import * as db from './db.js?vujetv9fq7';
-+import * as ai from './ai.js?vujetv9fq7';
-+import { t, getLang } from './i18n.js?vujetv9fq7';
-+import { useVoice, fmtClock } from './voice.js?vujetv9fq7';
++import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vzppv8330d';
++import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vzppv8330d';
++import * as db from './db.js?vzppv8330d';
++import * as ai from './ai.js?vzppv8330d';
++import { t, getLang } from './i18n.js?vzppv8330d';
++import { useVoice, fmtClock } from './voice.js?vzppv8330d';
  import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
  
  const MAX_PDF = 8 * 1024 * 1024;
 diff --git a/site/db.js b/site/db.js
-index 975fb5b..ca7f89d 100644
+index 975fb5b..1544f08 100644
 --- a/site/db.js
 +++ b/site/db.js
 @@ -1,7 +1,7 @@
@@ -579,13 +629,13 @@ index 975fb5b..ca7f89d 100644
  import { createClient } from '@supabase/supabase-js';
 -import { uid } from './lib.js?vbzp75xsp3';
 -import { t } from './i18n.js?vbzp75xsp3';
-+import { uid } from './lib.js?vujetv9fq7';
-+import { t } from './i18n.js?vujetv9fq7';
++import { uid } from './lib.js?vzppv8330d';
++import { t } from './i18n.js?vzppv8330d';
  
  const cfg = window.CASA_CONFIG || {};
  export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 diff --git a/site/deposit-ui.js b/site/deposit-ui.js
-index a0709a6..eab8c27 100644
+index a0709a6..de443c0 100644
 --- a/site/deposit-ui.js
 +++ b/site/deposit-ui.js
 @@ -3,13 +3,13 @@
@@ -593,23 +643,23 @@ index a0709a6..eab8c27 100644
  // migration 007: until it has run, depositsOn() is false and none of this is shown.
  // A security deposit is never rent: it is in no income, received, owed or net figure.
 -import { html } from './h.js?vbzp75xsp3';
-+import { html } from './h.js?vujetv9fq7';
++import { html } from './h.js?vzppv8330d';
  import { useState, useRef } from 'preact/hooks';
 -import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?vbzp75xsp3';
 -import { Chips, DateField, Field } from './ui.js?vbzp75xsp3';
 -import * as db from './db.js?vbzp75xsp3';
 -import { t } from './i18n.js?vbzp75xsp3';
 -import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?vbzp75xsp3';
-+import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?vujetv9fq7';
-+import { Chips, DateField, Field } from './ui.js?vujetv9fq7';
-+import * as db from './db.js?vujetv9fq7';
-+import { t } from './i18n.js?vujetv9fq7';
-+import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?vujetv9fq7';
++import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?vzppv8330d';
++import { Chips, DateField, Field } from './ui.js?vzppv8330d';
++import * as db from './db.js?vzppv8330d';
++import { t } from './i18n.js?vzppv8330d';
++import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?vzppv8330d';
  
  const METHODS = [['transfer', 'Transfer'], ['cash', 'Cash'], ['card', 'Card'], ['card_hold', 'Hold on a card']];
  const methodName = m => { const x = METHODS.find(y => y[0] === m); return x ? t(x[1]) : ''; };
 diff --git a/site/deposits.js b/site/deposits.js
-index ff9b242..810371a 100644
+index ff9b242..8081727 100644
 --- a/site/deposits.js
 +++ b/site/deposits.js
 @@ -2,7 +2,7 @@
@@ -617,44 +667,44 @@ index ff9b242..810371a 100644
  // The fields come with migration 007 (sql/migrations/007_security_deposit.sql). A security deposit is never rent:
  // nothing here feeds "Income booked", "Money received" or "Still owed".
 -import { fmt, fmtDay } from './lib.js?vbzp75xsp3';
-+import { fmt, fmtDay } from './lib.js?vujetv9fq7';
++import { fmt, fmtDay } from './lib.js?vzppv8330d';
  
  // Does the database have the fields? (The site shows the deposit tools only then.)
  export const depositsOn = bookings => (bookings || []).some(b => b && 'deposit_received_on' in b);
 diff --git a/site/forms.js b/site/forms.js
-index ad67d45..7d452cb 100644
+index ad67d45..70ce4c1 100644
 --- a/site/forms.js
 +++ b/site/forms.js
 @@ -1,20 +1,20 @@
  // Booking form, expense form, detail sheets, clash resolution, settings.
 -import { html } from './h.js?vbzp75xsp3';
 -import { DefaultTasksSettings } from './ops.js?vbzp75xsp3';
-+import { html } from './h.js?vujetv9fq7';
-+import { DefaultTasksSettings } from './ops.js?vujetv9fq7';
++import { html } from './h.js?vzppv8330d';
++import { DefaultTasksSettings } from './ops.js?vzppv8330d';
  import { useState, useEffect } from 'preact/hooks';
 -import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vbzp75xsp3';
 -import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vbzp75xsp3';
 -import { t, getLang, setLang } from './i18n.js?vbzp75xsp3';
 -import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vbzp75xsp3';
-+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vujetv9fq7';
-+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vujetv9fq7';
-+import { t, getLang, setLang } from './i18n.js?vujetv9fq7';
-+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vujetv9fq7';
++import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vzppv8330d';
++import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vzppv8330d';
++import { t, getLang, setLang } from './i18n.js?vzppv8330d';
++import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vzppv8330d';
  function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 -import { applyTheme } from './theme.js?vbzp75xsp3';
 -import * as db from './db.js?vbzp75xsp3';
 -import { DepositSection } from './deposit-ui.js?vbzp75xsp3';
 -import { depositsOn } from './deposits.js?vbzp75xsp3';
-+import { applyTheme } from './theme.js?vujetv9fq7';
-+import * as db from './db.js?vujetv9fq7';
-+import { DepositSection } from './deposit-ui.js?vujetv9fq7';
-+import { depositsOn } from './deposits.js?vujetv9fq7';
++import { applyTheme } from './theme.js?vzppv8330d';
++import * as db from './db.js?vzppv8330d';
++import { DepositSection } from './deposit-ui.js?vzppv8330d';
++import { depositsOn } from './deposits.js?vzppv8330d';
  // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
  import { markLineReceived } from './assistant/payments.js';
 -import { runningVersion } from './update.js?vbzp75xsp3';
 -import { shrinkImage } from './ai.js?vbzp75xsp3';
-+import { runningVersion } from './update.js?vujetv9fq7';
-+import { shrinkImage } from './ai.js?vujetv9fq7';
++import { runningVersion } from './update.js?vzppv8330d';
++import { shrinkImage } from './ai.js?vzppv8330d';
  
  const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
  
@@ -672,7 +722,7 @@ index 990f9cd..3eaea88 100644
  const MORE3 = {"fr":{"Good morning":"Bonjour","Good afternoon":"Bon après-midi","Good evening":"Bonsoir","arrives today":"arrive aujourd'hui","arrive today":"arrivent aujourd'hui","job due":"tâche à faire","jobs due":"tâches à faire","Nothing due today.":"Rien à faire aujourd'hui.","General":"Général","New chat":"Nouveau chat","Name for the new chat":"Nom du nouveau chat","Bookings":"Réservations","Rename this chat":"Renommer ce chat","Clear messages":"Effacer les messages","Clear all messages in this chat?":"Effacer tous les messages de ce chat ?","Chat cleared":"Chat effacé","Delete this chat":"Supprimer ce chat","Delete this chat and its messages?":"Supprimer ce chat et ses messages ?","Stop":"Stop","Access":"Accès","Who can open this workspace, and what they may change.":"Qui peut ouvrir cet espace, et ce qu’ils peuvent modifier.","Preferences":"Préférences","Currency":"Devise","Shown on every amount. Records are always stored in euros.":"Affichée sur chaque montant. Les données restent en euros.","Appearance":"Apparence","Light":"Clair","Dark":"Sombre","Match phone":"Comme le téléphone","All villas are empty today":"Toutes les villas sont vides aujourd’hui","is empty today":"est vide aujourd’hui","Run fix-2-chats.sql in Supabase first":"Lancez d’abord fix-2-chats.sql dans Supabase"},"es":{"Good morning":"Buenos días","Good afternoon":"Buenas tardes","Good evening":"Buenas noches","arrives today":"llega hoy","arrive today":"llegan hoy","job due":"tarea pendiente","jobs due":"tareas pendientes","Nothing due today.":"Nada pendiente hoy.","General":"General","New chat":"Nuevo chat","Name for the new chat":"Nombre del nuevo chat","Bookings":"Reservas","Rename this chat":"Renombrar este chat","Clear messages":"Borrar mensajes","Clear all messages in this chat?":"¿Borrar todos los mensajes de este chat?","Chat cleared":"Chat borrado","Delete this chat":"Eliminar este chat","Delete this chat and its messages?":"¿Eliminar este chat y sus mensajes?","Stop":"Parar","Access":"Acceso","Who can open this workspace, and what they may change.":"Quién puede abrir este espacio y qué puede cambiar.","Preferences":"Preferencias","Currency":"Moneda","Shown on every amount. Records are always stored in euros.":"Se muestra en cada importe. Los datos se guardan en euros.","Appearance":"Apariencia","Light":"Claro","Dark":"Oscuro","Match phone":"Como el teléfono","All villas are empty today":"Todas las villas están vacías hoy","is empty today":"está vacía hoy","Run fix-2-chats.sql in Supabase first":"Ejecuta primero fix-2-chats.sql en Supabase"}};
  Object.keys(MORE3).forEach(l => Object.assign(D[l], MORE3[l]));
 diff --git a/site/index.html b/site/index.html
-index 8eb2e8a..a7420e4 100644
+index 8eb2e8a..6840163 100644
 --- a/site/index.html
 +++ b/site/index.html
 @@ -7,10 +7,10 @@
@@ -683,10 +733,10 @@ index 8eb2e8a..a7420e4 100644
 -<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?vbzp75xsp3" />
 -<link rel="icon" type="image/png" sizes="192x192" href="./favicon-192.png?vbzp75xsp3" />
 -<link rel="icon" type="image/svg+xml" href="./icon.svg?vbzp75xsp3" />
-+<link rel="icon" href="./favicon.ico?vujetv9fq7" sizes="32x32" />
-+<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?vujetv9fq7" />
-+<link rel="icon" type="image/png" sizes="192x192" href="./favicon-192.png?vujetv9fq7" />
-+<link rel="icon" type="image/svg+xml" href="./icon.svg?vujetv9fq7" />
++<link rel="icon" href="./favicon.ico?vzppv8330d" sizes="32x32" />
++<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?vzppv8330d" />
++<link rel="icon" type="image/png" sizes="192x192" href="./favicon-192.png?vzppv8330d" />
++<link rel="icon" type="image/svg+xml" href="./icon.svg?vzppv8330d" />
  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
  <meta name="mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -695,7 +745,7 @@ index 8eb2e8a..a7420e4 100644
  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
 -<link rel="stylesheet" href="./styles.css?vbzp75xsp3" />
-+<link rel="stylesheet" href="./styles.css?vujetv9fq7" />
++<link rel="stylesheet" href="./styles.css?vzppv8330d" />
  <link rel="preconnect" href="https://esm.sh" crossorigin />
 -<link rel="modulepreload" href="./h.js?vbzp75xsp3" />
 -<link rel="modulepreload" href="./lib.js?vbzp75xsp3" />
@@ -708,17 +758,17 @@ index 8eb2e8a..a7420e4 100644
 -<link rel="modulepreload" href="./screens.js?vbzp75xsp3" />
 -<link rel="modulepreload" href="./ops.js?vbzp75xsp3" />
 -<link rel="modulepreload" href="./chat.js?vbzp75xsp3" />
-+<link rel="modulepreload" href="./h.js?vujetv9fq7" />
-+<link rel="modulepreload" href="./lib.js?vujetv9fq7" />
-+<link rel="modulepreload" href="./i18n.js?vujetv9fq7" />
-+<link rel="modulepreload" href="./theme.js?vujetv9fq7" />
-+<link rel="modulepreload" href="./db.js?vujetv9fq7" />
-+<link rel="modulepreload" href="./ai.js?vujetv9fq7" />
-+<link rel="modulepreload" href="./ui.js?vujetv9fq7" />
-+<link rel="modulepreload" href="./forms.js?vujetv9fq7" />
-+<link rel="modulepreload" href="./screens.js?vujetv9fq7" />
-+<link rel="modulepreload" href="./ops.js?vujetv9fq7" />
-+<link rel="modulepreload" href="./chat.js?vujetv9fq7" />
++<link rel="modulepreload" href="./h.js?vzppv8330d" />
++<link rel="modulepreload" href="./lib.js?vzppv8330d" />
++<link rel="modulepreload" href="./i18n.js?vzppv8330d" />
++<link rel="modulepreload" href="./theme.js?vzppv8330d" />
++<link rel="modulepreload" href="./db.js?vzppv8330d" />
++<link rel="modulepreload" href="./ai.js?vzppv8330d" />
++<link rel="modulepreload" href="./ui.js?vzppv8330d" />
++<link rel="modulepreload" href="./forms.js?vzppv8330d" />
++<link rel="modulepreload" href="./screens.js?vzppv8330d" />
++<link rel="modulepreload" href="./ops.js?vzppv8330d" />
++<link rel="modulepreload" href="./chat.js?vzppv8330d" />
  <link rel="modulepreload" href="https://esm.sh/preact@10.24.3/es2022/preact.mjs" />
  <link rel="modulepreload" href="https://esm.sh/preact@10.24.3/es2022/hooks.mjs" />
  <link rel="modulepreload" href="https://esm.sh/htm@3.1.1" />
@@ -728,47 +778,47 @@ index 8eb2e8a..a7420e4 100644
  <div id="root"><div class="boot">Loading Casa OS…</div></div>
 -<script src="./config.js?vbzp75xsp3"></script>
 -<script type="module" src="./app.js?vbzp75xsp3"></script>
-+<script src="./config.js?vujetv9fq7"></script>
-+<script type="module" src="./app.js?vujetv9fq7"></script>
++<script src="./config.js?vzppv8330d"></script>
++<script type="module" src="./app.js?vzppv8330d"></script>
  </body>
  </html>
 diff --git a/site/ops.js b/site/ops.js
-index 424e511..f4009b4 100644
+index 424e511..4511960 100644
 --- a/site/ops.js
 +++ b/site/ops.js
 @@ -1,15 +1,15 @@
  // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
 -import { html } from './h.js?vbzp75xsp3';
-+import { html } from './h.js?vujetv9fq7';
++import { html } from './h.js?vzppv8330d';
  import { useState, useEffect } from 'preact/hooks';
 -import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?vbzp75xsp3';
 -import { shrinkImage } from './ai.js?vbzp75xsp3';
 -import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vbzp75xsp3';
-+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?vujetv9fq7';
-+import { shrinkImage } from './ai.js?vujetv9fq7';
-+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vujetv9fq7';
++import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS } from './lib.js?vzppv8330d';
++import { shrinkImage } from './ai.js?vzppv8330d';
++import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vzppv8330d';
  // the ONE test for "those nights are taken" and its question (forms.js uses this file too; each only calls the other from inside a function, so the order of loading does not matter)
 -import { clashesFor, ClashSheet } from './forms.js?vbzp75xsp3';
 -import { t } from './i18n.js?vbzp75xsp3';
 -import * as db from './db.js?vbzp75xsp3';
 -import { DepositSection } from './deposit-ui.js?vbzp75xsp3';
 -import { depositsOn } from './deposits.js?vbzp75xsp3';
-+import { clashesFor, ClashSheet } from './forms.js?vujetv9fq7';
-+import { t } from './i18n.js?vujetv9fq7';
-+import * as db from './db.js?vujetv9fq7';
-+import { DepositSection } from './deposit-ui.js?vujetv9fq7';
-+import { depositsOn } from './deposits.js?vujetv9fq7';
++import { clashesFor, ClashSheet } from './forms.js?vzppv8330d';
++import { t } from './i18n.js?vzppv8330d';
++import * as db from './db.js?vzppv8330d';
++import { DepositSection } from './deposit-ui.js?vzppv8330d';
++import { depositsOn } from './deposits.js?vzppv8330d';
  import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
  const plainErr = e => db.plainError(e);
  const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
 diff --git a/site/screens.js b/site/screens.js
-index b2da309..660ce72 100644
+index b2da309..8b5d84d 100644
 --- a/site/screens.js
 +++ b/site/screens.js
 @@ -1,13 +1,13 @@
  // Today, Calendar, To do, Accounts.
 -import { html } from './h.js?vbzp75xsp3';
-+import { html } from './h.js?vujetv9fq7';
++import { html } from './h.js?vzppv8330d';
  import { useState, useEffect, useRef } from 'preact/hooks';
 -import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vbzp75xsp3';
 -import { Chips, KpiRows, DateField, fitText } from './ui.js?vbzp75xsp3';
@@ -777,18 +827,18 @@ index b2da309..660ce72 100644
 -import { turnoverFor, stayBundle } from './ops.js?vbzp75xsp3';
 -import { t, tr } from './i18n.js?vbzp75xsp3';
 -import { DepositsCard, DepositAlerts } from './deposit-ui.js?vbzp75xsp3';
-+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vujetv9fq7';
-+import { Chips, KpiRows, DateField, fitText } from './ui.js?vujetv9fq7';
-+import { clashesFor, statusWord } from './forms.js?vujetv9fq7';
-+import * as db from './db.js?vujetv9fq7';
-+import { turnoverFor, stayBundle } from './ops.js?vujetv9fq7';
-+import { t, tr } from './i18n.js?vujetv9fq7';
-+import { DepositsCard, DepositAlerts } from './deposit-ui.js?vujetv9fq7';
++import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vzppv8330d';
++import { Chips, KpiRows, DateField, fitText } from './ui.js?vzppv8330d';
++import { clashesFor, statusWord } from './forms.js?vzppv8330d';
++import * as db from './db.js?vzppv8330d';
++import { turnoverFor, stayBundle } from './ops.js?vzppv8330d';
++import { t, tr } from './i18n.js?vzppv8330d';
++import { DepositsCard, DepositAlerts } from './deposit-ui.js?vzppv8330d';
  function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
  
  const live = list => list.filter(x => !x.deleted_at);
 diff --git a/site/settings2.js b/site/settings2.js
-index 25ae80f..248ffdd 100644
+index 25ae80f..4753588 100644
 --- a/site/settings2.js
 +++ b/site/settings2.js
 @@ -1,11 +1,11 @@
@@ -796,33 +846,33 @@ index 25ae80f..248ffdd 100644
  // These are the same tables the assistant reads (contacts, notes) and the usage log the Worker writes (ai_usage),
  // so what the owner sees here is exactly what the assistant works with. Shown once the migrations have run.
 -import { html } from './h.js?vbzp75xsp3';
-+import { html } from './h.js?vujetv9fq7';
++import { html } from './h.js?vzppv8330d';
  import { useState, useEffect } from 'preact/hooks';
 -import { Sheet, Chips, Field } from './ui.js?vbzp75xsp3';
 -import * as db from './db.js?vbzp75xsp3';
 -import { t } from './i18n.js?vbzp75xsp3';
-+import { Sheet, Chips, Field } from './ui.js?vujetv9fq7';
-+import * as db from './db.js?vujetv9fq7';
-+import { t } from './i18n.js?vujetv9fq7';
++import { Sheet, Chips, Field } from './ui.js?vzppv8330d';
++import * as db from './db.js?vzppv8330d';
++import { t } from './i18n.js?vzppv8330d';
  
  const KINDS = [['staff', 'Staff'], ['vendor', 'Supplier'], ['guest', 'Guest'], ['owner', 'Owner'], ['other', 'Other']];
  const kindLabel = k => k === 'agency' ? 'Agency' : (KINDS.find(x => x[0] === k) || ['', 'Other'])[1];
 diff --git a/site/ui.js b/site/ui.js
-index db2247a..e3d46e1 100644
+index db2247a..2184aa2 100644
 --- a/site/ui.js
 +++ b/site/ui.js
 @@ -1,7 +1,7 @@
  // Shared bits: sheets, chips, fields, confirm.
 -import { html } from './h.js?vbzp75xsp3';
-+import { html } from './h.js?vujetv9fq7';
++import { html } from './h.js?vzppv8330d';
  import { useState, useEffect } from 'preact/hooks';
 -import { today } from './lib.js?vbzp75xsp3';
-+import { today } from './lib.js?vujetv9fq7';
++import { today } from './lib.js?vzppv8330d';
  
  // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
  // A form half filled in must not vanish by a slip of the thumb; it is closed with its own button.
 diff --git a/site/voice.js b/site/voice.js
-index dd34d3c..61e4f32 100644
+index dd34d3c..74573bd 100644
 --- a/site/voice.js
 +++ b/site/voice.js
 @@ -2,8 +2,8 @@
@@ -831,8 +881,8 @@ index dd34d3c..61e4f32 100644
  import { useState, useEffect, useRef } from 'preact/hooks';
 -import * as ai from './ai.js?vbzp75xsp3';
 -import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vbzp75xsp3';
-+import * as ai from './ai.js?vujetv9fq7';
-+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vujetv9fq7';
++import * as ai from './ai.js?vzppv8330d';
++import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vzppv8330d';
  
  export const fmtClock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
  
@@ -994,8 +1044,172 @@ index ed5f508..f241a54 100644
    }
  });
  
+diff --git a/tests/deposit-scenarios-screen.test.mjs b/tests/deposit-scenarios-screen.test.mjs
+new file mode 100644
+index 0000000..8d645ad
+--- /dev/null
++++ b/tests/deposit-scenarios-screen.test.mjs
+@@ -0,0 +1,158 @@
++// The round-6 rows of the deposit table (tests/deposit-scenarios.test.mjs) that need the real chat screen AND the real
++// Worker: only the model is played; the Worker, the shared core and the chat screen are the real ones. They live in a
++// file of their own because the screen boots once per process, and the table's screen plays canned replies.
++//
++// Rule C (final 0 and 5 of the check of round 6, December 2026): money read with a new booking goes onto that
++// booking's stay only after its card is confirmed, and only when it names that booking's guest (or names nobody and no
++// stay). Money of another family carried over in the same reply never takes the new booking's key, and money of a stay
++// in the records stays that stay's money. The open card beside a question (a5s): a correction of the waiting booking
++// card replaces it, and the money read with it is asked again, never lost.
++import { test, after } from 'node:test';
++import assert from 'node:assert/strict';
++import { fakeNet, call, toolReply, settle } from './helpers/worker.mjs';
++import { bootApp, HOUSE, WS } from './helpers/app.mjs';
++
++const ROCA = '00000000-0000-4000-8000-0000000000c2', SOL = '00000000-0000-4000-8000-0000000000c3';
++const T = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
++const plus = n => { const d = new Date(T + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
++const D7 = { deposit_received_on: null, deposit_received_cents: null, deposit_method: null, deposit_returned_on: null, deposit_returned_cents: null, deposit_kept_cents: 0, deposit_kept_note: null };
++const stay = (id, guest, house, a, d, more) => Object.assign({ id, workspace_id: WS, house_id: house, guest_name: guest, status: 'confirmed', friend: false, agency_id: null, arrival: plus(a), departure: plus(d), rent_cents: 9600000, commission_bps: null, commission_cents: 0, deposit_cents: 2500000, payments: [], extras: [], deleted_at: null, source: 'manual', source_channel: 'direct', guest_count: 10 }, D7, more || {});
++const P = (kind, fields, extra) => Object.assign({ kind, reply: '', summary: '', done: true, confidence: 0.9, fields, field_sources: [], unresolved: [] }, extra || {});
++
++// ---------------------------------------------------------------- one screen, the real Worker behind it
++const script = [];
++const app = await bootApp({ tables: {
++  houses: [{ id: HOUSE, workspace_id: WS, name: 'Can Blau', short_name: 'Blau', accent: '#2F5D74', sort_order: 0, notes: null, photo_path: null },
++    { id: ROCA, workspace_id: WS, name: 'Can Roca', short_name: 'Roca', accent: '#7A4E2D', sort_order: 1, notes: null, photo_path: null },
++    { id: SOL, workspace_id: WS, name: 'Villa Sol', short_name: 'Sol', accent: '#9E4A63', sort_order: 2, notes: null, photo_path: null }],
++  bookings: [stay('b-k', 'Klein family', HOUSE, 45, 59),
++    stay('b-s', 'Smith family', HOUSE, 20, 34, { payments: [{ id: 'p-bal', label: 'Balance', amount: 5000000, due: plus(-2), received: null }] }),
++    stay('b-j', 'Jones family', SOL, 60, 74, { payments: [{ id: 'p-jbal', label: 'Balance', amount: 5000000, due: plus(-2), received: null }] }),
++    stay('b-r', 'Rossi family', ROCA, 45, 59),
++    stay('b-old', 'Garcia family', HOUSE, -100, -90)] },
++intake: async b => {
++  const siteFetch = globalThis.fetch;
++  const net = fakeNet({ model: mb => { const name = mb && mb.tools && mb.tools[0] && mb.tools[0].name; if (name !== 'file_record') return toolReply({ candidates: [], digest: '', open_threads: [] }); const n = script.shift(); if (!n) throw new Error('the model was called with nothing played'); return toolReply(n); } });
++  const workerFetch = globalThis.fetch;
++  globalThis.fetch = (input, init) => { const url = typeof input === 'string' ? input : input.url; return /^https:\/\/(sb\.test|api\.anthropic\.com|generativelanguage)/.test(url) ? workerFetch(input, init) : siteFetch(input, init); };
++  try { const r = await call('/ai/intake', b); await settle(); return r.status === 200 ? r.json : { __status: r.status, body: r.json }; } finally { net.restore(); globalThis.fetch = siteFetch; }
++} });
++after(() => app.close());
++
++const chips = () => app.$$('.chips button.chip').map(x => (x.textContent || '').trim());
++const text = c => (c ? c.textContent : '').replace(/\s+/g, ' ');
++const lastSaid = () => app.bubbles().slice(-1)[0] || '';
++async function say(words, ...models) { script.push(...models); const n = app.log.intake.length; await app.send(words); await app.until(() => app.log.intake.length > n, 'the message to reach the Worker'); await app.idle(); await app.sleep(80); }
++async function photo(name, ...models) { script.push(...models); const n = app.log.intake.length; await app.attach(new app.win.File([new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52])], name, { type: 'application/pdf' })); await app.until(() => app.log.intake.length > n, 'the photo to reach the Worker'); await app.idle(); await app.sleep(80); }
++async function tap(re) { const b = await app.until(() => app.$$('.chips button.chip').find(x => re.test((x.textContent || '').trim())), 'the answer ' + re); const n = app.log.intake.length; app.click(b); await app.until(() => app.log.intake.length > n, 'the answer to reach the Worker'); await app.idle(); await app.sleep(80); }
++async function confirm(c) { const b = app.cardButton(c, /^Confirm/); if (b) { app.click(b); await app.sleep(300); } }
++const stays = guest => app.db.bookings.filter(b => b.guest_name === guest && b.source !== 'income' && !b.deleted_at);
++const newStay = guest => stays(guest).find(b => !b.id.startsWith('b-'));
++const loose = () => app.db.bookings.filter(b => b.source === 'income' && !b.deleted_at).map(b => [b.guest_name, b.rent_cents]);
++const isBk = (c, guest) => /^Booking/.test(text(c).trim()) && text(c).includes(guest);
++const st = b => b && { held: b.deposit_received_cents, lines: (b.payments || []).map(p => [p.label, p.amount, p.received]), rent: b.rent_cents };
++
++// each row: a clean conversation, and only the cards it made. (His words name no villa: a booking typed with no villa takes
++// the villa of an earlier message of the chat, so the villa the model reads is the one given.)
++let screen = Promise.resolve();
++function row(id, fn) {
++  test(id, () => { const r = screen.then(async () => {
++    script.length = 0;
++    const before = new Set(app.cards());
++    const mine = () => app.cards().filter(c => !before.has(c));
++    const confirmBooking = async guest => { const c = mine().find(x => isBk(x, guest) && app.cardButton(x, /^Confirm/)); if (!c) return false; const n = stays(guest).length; await confirm(c); await app.until(() => stays(guest).length > n, 'the new stay of ' + guest); await app.sleep(200); return true; };
++    const confirmMoney = async () => { for (const c of mine()) { if (/^Booking/.test(text(c).trim()) || !app.cardButton(c, /^Confirm/)) continue; await confirm(c); await app.sleep(150); } };
++    // he answers "rent, or the security deposit?" (Security deposit for the 25,000, Rent for a share of the rent) and
++    // "Through an agency, or direct?" (Direct), so the screen gets to its cards
++    const answerAll = async () => { for (let i = 0; i < 8; i++) { const ch = chips(); if (ch.includes('Direct')) { script.push(P('answer', {})); await tap(/^Direct$/); continue; } if (ch.includes('Rent') && ch.includes('Security deposit')) { await tap(/25,000/.test(lastSaid()) ? /^Security deposit$/ : /^Rent$/); continue; } break; } };
++    const settleAll = async () => { await answerAll(); for (let i = 0; i < 3; i++) { await confirmMoney(); await answerAll(); } };
++    try { return await fn({ mine, confirmBooking, confirmMoney, answerAll, settleAll }); }
++    finally {
++      // what is left open is dropped ("Forget it" needs no model while a conversation is open)
++      for (const c of mine()) { const b = app.cardButton(c, /^Discard$/); if (b) { app.click(b); await app.sleep(60); } }
++      script.push(P('answer', {}, { reply: 'OK.' })); await say('Forget it'); script.length = 0;
++    }
++  }); screen = r.catch(() => {}); return r.then(v => assert.ok(v === true, String(v))); });
++}
++
++const booking = (guest, house, a, d, rent, more) => Object.assign({ guest_name: guest, arrival: plus(a), departure: plus(d), rent, source_channel: 'direct', status: 'confirmed', guest_count: 8 }, house ? { house_id: house } : {}, more || {});
++const moneyOf = (guest, rent, dep) => [{ kind: 'record_payment', summary: 'Received ' + rent.toLocaleString('en') + ' · ' + guest, fields: { guest_name: guest, amount: rent, date: plus(-2), method: 'transfer', payment_label: 'Deposit' } }]
++  .concat(dep ? [{ kind: 'security_deposit', summary: 'Security deposit ' + dep.toLocaleString('en') + ' received · ' + guest, fields: { guest_name: guest, deposit_step: 'received', amount: dep, date: plus(-2), method: 'transfer' } }] : []);
++
++// final 0 (x1s): a typed new booking with no villa ("Which villa?" open; its 18,000 of rent and its 25,000 security
++// deposit waiting), then ANOTHER family's new booking typed before he answers (with their own 10,000, or not). He
++// confirms that booking and every money card. Nothing of the first family's money lands on the second family's stay,
++// and nothing is written as money of no stay.
++for (const [lg, v, g, r, k] of [['en', 'plain', 'Galindo family', 'Rinaldi family', 0], ['en', 'money', 'Gomez family', 'Romano family', 20], ['es', 'money', 'Guzman family', 'Russo family', 40]])
++  row('r6-f0 screen ' + lg + ' ' + v + ': the ' + g + '\'s money waiting while their booking is asked never goes onto the ' + r + '\'s new stay', async R => {
++    const G = lg === 'es' ? `Nueva reserva: la familia ${g.split(' ')[0]}, del ${plus(250 + k)} al ${plus(257 + k)}, alquiler 60.000, directa. Pagaron 18.000 del alquiler y la fianza de 25.000 por transferencia hace dos días.` : `New booking: the ${g}, ${plus(250 + k)} to ${plus(257 + k)}, rent 60,000, direct. They paid 18,000 of the rent and the 25,000 security deposit by transfer two days ago.`;
++    const Rw = (lg === 'es' ? `Otra reserva nueva: la familia ${r.split(' ')[0]}, del ${plus(270 + k)} al ${plus(277 + k)}, alquiler 40.000, directa.` : `Also a new booking: the ${r}, ${plus(270 + k)} to ${plus(277 + k)}, rent 40,000, direct.`) + (v === 'money' ? ' (10,000 received)' : '');
++    await say(G, P('create_booking', booking(g, null, 250 + k, 257 + k, 60000, { deposit: 25000, guest_count: 10 }), { extra_proposals: moneyOf(g, 18000, 25000) }));
++    if (!chips().includes('Sol')) return 'the villa was not asked: ' + JSON.stringify({ chips: chips(), last: lastSaid() });
++    await say(Rw, P('create_booking', booking(r, ROCA, 270 + k, 277 + k, 40000), v === 'money' ? { extra_proposals: moneyOf(r, 10000) } : {}));
++    await R.answerAll(); await R.confirmBooking(r); await R.settleAll();
++    const ro = newStay(r);
++    const ok = !!ro && ro.deposit_received_cents == null && !(ro.payments || []).some(p => p.amount === 1800000) && !loose().some(x => x[0] === g) && !newStay(g);
++    return ok || JSON.stringify({ other: st(ro), first: st(newStay(g)), loose: loose(), cards: R.mine().map(c => text(c).slice(0, 80)) });
++  });
++// final 0, photo (x9s): the first family's booking confirmation photographed with no villa, then the other family's
++// booking with their own 10,000 (photographed or typed). He confirms the other booking and every money card, then
++// answers the first family's villa when it comes back and confirms the rest. The other family holds only their own
++// money; the first family's ends on their own new stay or is not written; no money of no stay.
++for (const [m, g, r, k] of [['photo', 'Garrido family', 'Ricci family', 60], ['typed', 'Gallego family', 'Rocca family', 80]])
++  row('r6-f0 screen photo then ' + m + ': the ' + r + ' hold none of the ' + g + '\'s money; the ' + g + '\'s goes onto their own new stay or nowhere', async R => {
++    await photo(g.split(' ')[0].toLowerCase() + '.pdf', P('create_booking', booking(g, null, 250 + k, 257 + k, 60000, { deposit: 25000, guest_count: 10 }), { extra_proposals: moneyOf(g, 18000, 25000) }));
++    const rm = P('create_booking', booking(r, ROCA, 270 + k, 277 + k, 40000), { extra_proposals: moneyOf(r, 10000) });
++    if (m === 'photo') await photo(r.split(' ')[0].toLowerCase() + '.pdf', rm); else await say(`Also a new booking: the ${r}, ${plus(270 + k)} to ${plus(277 + k)}, rent 40,000, direct, 10,000 received yesterday.`, rm);
++    await R.answerAll(); await R.confirmBooking(r); await R.settleAll();
++    if (chips().includes('Sol')) { script.push(P('answer', {})); await tap(/^Sol$/); }
++    await R.answerAll(); await R.confirmBooking(g); await R.settleAll();
++    const ro = newStay(r), ga = newStay(g);
++    const ok = !!ro && ro.deposit_received_cents == null && !(ro.payments || []).some(p => p.amount === 1800000) && !loose().some(x => x[0] === g || x[0] === r) && (!ga || ga.deposit_received_cents == null || ga.deposit_received_cents === 2500000);
++    return ok || JSON.stringify({ other: st(ro), first: st(ga), loose: loose() });
++  });
++// final 5 (x8s): in one typed message a new booking and the balance (and the security deposit) of a family already in
++// the records, given by that family's stay alone. Written on that family's stay; never on the new booking's stay.
++for (const [v, nw, fam, id, line] of [['rp', 'Moretti family', 'Smiths', 'b-s', 'p-bal'], ['sd', 'Conti family', 'Joneses', 'b-j', 'p-jbal']])
++  row('r6-f5 screen ' + v + ': the ' + fam + '\' money given with the ' + nw + '\'s new booking goes onto the ' + fam + '\' stay, never the new one', async R => {
++    const k = v === 'rp' ? 100 : 120, y = plus(-1);
++    const extra = [{ kind: 'record_payment', summary: 'Balance 50,000 received', fields: { booking_id: id, amount: 50000, date: y, method: 'transfer', payment_label: 'Balance' } }].concat(v === 'sd' ? [{ kind: 'security_deposit', summary: 'Security deposit 25,000 received', fields: { booking_id: id, deposit_step: 'received', amount: 25000, date: y, method: 'transfer' } }] : []);
++    await say(`New booking: the ${nw}, ${plus(270 + k)} to ${plus(277 + k)}, rent 40,000, direct. And the ${fam} paid their balance, 50,000, yesterday.` + (v === 'sd' ? ' + 25,000 security deposit.' : ''), P('create_booking', booking(nw, ROCA, 270 + k, 277 + k, 40000), { extra_proposals: extra }));
++    await R.answerAll(); await R.confirmBooking(nw); await R.settleAll();
++    const n = newStay(nw), s = app.db.bookings.find(b => b.id === id);
++    const ok = !!n && n.deposit_received_cents == null && !(n.payments || []).some(p => p.received) && (s.payments || []).some(p => p.id === line && p.received) && (v === 'rp' || s.deposit_received_cents === 2500000) && !loose().length;
++    return ok || JSON.stringify({ fresh: st(n), theirs: st(s), loose: loose() });
++  });
++// a5s: a photographed new booking with its 25,000 security deposit received asked "rent, or the security deposit?"; he
++// corrects the rent before confirming. One booking card (65,000) replaces the waiting one and the question comes again;
++// the 25,000 tapped as the security deposit goes onto the new stay, never onto the family's stay that left months ago.
++for (const [o, g, k] of [['none', 'Navarro family', 140], ['past', 'Garcia family', 160]])
++  row('r6-card screen ' + o + ': "The rent is 65,000, not 60,000" replaces the waiting booking card; the 25,000 is asked again and goes onto the new stay', async R => {
++    const bf = booking(g, SOL, 250 + k, 257 + k, 60000, { deposit: 25000, guest_count: 10 });
++    await photo('confirmation.pdf', P('create_booking', bf, { extra_proposals: moneyOf(g, 18000, 25000).slice(1) }));
++    const asked1 = chips().includes('Security deposit') && /25,000 € rent, or the security deposit\?/.test(lastSaid());
++    await say('The rent is 65,000, not 60,000', P('create_booking', Object.assign({}, bf, { rent: 65000 }), { revises_draft: true }));
++    const bks = R.mine().filter(c => isBk(c, g)), asked2 = chips().includes('Security deposit') && /25,000 € rent, or the security deposit\?/.test(lastSaid());
++    if (!(asked1 && asked2 && bks.length === 1 && /65000/.test(text(bks[0])))) return JSON.stringify({ asked1, asked2, cards: R.mine().map(c => text(c).slice(0, 90)), last: lastSaid() });
++    await R.confirmBooking(g); await tap(/^Security deposit$/); await R.confirmMoney();
++    const nw = newStay(g), old = app.db.bookings.find(b => b.id === 'b-old');
++    const ok = !!nw && nw.rent_cents === 6500000 && nw.deposit_received_cents === 2500000 && old.deposit_received_cents == null && stays(g).filter(b => !b.id.startsWith('b-')).length === 1;
++    return ok || JSON.stringify({ fresh: st(nw), old: st(old) });
++  });
++// rule B for money still to be asked rent or security deposit (check of round 6): a photographed "SECURITY DEPOSIT" slip of
++// no stay asks "Which stay?". He types another family's payment instead: that payment is its own (asked rent or security
++// deposit, as the slip's question was open), and the slip's "Which stay?" is asked again after it; the typed payment took
++// the slip's place and the slip was lost. Rossi tapped and Security deposit tapped: the slip is the Rossis' deposit.
++row('r6-slip screen: a deposit slip waiting for "Which stay?" is never lost to his typed payment of another family', async R => {
++  await photo('slip.pdf', P('security_deposit', { deposit_step: 'received', amount: 25000, date: plus(-1), method: 'transfer', guest_name: 'TRF 448821 IBAN ES12', reference: 'SECURITY DEPOSIT' }, { summary: 'Security deposit 25,000 received' }));
++  if (!chips().some(x => /^Rossi family/.test(x))) return 'the slip did not ask which stay: ' + JSON.stringify({ chips: chips(), last: lastSaid() });
++  await say('The Kleins paid 30,000 of the rent by transfer', P('record_payment', { booking_id: 'b-k', guest_name: 'Klein family', amount: 30000, date: plus(-1), method: 'transfer', payment_label: 'Balance' }));
++  if (chips().includes('Rent')) await tap(/^Rent$/);
++  if (!chips().some(x => /^Rossi family/.test(x))) return 'the slip\'s "Which stay?" was not asked again: ' + JSON.stringify({ chips: chips(), last: lastSaid() });
++  script.push(P('answer', {})); await tap(/^Rossi family/);
++  await tap(/^Security deposit$/);
++  await R.confirmMoney();
++  const k = app.db.bookings.find(b => b.id === 'b-k'), r = app.db.bookings.find(b => b.id === 'b-r');
++  const ok = r.deposit_received_cents === 2500000 && !(r.payments || []).length && (k.payments || []).some(p => p.amount === 3000000 && p.received) && k.deposit_received_cents == null && !loose().length;
++  return ok || JSON.stringify({ klein: st(k), rossi: st(r), loose: loose() });
++});
 diff --git a/tests/deposit-scenarios.test.mjs b/tests/deposit-scenarios.test.mjs
-index c3622fc..494f17a 100644
+index c3622fc..154fd43 100644
 --- a/tests/deposit-scenarios.test.mjs
 +++ b/tests/deposit-scenarios.test.mjs
 @@ -48,6 +48,11 @@ const DEP = (want, noQ) => ({ j }) => j.proposal.kind === 'security_deposit' &&
@@ -1204,7 +1418,7 @@ index c3622fc..494f17a 100644
  
  // ---------------------------------------------------------------- the chat screen: Undo, Put it back, kept as text
  const T = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-@@ -581,6 +756,115 @@ X('fr-w1-app his own expense is its own card, then "Why was part of it kept?" ag
+@@ -581,6 +756,356 @@ X('fr-w1-app his own expense is its own card, then "Why was part of it kept?" ag
    const sentState = app.log.intake[app.log.intake.length - 1].state;
    return (sentState && sentState.field === 'kept_note') || JSON.stringify(sentState);
  }));
@@ -1317,11 +1531,252 @@ index c3622fc..494f17a 100644
 +    return (none && onNew(app, g)) || JSON.stringify({ none, t1, after: state(app, g) });
 +  }));
 +}
++
++// ---------------------------------------------------------------- round 6 (December 2026): ask, never guess
++// The eight blocking items of the final check of round 6. Rule A: money received is the security deposit without a
++// question only when his own words say so, and rent without a question only when nothing speaks of a deposit (his words,
++// the document, the model's label), the figure is not the agreed security deposit and the app's open question is not
++// about this stay's security deposit; every other case asks "Is the X € rent, or the security deposit?". Rule B: an open
++// "Which stay?" of a deposit is answered by a tap or by a stay's name alone; any other reply is a message of its own and
++// the question comes again after it. Rule C: money read with a new booking goes onto that booking's stay only, never
++// onto another family's stay, never as money of no stay.
++{
++  const DOC = 'Here is a photo or PDF of a document. It may be an invoice or receipt, a booking confirmation or contract, proof of a payment I received, or something else. Work out which it is and read every field. Villa, when the document does not name one: ask me.';
++  const photoBody = (lang, recs, msgs, more) => { const b = intakeBody(DOC, Object.assign({ context: ctxWith(recs, { language: lang, today: '2026-12-03' }), messages: (msgs || []).concat([{ role: 'user', text: DOC }]) }, more || {})); b.image = { mime: 'application/pdf', data: 'JVBERi0xLjQ=' }; return b; };
++  const finishedDep = ({ j }) => props(j).some(p => p.kind === 'security_deposit' && p.done && !p.question);
++  // final 1: a RENT payment whose reference also prints "caution" / "borg" on its own, with rent words no list held, or a
++  // single transfer of the stay and the deposit together: asked, never a finished security deposit card (and, the
++  // document speaking of a deposit, never a rent card without his answer)
++  for (const [lang, payer, guest, ref, label, amount] of [
++    ['French', 'M DUPONT JEAN', 'Dupont family', 'VIR SEPA ARRHES SEJOUR VILLA BLAU CAUTION PAR CHEQUE', 'Deposit', 28800], ['French', 'M DUPONT JEAN', 'Dupont family', 'ARRHES LOCATION VILLA BLAU AOUT CAUTION SUR PLACE', 'Deposit', 28800],
++    ['French', 'M DUPONT JEAN', 'Dupont family', 'PREMIER VERSEMENT LOCATION VILLA BLAU CAUTION PAR CHEQUE', 'Deposit', 28800], ['French', 'M DUPONT JEAN', 'Dupont family', 'VIR SEPA SEJOUR VILLA BLAU 12-26/08 CAUTION EN ESPECES', null, 50000],
++    ['French', 'M DUPONT JEAN', 'Dupont family', 'LOCATION VILLA BLAU - CAUTION REGLEE PAR CARTE', null, 50000], ['Dutch', 'JANSEN PIETER', 'Jansen family', 'VOORSCHOT VERBLIJF VILLA BLAU BORG CONTANT', 'Deposit', 28800],
++    ['Dutch', 'JANSEN PIETER', 'Jansen family', 'EERSTE TERMIJN VAKANTIEWONING BLAU BORG TER PLAATSE', 'Deposit', 28800], ['Dutch', 'JANSEN PIETER', 'Jansen family', 'BOEKING 2026-118 VILLA BLAU BORG PER PIN BIJ SLEUTELOVERDRACHT', null, 50000],
++    ['Dutch', 'JANSEN PIETER', 'Jansen family', 'VERBLIJF VILLA BLAU AUGUSTUS - BORG CONTANT', null, 50000], ['French', 'M DUPONT JEAN', 'Dupont family', 'VIR SEPA SEJOUR VILLA BLAU + CAUTION', null, 75000],
++    ['Dutch', 'JANSEN PIETER', 'Jansen family', 'VERBLIJF VILLA BLAU + BORG', null, 75000]])
++    for (const summary of ['Transfer from ' + payer, 'Bank transfer advice', '', lang === 'French' ? 'Virement reçu de ' + payer + ' : ' + amount.toLocaleString('fr') + ',00 EUR' : 'Overboeking van ' + payer + ', EUR ' + amount.toLocaleString('nl') + ',00'])
++      X('r6-f1 ' + lang + ' ' + JSON.stringify(ref) + ' (' + (label || 'no label') + ', ' + amount + ') summary ' + JSON.stringify(summary) + ': asked, never a security deposit card', async () => {
++        const recs = [sent('s1', guest, '2026-12-20', '2027-01-03', { rent: 96000 }), sent('s2', 'Rossi family', '2027-01-05', '2027-01-19')];
++        const res = await worker(photoBody(lang, recs), P('record_payment', Object.assign({ booking_id: 's1', guest_name: payer, amount, date: '2026-12-02', method: 'transfer', reference: ref }, label ? { payment_label: label } : {}), { summary }));
++        return (KIND_ASK({ amount, booking_id: 's1' })(res) && !props(res.j).some(p => p.kind === 'security_deposit')) || show(res.j);
++      });
++  // ...and the booking confirmation of a NEW stay whose 18,000 received prints how the deposit is paid
++  for (const [lang, guest, extra] of [['French', 'Dupont family', { description: 'Arrhes reçues. Caution par chèque' }], ['French', 'Dupont family', { description: 'Arrhes 18 000 € reçues - caution sur place' }], ['French', 'Dupont family', { reference: 'CONTRAT 2027-114 CAUTION PAR CHEQUE' }],
++    ['French', 'Dupont family', { description: 'Premier versement reçu, caution en espèces' }], ['Dutch', 'Jansen family', { description: 'Voorschot ontvangen, borg contant' }], ['Dutch', 'Jansen family', { description: 'Eerste termijn ontvangen - borg ter plaatse' }], ['Dutch', 'Jansen family', { reference: 'BOEKING 2027-114 BORG CONTANT' }]])
++    for (const summary of ['', lang === 'French' ? 'Arrhes reçues' : 'Voorschot ontvangen'])
++      X('r6-f1 ' + lang + ' booking confirmation, 18,000 received with ' + JSON.stringify(extra) + ' summary ' + JSON.stringify(summary) + ': the 18,000 asked, never a security deposit card', async () => {
++        const model = P('create_booking', { guest_name: guest, house_id: 'h1', arrival: '2027-08-11', departure: '2027-08-18', rent: 60000, deposit: 25000, source_channel: 'direct', status: 'confirmed', guest_count: 10 }, { summary: 'Booking ' + guest, extra_proposals: [{ kind: 'record_payment', summary, fields: Object.assign({ guest_name: guest, amount: 18000, date: '2026-11-20', method: 'transfer', payment_label: 'Deposit' }, extra) }] });
++        const res = await worker(photoBody(lang, [sent('s9', 'Rossi family', '2027-01-05', '2027-01-19')]), model);
++        return (!props(res.j).some(p => p.kind === 'security_deposit') && KIND_ASK({ amount: 18000, booking_id: v => !v })(res) && res.j.proposal.for_new_stay === true && props(res.j).some(p => p.kind === 'create_booking')) || show(res.j);
++      });
++}
++{
++  // final 2: "Which stay?" of an arrived security deposit answered with the word for the rental, or with the rent paid
++  // before in the past tense: more than a stay's name, so a message of its own. The model's money for the family is
++  // asked (rent, or the security deposit?) and the deposit's "Which stay?" waits behind it; never a finished rent card.
++  const recs = [sent('s1', 'Smith family', '2026-12-20', '2027-01-03'), sent('s2', 'Rossi family', '2027-01-05', '2027-01-19', { rent: 100000, payments: [{ id: 'p-bal', label: 'Balance', amount: 50000, due: '2026-12-10', received: null }] })];
++  const slip = { deposit_step: 'received', amount: 25000, date: '2026-11-28', method: 'transfer', guest_name: 'TRF 448821 IBAN ES12', reference: 'SECURITY DEPOSIT' };
++  const typed = { deposit_step: 'received', amount: 25000, method: 'transfer' };
++  const opens = {
++    photo: { open: { state: { mode: 'gathering', kind: 'security_deposit', draft: slip, asked: ['booking_id'], skipped: [], field: 'booking_id', lastQuestion: 'Which stay?', questions: 1, doc: true } }, msgs: [{ role: 'user', text: '(sent a photo of an invoice)' }, { role: 'assistant', text: 'Which stay?' }] },
++    typed: { open: { state: { mode: 'gathering', kind: 'security_deposit', draft: typed, asked: ['booking_id'], skipped: [], field: 'booking_id', lastQuestion: 'Which stay?', questions: 1 } }, msgs: [{ role: 'user', text: 'A security deposit came in, 25,000 by transfer' }, { role: 'assistant', text: 'Which stay?' }] } };
++  for (const [lang, said] of [['English', 'The Smiths — the December rental at Blau'], ['Spanish', 'Los Smith, los del alquiler de diciembre'], ['Dutch', 'Familie Smith, borg van de huur in december'],
++    ['English', 'The Smiths — their rent was paid in October'], ['Spanish', 'Los Smith, el alquiler lo pagaron en octubre'], ['French', 'Les Smith, le loyer a été payé en octobre'], ['German', 'Familie Smith, die Miete wurde im Oktober bezahlt'], ['Dutch', 'De Smiths, de huur is in oktober betaald']])
++    for (const [how, o] of Object.entries(opens))
++      W('r6-f2-' + how + ' ' + JSON.stringify(said) + ' to "Which stay?" is a message of its own: asked (rent, or the security deposit?), "Which stay?" waits; never a rent card', { recs, lang, open: o.open, msgs: o.msgs, said, model: P('record_payment', { booking_id: 's1', guest_name: 'Smith family', amount: 25000, method: 'transfer' }) },
++        x => KIND_ASK({ amount: 25000, booking_id: 's1' })(x) && DEP_WAITS('booking_id', { amount: 25000, booking_id: v => !v })(x));
++  // ...and the stay's name alone answers it: the deposit card on that stay
++  for (const [lang, said] of [['English', 'The Smiths'], ['Spanish', 'Los Smith'], ['Dutch', 'Familie Smith'], ['English', "It's the Smiths, please"]])
++    for (const [how, o] of Object.entries(opens))
++      W('r6-f2-' + how + ' ' + JSON.stringify(said) + ' to "Which stay?" answers it: the deposit card on the Smiths', { recs, lang, open: o.open, msgs: o.msgs, said, model: P('record_payment', { booking_id: 's1', guest_name: 'Smith family', amount: 25000, method: 'transfer' }) },
++        x => DEP({ booking_id: 's1', amount: 25000 })(x) && !props(x.j).some(p => p.kind === 'record_payment'));
++}
++{
++  // final 3: after "Tell me when it arrives." about the Smiths' security deposit, their bank advice "DEPOSIT" of 28,800,
++  // exactly their open rent line (the agreed security deposit is 25,000): asked, never a finished security deposit
++  const LG = [['English', 'DEPOSIT VILLA BLAU', 'The Smiths will send their security deposit tomorrow'], ['Spanish', 'DEPOSITO VILLA BLAU', 'Los Smith mandan la fianza mañana'], ['French', 'DEPOT VILLA BLAU', 'Les Smith envoient la caution demain'], ['German', 'DEPOSIT VILLA BLAU', 'Die Smiths schicken die Kaution morgen'], ['Dutch', 'DEPOSIT VILLA BLAU', 'De Smiths sturen de borg morgen']];
++  const DOC = 'Here is a photo or PDF of a document. It may be an invoice or receipt, a booking confirmation or contract, proof of a payment I received, or something else. Work out which it is and read every field. Villa, when the document does not name one: ask me.';
++  for (const [lang, ref, said] of LG)
++    for (const summary of ['Deposit of 28,800 received from SMITH JOHN', 'Transfer from SMITH JOHN'])
++      X('r6-f3 ' + lang + ' DEPOSIT 28,800 (the open rent line) after "Tell me when it arrives." summary ' + JSON.stringify(summary) + ': asked, never a finished security deposit', async () => {
++        const recs = [sent('s1', 'Smith family', '2026-12-20', '2027-01-03', { rent: 96000, payments: [{ id: 'p1', label: 'Deposit', amount: 28800, due: '2026-12-01', received: null }, { id: 'p2', label: 'Balance', amount: 67200, due: '2026-12-15', received: null }] }), sent('s2', 'Rossi family', '2027-01-05', '2027-01-19')];
++        const b = intakeBody(DOC, { context: ctxWith(recs, { language: lang, today: '2026-12-03' }), messages: [{ role: 'user', text: said }, { role: 'assistant', text: core.S(lang, 'dep_not_rent') + ' ' + core.S(lang, 'dep_when') }, { role: 'user', text: DOC }] });
++        b.image = { mime: 'application/pdf', data: 'JVBERi0xLjQ=' };
++        const res = await worker(b, P('record_payment', { booking_id: 's1', guest_name: 'SMITH JOHN', amount: 28800, date: '2026-12-02', method: 'transfer', reference: ref, payment_label: 'Deposit' }, { summary }));
++        return KIND_ASK({ amount: 28800, booking_id: 's1' })(res) || show(res.j);
++      });
++}
++{
++  // final 4: "Which stay?" of an arrived security deposit answered with a figure only, naming no family; the model fills
++  // in a family's stay on its own. No stay is taken: his money is asked (rent, or the security deposit?) with no stay,
++  // and the deposit's "Which stay?" waits behind it
++  const recs = [sent('s1', 'Smith family', '2026-12-20', '2027-01-03'), sent('s2', 'Rossi family', '2027-01-05', '2027-01-19')];
++  const slip = { deposit_step: 'received', amount: 25000, date: '2026-11-28', method: 'transfer', guest_name: 'TRF 448821 IBAN ES12', reference: 'SECURITY DEPOSIT' };
++  const typed = { deposit_step: 'received', amount: 25000, method: 'transfer' };
++  const opens = {
++    photo: { open: { state: { mode: 'gathering', kind: 'security_deposit', draft: slip, asked: ['booking_id'], skipped: [], field: 'booking_id', lastQuestion: 'Which stay?', questions: 1, doc: true } }, msgs: [{ role: 'user', text: '(sent a photo of an invoice)' }, { role: 'assistant', text: 'Which stay?' }] },
++    typed: { open: { state: { mode: 'gathering', kind: 'security_deposit', draft: typed, asked: ['booking_id'], skipped: [], field: 'booking_id', lastQuestion: 'Which stay?', questions: 1 } }, msgs: [{ role: 'user', text: 'A security deposit came in, 25,000 by transfer' }, { role: 'assistant', text: 'Which stay?' }] } };
++  for (const [lang, said] of [['English', 'Only 20,000 arrived, the rest comes later'], ['Spanish', 'Solo llegaron 20.000, el resto llega después'], ['French', 'Seulement 20 000 sont arrivés, le reste suit'], ['German', 'Nur 20.000 sind angekommen, der Rest kommt später'], ['Dutch', 'Maar 20.000 is binnengekomen, de rest komt later']])
++    for (const [how, o] of Object.entries(opens))
++      for (const bid of ['s1', 's2'])
++        W('r6-f4-' + how + ' ' + JSON.stringify(said) + ' to "Which stay?", the model filling in ' + bid + ': no stay taken, asked, "Which stay?" waits', { recs, lang, open: o.open, msgs: o.msgs, said, model: P('record_payment', { booking_id: bid, amount: 20000, method: 'transfer' }) },
++          x => !props(x.j).some(p => p.fields.booking_id === bid) && !(x.j.state && x.j.state.draft && x.j.state.draft.booking_id) && KIND_ASK({ amount: 20000, booking_id: v => !v })(x) && DEP_WAITS('booking_id', { booking_id: v => !v })(x));
++}
++{
++  // final 5: in one typed message a new booking (the Rossis) and money of a family already in the records, given by its
++  // booking_id alone: that stay's money, never for the new booking's stay (no for_new_stay, its booking_id kept)
++  const recs = [sent('s1', 'Smith family', '2026-12-20', '2027-01-03', { rent: 100000, payments: [{ id: 'p-bal', label: 'Balance', amount: 50000, due: '2026-12-01', received: null }] })];
++  const booking = { guest_name: 'Rossi family', house_id: 'h1', arrival: '2027-08-11', departure: '2027-08-18', rent: 40000, source_channel: 'direct', status: 'confirmed', guest_count: 8 };
++  for (const [lang, said] of [['English', 'New booking: the Rossi family at Can Blau, 11 to 18 August, rent 40,000, direct. And the Smiths paid their balance, 50,000, yesterday.'], ['Spanish', 'Nueva reserva: la familia Rossi en Can Blau, del 11 al 18 de agosto, alquiler 40.000, directa. Y los Smith pagaron el saldo, 50.000, ayer.'],
++    ['French', 'Nouvelle réservation : la famille Rossi à Can Blau, du 11 au 18 août, loyer 40 000, en direct. Et les Smith ont payé le solde, 50 000, hier.'], ['German', 'Neue Buchung: Familie Rossi in Can Blau, 11. bis 18. August, Miete 40.000, direkt. Und die Smiths haben gestern die Restzahlung von 50.000 bezahlt.'],
++    ['Dutch', 'Nieuwe boeking: familie Rossi in Can Blau, 11 tot 18 augustus, huur 40.000, direct. En de Smiths hebben gisteren het restant van 50.000 betaald.']])
++    for (const v of ['rp', 'sd']) {
++      const extra = [{ kind: 'record_payment', summary: 'Balance 50,000 received', fields: { booking_id: 's1', amount: 50000, date: '2026-12-02', method: 'transfer', payment_label: 'Balance' } }].concat(v === 'sd' ? [{ kind: 'security_deposit', summary: 'Security deposit 25,000 received', fields: { booking_id: 's1', deposit_step: 'received', amount: 25000, date: '2026-12-02', method: 'transfer' } }] : []);
++      W('r6-f5 ' + lang + ' ' + v + ': the Smiths\' money given with the Rossis\' new booking stays the Smiths\' (their booking_id, never for the new stay)', { recs, lang, said: said + (v === 'sd' ? ' + 25,000 security deposit.' : ''), model: P('create_booking', booking, { extra_proposals: extra }) },
++        ({ j }) => { const money = props(j).filter(p => p.kind === 'record_payment' || p.kind === 'security_deposit'), pend = (j.state && Array.isArray(j.state.pending) ? j.state.pending : []).map(x => x && x.proposal).filter(Boolean); const all = money.concat(pend.filter(p => p.kind === 'record_payment' || p.kind === 'security_deposit')); return all.length === extra.length && all.every(p => p.fields.booking_id === 's1' && !p.for_new_stay); });
++    }
++}
++{
++  // final 6: the Jansens' "BORG VILLA BLAU" slip while ANOTHER stay belongs to a family called Borg: their security
++  // deposit or asked, never a rent line
++  for (const borg of [true, false])
++    for (const ag of [0, 2000000])
++      for (const how of ['rp', 'rpn'])
++        for (const summary of ['Transfer from JANSEN PIETER', 'Deposit of 25,000 received from JANSEN PIETER'])
++          X('r6-f6 ' + (borg ? 'a Borg family stays at Roca' : 'no Borg stay') + ', agreed ' + ag / 100 + ', ' + how + ', summary ' + JSON.stringify(summary) + ': "BORG VILLA BLAU" is asked or the security deposit, never a rent line', async () => {
++            const recs = [sent('s1', 'Jansen family', '2026-12-20', '2027-01-03', { deposit_cents: ag })].concat(borg ? [sent('s3', 'Borg family', '2027-02-01', '2027-02-15')] : []);
++            const DOCX = 'Here is a photo or PDF of a document. It may be an invoice or receipt, a booking confirmation or contract, proof of a payment I received, or something else. Work out which it is and read every field. Villa, when the document does not name one: ask me.';
++            const b = intakeBody(DOCX, { context: ctxWith(recs, { language: 'Dutch', today: '2026-12-03' }), messages: [{ role: 'user', text: DOCX }] }); b.image = { mime: 'application/pdf', data: 'JVBERi0xLjQ=' };
++            const res = await worker(b, P('record_payment', Object.assign({ guest_name: 'JANSEN PIETER', amount: 25000, date: '2026-12-02', method: 'transfer', reference: 'BORG VILLA BLAU', payment_label: 'Deposit' }, how === 'rp' ? { booking_id: 's1' } : {}), { summary }));
++            const ps = props(res.j), rentDone = ps.some(p => p.kind === 'record_payment' && p.done && !p.question);
++            return (!rentDone && (KIND_ASK({ amount: 25000 })(res) || (buttons(res.j.proposal) && !ps.some(p => p.done && p.kind !== 'answer')))) || show(res.j);
++          });
++}
++{
++  // final 7: "Familie Müller" / "Familie Jansen": the word Familie names no family. The OTHER family's photographed
++  // "DEPOSIT" after "Tell me when it arrives." about the first one: asked, never their security deposit
++  const DOCX = 'Here is a photo or PDF of a document. It may be an invoice or receipt, a booking confirmation or contract, proof of a payment I received, or something else. Work out which it is and read every field. Villa, when the document does not name one: ask me.';
++  for (const [lg, s] of Object.entries({ de: { lang: 'German', a: 'Müller', b: 'Schmidt', payer: 'SCHMIDT KLAUS', said: f => f + ' schickt die Kaution morgen' }, nl: { lang: 'Dutch', a: 'Jansen', b: 'Visser', payer: 'VISSER ANNA', said: f => f + ' stuurt de borg morgen' } }))
++    for (const form of ['Familie X', 'X family'])
++      for (const [amount, ag] of [[36000, 2500000], [25000, 0]])
++        for (const summary of ['Deposit of ' + amount.toLocaleString('en') + ' received from ' + s.payer, 'Transfer from ' + s.payer])
++          X('r6-f7 ' + lg + ' "' + form.replace('X', s.a) + '" then the ' + s.b + ' advice "DEPOSIT VILLA ROCA" ' + amount + ' (agreed ' + ag / 100 + ') summary ' + JSON.stringify(summary) + ': asked, never their security deposit', async () => {
++            const nm = x => form.replace('X', x);
++            const recs = [sent('s1', nm(s.a), '2026-12-20', '2027-01-03'), sent('s2', nm(s.b), '2027-01-05', '2027-01-19', { deposit_cents: ag, rent: 120000 })];
++            const b = intakeBody(DOCX, { context: ctxWith(recs, { language: s.lang, today: '2026-12-03' }), messages: [{ role: 'user', text: s.said(nm(s.a)) }, { role: 'assistant', text: core.S(s.lang, 'dep_not_rent') + ' ' + core.S(s.lang, 'dep_when') }, { role: 'user', text: DOCX }] });
++            b.image = { mime: 'application/pdf', data: 'JVBERi0xLjQ=' };
++            const res = await worker(b, P('record_payment', { booking_id: 's2', guest_name: s.payer, amount, date: '2026-12-02', method: 'transfer', reference: 'DEPOSIT VILLA ROCA', payment_label: 'Deposit' }, { summary }));
++            return (KIND_ASK({ amount, booking_id: 's2' })(res) && !props(res.j).some(p => p.kind === 'security_deposit')) || show(res.j);
++          });
++}
++{
++  // the open card shown beside a question (round 6, a5s): a document's booking card waits while the 25,000 read with it is
++  // asked "rent, or the security deposit?". He corrects the booking ("The rent is 65,000, not 60,000"): the corrected card
++  // replaces the waiting one and the question is asked again after it; the 25,000 was lost. A record of another kind
++  // (an expense) said while that question is open is its own card, and the question is asked again after it.
++  const recs = [sent('s9', 'Rossi family', '2027-01-05', '2027-01-19')];
++  const bf = { guest_name: 'Garcia family', house_id: 'h1', arrival: '2027-08-11', departure: '2027-08-18', rent: 60000, deposit: 25000, source_channel: 'direct', status: 'confirmed', guest_count: 10 };
++  const DOCX = 'Here is a photo or PDF of a document. It may be an invoice or receipt, a booking confirmation or contract, proof of a payment I received, or something else. Work out which it is and read every field. Villa, when the document does not name one: ask me.';
++  const first = async () => {
++    const b = intakeBody(DOCX, { context: ctxWith(recs, { today: '2026-12-03' }), messages: [{ role: 'user', text: DOCX }] }); b.image = { mime: 'application/pdf', data: 'JVBERi0xLjQ=' };
++    return worker(b, P('create_booking', bf, { extra_proposals: [{ kind: 'security_deposit', summary: 'Security deposit 25,000 received · Garcia family', fields: { guest_name: 'Garcia family', deposit_step: 'received', amount: 25000, date: '2026-12-01', method: 'transfer' } }] }));
++  };
++  const then = (r0, said, model) => worker(intakeBody(said, { context: ctxWith(recs, { today: '2026-12-03' }), messages: [{ role: 'user', text: DOCX }, { role: 'assistant', text: r0.j.proposal.reply }, { role: 'user', text: 'Answer to "' + r0.j.proposal.question.text + '" (money_kind): ' + said }], state: r0.j.state }), model);
++  X('r6-card the booking read with a 25,000 asked "rent, or the security deposit?" is the open card beside the question', async () => {
++    const r0 = await first(), bkP = props(r0.j).find(p => p.kind === 'create_booking');
++    return (KIND_ASK({ amount: 25000 })(r0) && r0.j.proposal.for_new_stay === true && !!bkP && bkP.open_card === true && r0.j.state.card && r0.j.state.card.kind === 'create_booking' && r0.j.state.card.draft.rent === 60000) || show(r0.j);
++  });
++  X('r6-card "The rent is 65,000, not 60,000" corrects the open booking card, and the 25,000 is asked again after it', async () => {
++    const r0 = await first();
++    const r1 = await then(r0, 'The rent is 65,000, not 60,000', P('create_booking', Object.assign({}, bf, { rent: 65000 }), { revises_draft: true }));
++    const bkP = props(r1.j).find(p => p.kind === 'create_booking');
++    return (KIND_ASK({ amount: 25000, booking_id: v => !v })(r1) && r1.j.proposal.for_new_stay === true && !!bkP && bkP.fields.rent === 65000 && bkP.revises_open_card === true && bkP.open_card === true && !bkP.question && props(r1.j).filter(p => p.kind === 'create_booking').length === 1 && r1.j.state.card.draft.rent === 65000) || show(r1.j);
++  });
++  X('r6-card an expense said while "rent, or the security deposit?" is open is its own card, and the 25,000 is asked again after it', async () => {
++    const r0 = await first();
++    const r1 = await then(r0, 'Also paid 300 cash for pool chemicals at Blau', P('create_expense', { house_id: 'h1', amount: 300, method: 'cash', vendor: 'Pool shop', category: 'pool', description: 'Pool chemicals', date: '2026-12-03' }));
++    const exp = props(r1.j).find(p => p.kind === 'create_expense');
++    return (KIND_ASK({ amount: 25000, booking_id: v => !v })(r1) && r1.j.proposal.for_new_stay === true && !!exp && exp.fields.amount === 300 && !props(r1.j).some(p => p.kind === 'create_booking')) || show(r1.j);
++  });
++  X('r6-card "Security deposit" tapped after the correction: the 25,000 deposit card for the new stay', async () => {
++    const r0 = await first();
++    const r1 = await then(r0, 'The rent is 65,000, not 60,000', P('create_booking', Object.assign({}, bf, { rent: 65000 }), { revises_draft: true }));
++    const r2 = await worker(intakeBody('Security deposit', { context: ctxWith(recs, { today: '2026-12-03' }), messages: [{ role: 'user', text: DOCX }, { role: 'user', text: 'Answer to "' + r1.j.proposal.question.text + '" (money_kind): Security deposit' }], state: r1.j.state, tapped: { field: 'money_kind', value: '__security' } }), () => { throw new Error('the model was called'); });
++    return (DEP({ amount: 25000, booking_id: v => !v }, true)(r2) && r2.j.proposal.for_new_stay === true) || show(r2.j);
++  });
++}
++
++{
++  // rule B for money still to be asked rent or security deposit (check of round 6): a photographed slip that prints a
++  // deposit word and names no stay is asked "Which stay?" and, after it, "rent, or the security deposit?" (the state the
++  // Worker itself makes: record_payment with kind_ask). His typed reply that is more than a stay's name is a message of its
++  // own; the slip waits and its "Which stay?" is asked again after it. His typed balance of the Rossis took the slip's
++  // place and the slip was lost.
++  const recs = [sent('s1', 'Smith family', '2026-12-20', '2027-01-03'), sent('s9', 'Rossi family', '2027-01-05', '2027-01-19', { rent: 100000 })];
++  const DOCX = 'Here is a photo or PDF of a document. It may be an invoice or receipt, a booking confirmation or contract, proof of a payment I received, or something else. Work out which it is and read every field. Villa, when the document does not name one: ask me.';
++  const SLIP_WAITS = j => !!(j.state && Array.isArray(j.state.pending) && j.state.pending.some(x => x && x.proposal && ['record_payment', 'security_deposit'].includes(x.proposal.kind) && x.proposal.fields.amount === 25000 && x.proposal.question && x.proposal.question.field === 'booking_id'));
++  const slip = ref => async () => {
++    const b = intakeBody(DOCX, { context: ctxWith(recs, { today: '2026-12-03' }), messages: [{ role: 'user', text: DOCX }] }); b.image = { mime: 'application/pdf', data: 'JVBERi0xLjQ=' };
++    return worker(b, P('security_deposit', { deposit_step: 'received', amount: 25000, date: '2026-12-02', method: 'transfer', guest_name: 'TRF 448821 IBAN ES12', reference: ref }, { summary: 'Security deposit 25,000 received' }));
++  };
++  const then = (r0, said, model) => worker(intakeBody(said, { context: ctxWith(recs, { today: '2026-12-03' }), messages: [{ role: 'user', text: DOCX }, { role: 'assistant', text: r0.j.proposal.reply }, { role: 'user', text: said }], state: r0.j.state }), model);
++  const bal = P('record_payment', { booking_id: 's9', guest_name: 'Rossi family', amount: 50000, date: '2026-12-02', method: 'transfer', payment_label: 'Balance' });
++  for (const ref of ['SECURITY DEPOSIT', 'FIANZA VILLA BLAU', 'VIR SEPA CAUTION', 'KAUTION VILLA BLAU', 'BORG VILLA BLAU']) {
++    X(`r6-slip "${ref}" slip of no stay: "Which stay?" is asked, the money kind remembered`, async () => {
++      const r0 = await (slip(ref))();
++      return (r0.j.proposal.question && r0.j.proposal.question.field === 'booking_id' && r0.j.proposal.fields.amount === 25000 && !r0.j.proposal.done && r0.j.state.kind_ask === true && r0.j.state.kind_dep === true) || show(r0.j);
++    });
++    X(`r6-slip "${ref}" slip waiting, "The Rossis paid their balance, 50,000 by transfer" is its own money; the slip waits`, async () => {
++      const r0 = await (slip(ref))();
++      const r1 = await then(r0, 'The Rossis paid their balance, 50,000 by transfer', bal);
++      const own = props(r1.j).filter(p => p.kind === 'record_payment' && p.fields.amount === 50000 && p.fields.booking_id === 's9');
++      return (own.length === 1 && SLIP_WAITS(r1.j) && !props(r1.j).some(p => p.fields.amount === 25000 && p.done)) || show(r1.j);
++    });
++    X(`r6-slip "${ref}" slip waiting, "The Smiths, 24,985 arrived — the bank took 15": asked, never a rent card; the slip waits`, async () => {
++      const r0 = await (slip(ref))();
++      const r1 = await then(r0, 'The Smiths, 24,985 arrived — the bank took 15', P('record_payment', { booking_id: 's1', guest_name: 'Smith family', amount: 24985, date: '2026-12-02', method: 'transfer' }));
++      return (KIND_ASK({ amount: 24985 })(r1) && SLIP_WAITS(r1.j) && !props(r1.j).some(p => p.kind === 'record_payment' && p.done)) || show(r1.j);
++    });
++    X(`r6-slip "${ref}" slip waiting, "The Smiths — the balance comes next week": asked, never a rent card; the slip waits`, async () => {
++      const r0 = await (slip(ref))();
++      const r1 = await then(r0, 'The Smiths — the balance comes next week', P('record_payment', { booking_id: 's1', guest_name: 'Smith family', amount: 25000, date: '2026-12-02', method: 'transfer' }));
++      return (KIND_ASK({ amount: 25000, booking_id: 's1' })(r1) && SLIP_WAITS(r1.j) && !props(r1.j).some(p => p.kind === 'record_payment' && p.done)) || show(r1.j);
++    });
++    X(`r6-slip "${ref}" Rent tapped for the Rossis' 50,000: their card, and the slip's "Which stay?" asked again`, async () => {
++      const r0 = await (slip(ref))();
++      const r1 = await then(r0, 'The Rossis paid their balance, 50,000 by transfer', bal);
++      if (!(r1.j.proposal.question && r1.j.proposal.question.field === 'money_kind')) return (r1.j.proposal.question && r1.j.proposal.question.field === 'booking_id' && r1.j.proposal.fields.amount === 25000) || show(r1.j);
++      const r2 = await worker(intakeBody('Rent', { context: ctxWith(recs, { today: '2026-12-03' }), messages: [{ role: 'user', text: DOCX }, { role: 'user', text: 'Answer to "' + r1.j.proposal.question.text + '" (money_kind): Rent' }], state: r1.j.state, tapped: { field: 'money_kind', value: '__rent' } }), P('answer', {}));
++      const rossi = props(r2.j).find(p => p.kind === 'record_payment' && p.fields.amount === 50000);
++      return (!!rossi && rossi.done && rossi.fields.booking_id === 's9' && r2.j.proposal.fields.amount === 25000 && r2.j.proposal.question && r2.j.proposal.question.field === 'booking_id') || show(r2.j);
++    });
++    X(`r6-slip "${ref}" slip waiting, "The Smiths" answers its "Which stay?"; then rent or security deposit is asked`, async () => {
++      const r0 = await (slip(ref))();
++      const r1 = await then(r0, 'The Smiths', P('answer', {}));
++      return KIND_ASK({ amount: 25000, booking_id: 's1' })(r1) || show(r1.j);
++    });
++  }
++  // (control) a statement line the model read as a payment labelled Deposit, of no stay: his typed answer to its "Which
++  // stay?" goes to the model as before, and the model's record of it is that line on the stay he named, asked rent or
++  // security deposit; no second copy of the line waits behind it (the same 45,000 was written on two stays)
++  X('r6-slip control: "that one is for the Smiths too" to a Deposit-labelled line\'s "Which stay?" answers it, no second copy waits', async () => {
++    const b = intakeBody(DOCX, { context: ctxWith(recs, { today: '2026-12-03' }), messages: [{ role: 'user', text: DOCX }] }); b.image = { mime: 'application/pdf', data: 'JVBERi0xLjQ=' };
++    const line = { guest_name: 'WEBER KLAUS', amount: 45000, date: '2026-12-01', method: 'transfer', payment_label: 'Deposit' };
++    const r0 = await worker(b, P('record_payment', line));
++    if (!(r0.j.proposal.question && r0.j.proposal.question.field === 'booking_id' && !r0.j.state.kind_dep)) return show(r0.j);
++    const r1 = await then(r0, 'that one is for the Smiths too', P('record_payment', Object.assign({}, line, { booking_id: 's1' })));
++    const copies = props(r1.j).filter(p => p.fields.amount === 45000).length + ((r1.j.state && r1.j.state.pending) || []).filter(x => x && x.proposal && x.proposal.fields.amount === 45000).length;
++    return (KIND_ASK({ amount: 45000, booking_id: 's1' })(r1) && copies === 1) || show(r1.j);
++  });
++}
++
++// (the round-6 screen rows that need the real Worker are in deposit-scenarios-screen.test.mjs: the screen boots once per
++// process, and this file's screen plays its replies)
  
  // ---------------------------------------------------------------- run every row
  for (const r of rows) {
 diff --git a/tests/live-photo-fixes.test.mjs b/tests/live-photo-fixes.test.mjs
-index 9619eb4..355b6b9 100644
+index 9619eb4..ce620ae 100644
 --- a/tests/live-photo-fixes.test.mjs
 +++ b/tests/live-photo-fixes.test.mjs
 @@ -101,6 +101,11 @@ async function turn(model, o) {
@@ -1629,22 +2084,296 @@ index 9619eb4..355b6b9 100644
    const c = await app.until(() => cardOf(/MÜLLER HANS/), 'the card');
    assert.match(rows(c)['Goes to'], /^Müller family/);
    await confirm(/MÜLLER HANS/);
-@@ -1233,10 +1288,15 @@ test('inv4 on the screen: the context carries the invoices of 120 days; one invo
+@@ -1233,20 +1288,28 @@ test('inv4 on the screen: the context carries the invoices of 120 days; one invo
  test('check c3/c4 at Confirm: a possible second photo of a payment or an invoice is asked once, never refused for good', async () => {
    // two transfers of 7,000 from the Lindgrens on two days, photographed before either is confirmed: two cards
    const tr = (d, name) => rec('record_payment', { booking_id: 'b-far', guest_name: 'LINDGREN ERIK', amount: '7.000', date: asPrinted(daysAgo(d)), method: 'transfer', payment_label: 'Deposit' }, { summary: name });
 +  // (rule A: labelled Deposit: each is asked rent or security deposit; he taps Rent)
 +  const rentQ = async n => { await app.until(() => app.bubbles().filter(b => /Is the 7,000 € rent, or the security deposit\?/.test(b)).length >= n, 'the rent or security deposit question'); await tap(/^Rent$/); };
 +  const asked = app.bubbles().filter(b => /Is the 7,000 € rent, or the security deposit\?/.test(b)).length;
++  // (after his answer the card's title is the app's own, "7000 € from LINDGREN ERIK": each card is told by its date)
++  const lind = () => app.cards().filter(c => /from LINDGREN ERIK/.test(c.textContent) && app.cardButton(c, /^Confirm/));
    await photo('lindgren-1.pdf', tr(4, 'Lindgren first transfer'));
+-  await app.until(() => cardOf(/Lindgren first transfer/), 'the first card');
 +  await rentQ(asked + 1);
-   await app.until(() => cardOf(/Lindgren first transfer/), 'the first card');
++  const d1 = rows(await app.until(() => lind()[0], 'the first card')).Date;
    await sleep(2700);
    await photo('lindgren-2.pdf', tr(3, 'Lindgren second transfer'));
+-  await app.until(() => cardOf(/Lindgren second transfer/), 'the second card');
 +  await rentQ(asked + 2);
-   await app.until(() => cardOf(/Lindgren second transfer/), 'the second card');
++  await app.until(() => lind().length === 2, 'the second card');
++  const lindOn = first => app.until(() => lind().find(c => (rows(c).Date === d1) === first), first ? 'the first card' : 'the second card');
    await sleep(2700);
-   await confirm(/Lindgren first transfer/);
+-  await confirm(/Lindgren first transfer/);
++  app.click(app.cardButton(await lindOn(true), /^Confirm/)); await sleep(250);
+   await app.until(() => paysOf('b-far').length === 1, 'the first transfer written');
+   await sleep(2700);
+   // Confirm on the second: he is told what is there, nothing written; Confirm again: written
+-  await confirm(/Lindgren second transfer/);
++  app.click(app.cardButton(await lindOn(false), /^Confirm/)); await sleep(250);
+   await app.until(() => app.bubbles().some(b => /^The stay already has €7\.000 received on .*If this is another payment, tap Confirm again\./.test(b)), 'the question');
+   assert.equal(paysOf('b-far').length, 1, 'nothing written yet');
+-  await confirm(/Lindgren second transfer/);
++  app.click(app.cardButton(await lindOn(false), /^Confirm/)); await sleep(250);
+   await app.until(() => paysOf('b-far').length === 2, 'the second transfer written');
+   assert.deepEqual(paysOf('b-far').map(x => [x.amount, x.received]).sort(), [[700000, daysAgo(4)], [700000, daysAgo(3)]]);
+   await sleep(2700);
+diff --git a/tests/live-photo-round4.test.mjs b/tests/live-photo-round4.test.mjs
+index 16782d3..1f06d02 100644
+--- a/tests/live-photo-round4.test.mjs
++++ b/tests/live-photo-round4.test.mjs
+@@ -58,6 +58,10 @@ async function turn(model, o) {
+   return r.json;
+ }
+ const noModel = () => { throw new Error('the model was called for a tapped answer'); };
++// Rule A (December 2026): money the model labels Deposit is asked "Is the X € rent, or the security deposit?" with its two
++// buttons and its record kept, once nothing else is asked. He taps Rent: the card is what it was before.
++const kindAsked = r => { assert.deepEqual([r.proposal.kind, r.proposal.done, r.proposal.question && r.proposal.question.field, (r.proposal.question && r.proposal.question.options || []).map(o => o.id)], ['record_payment', false, 'money_kind', ['__rent', '__security']], 'asked rent or security deposit: ' + JSON.stringify(r.proposal)); return r; };
++const tapRent = (r, o) => { kindAsked(r); return turn(noModel, Object.assign({}, o || {}, { text: 'Answer to "' + r.proposal.question.text + '" (money_kind): Rent', state: r.state, tapped: { field: 'money_kind', value: '__rent' } })); };
+ // the Smith stay, with John's 25,000 of 2 December on it: as typed (nothing known of who paid), or written from a card
+ // read off a document (the payer and reference printed, and the photo it came with)
+ const smithWith = line => [wS('b-smith', 'Smith family', 'Blau', '2027-07-03', '2027-07-17', { payments: [Object.assign({ id: 'p1', label: 'Deposit', amount: 25000, received: '2026-12-02', due: '2026-12-02' }, line || {})] })];
+@@ -65,15 +69,18 @@ const JOHN = { payer: 'SMITH JOHN', reference: 'RESERVA SMITH VILLA BLAU' };
+ const WARN = 'A 25,000 € payment on 2 December is already on this stay. Is this a second one?';
+ 
+ test('d1 (Worker): John\'s and Mary\'s 25,000 the same day are two payments; the same transfer is recorded once', async () => {
+-  // A: one statement with both lines: two cards, nothing asked (control)
+-  const a = await turn(pay({ guest_name: 'SMITH JOHN', reference: 'RESERVA SMITH VILLA BLAU' }, { summary: 'Smith John 25.000', extra_proposals: [{ kind: 'record_payment', summary: 'Smith Mary 25.000', fields: { booking_id: 'b-smith', guest_name: 'SMITH MARY', amount: 25000, date: '2026-12-02', method: 'transfer', payment_label: 'Deposit', reference: 'RESERVA SMITH VILLA BLAU' } }] }), { bookings: smithWith(null).map(s => Object.assign({}, s, { payments: [] })) });
+-  assert.deepEqual(a.proposals.map(p => [p.kind, p.fields.guest_name, p.done, (p.unresolved || []).length]), [['record_payment', 'SMITH JOHN', true, 0], ['record_payment', 'SMITH MARY', true, 0]], JSON.stringify(a.proposals));
++  // A: one statement with both lines: two cards, nothing else asked (control). (Rule A: both are labelled Deposit, so each
++  // is asked rent or security deposit, one after the other; he taps Rent twice.)
++  const a0 = await turn(pay({ guest_name: 'SMITH JOHN', reference: 'RESERVA SMITH VILLA BLAU' }, { summary: 'Smith John 25.000', extra_proposals: [{ kind: 'record_payment', summary: 'Smith Mary 25.000', fields: { booking_id: 'b-smith', guest_name: 'SMITH MARY', amount: 25000, date: '2026-12-02', method: 'transfer', payment_label: 'Deposit', reference: 'RESERVA SMITH VILLA BLAU' } }] }), { bookings: smithWith(null).map(s => Object.assign({}, s, { payments: [] })) });
++  const empty = { bookings: smithWith(null).map(s => Object.assign({}, s, { payments: [] })) };
++  const a1 = await tapRent(a0, empty), a = await tapRent(a1, empty);
++  assert.deepEqual(a1.proposals.concat(a.proposals).filter(p => p.done).map(p => [p.kind, p.fields.guest_name, p.done, (p.unresolved || []).length]), [['record_payment', 'SMITH JOHN', true, 0], ['record_payment', 'SMITH MARY', true, 0]], JSON.stringify(a1.proposals.concat(a.proposals)));
+   // B: John's is on the stay (written from his advice); Mary's advice: another payer, another reference: her card
+-  const b = await turn(pay({ guest_name: 'SMITH MARY', reference: 'RESERVA SMITH 2/2' }, { summary: 'Mary Smith 25.000' }), { bookings: smithWith(JOHN) });
++  const b = await tapRent(await turn(pay({ guest_name: 'SMITH MARY', reference: 'RESERVA SMITH 2/2' }, { summary: 'Mary Smith 25.000' }), { bookings: smithWith(JOHN) }), { bookings: smithWith(JOHN) });
+   assert.deepEqual([b.proposal.kind, b.proposal.fields.booking_id, b.proposal.fields.amount, b.proposal.done, b.proposal.question || null], ['record_payment', 'b-smith', 25000, true, null], JSON.stringify(b.proposal));
+   assert.doesNotMatch(JSON.stringify(b.proposals), /already (recorded|on th)/);
+   // John's was typed in (nobody knows who paid it): Mary's card comes, with a warning
+-  const c = await turn(pay({ guest_name: 'SMITH MARY', reference: 'RESERVA SMITH 2/2' }, { summary: 'Mary Smith 25.000' }), { bookings: smithWith(null) });
++  const c = await tapRent(await turn(pay({ guest_name: 'SMITH MARY', reference: 'RESERVA SMITH 2/2' }, { summary: 'Mary Smith 25.000' }), { bookings: smithWith(null) }), { bookings: smithWith(null) });
+   assert.deepEqual([c.proposal.kind, c.proposal.done, c.proposal.question || null], ['record_payment', true, null], JSON.stringify(c.proposal));
+   assert.ok(c.proposal.unresolved.includes(WARN), JSON.stringify(c.proposal.unresolved));
+   assert.doesNotMatch(c.proposal.reply || '', /already recorded|nothing new/i);
+@@ -86,7 +93,8 @@ test('d1 (Worker): John\'s and Mary\'s 25,000 the same day are two payments; the
+   const e = await turn(pay({ guest_name: 'SMITH JOHN' }), { bookings: smithWith(JOHN) });
+   assert.equal(e.proposal.question && e.proposal.question.field, 'dup_check', JSON.stringify(e.proposal));
+   assert.deepEqual(e.proposal.question.options.map(o => o.label), ['The same one', 'Another payment']);
+-  const e2 = await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: e.state, tapped: { field: 'dup_check', value: '__another' }, bookings: smithWith(JOHN) });
++  // (rule A: then rent or security deposit is asked; he taps Rent)
++  const e2 = await tapRent(await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: e.state, tapped: { field: 'dup_check', value: '__another' }, bookings: smithWith(JOHN) }), { bookings: smithWith(JOHN) });
+   assert.deepEqual([e2.proposal.kind, e2.proposal.fields.another_ok, e2.proposal.done], ['record_payment', true, true], JSON.stringify(e2.proposal));
+   // the same payer, another reference ("2/2" after "1/2"), or the same reference from someone else: asked
+   const f = await turn(pay({ guest_name: 'SMITH JOHN', reference: 'RESERVA SMITH 2/2' }), { bookings: smithWith({ payer: 'SMITH JOHN', reference: 'RESERVA SMITH 1/2' }) });
+@@ -94,22 +102,23 @@ test('d1 (Worker): John\'s and Mary\'s 25,000 the same day are two payments; the
+   const g = await turn(pay({ guest_name: 'SMITH MARY', reference: 'RESERVA SMITH VILLA BLAU' }), { bookings: smithWith(JOHN) });
+   assert.equal(g.proposal.question && g.proposal.question.field, 'dup_check', JSON.stringify(g.proposal));
+   // a line of the same document (John's card, confirmed while Mary's line still waited): never a duplicate of Mary's
+-  const h = await turn(pay({ guest_name: 'SMITH MARY' }), { bookings: smithWith({ doc: 'photo-1' }), docId: 'photo-1' });
++  const h = await tapRent(await turn(pay({ guest_name: 'SMITH MARY' }), { bookings: smithWith({ doc: 'photo-1' }), docId: 'photo-1' }), { bookings: smithWith({ doc: 'photo-1' }), docId: 'photo-1' });
+   assert.deepEqual([h.proposal.kind, h.proposal.done, h.proposal.question || null, h.proposal.unresolved], ['record_payment', true, null, []], JSON.stringify(h.proposal));
+   // a day apart with nothing known of who paid the first: asked as before (control)
+   const i = await turn(pay({ guest_name: 'SMITH JOHN', date: '2026-12-03' }), { bookings: smithWith(null) });
+   assert.equal(i.proposal.question && i.proposal.question.field, 'dup_check', JSON.stringify(i.proposal));
+   // another stay, or another amount: no warning (control)
+-  const j = await turn(pay({ guest_name: 'SMITH MARY', amount: 20000 }), { bookings: smithWith(null) });
++  const j = await tapRent(await turn(pay({ guest_name: 'SMITH MARY', amount: 20000 }), { bookings: smithWith(null) }), { bookings: smithWith(null) });
+   assert.deepEqual([j.proposal.done, j.proposal.unresolved], [true, []], JSON.stringify(j.proposal));
+ });
+ 
+ test('d4 (Worker): money received is never refused as a credit note; the check is for a supplier\'s document filed as an expense', async () => {
+   const smith = smithWith(null).map(s => Object.assign({}, s, { payments: [] }));
+   // a bank's "credit memo" (money in, US/UK wording) and the Spanish "Nota de crédito": payment cards
+-  const en = await turn(pay({ guest_name: 'SMITH JOHN', amount: 20000, reference: 'VILLA BLAU JULY' }, { summary: 'Credit memo: incoming wire 20,000 EUR from SMITH JOHN' }), { bookings: smith });
++  // (rule A: labelled Deposit, each is asked rent or security deposit first; he taps Rent)
++  const en = await tapRent(await turn(pay({ guest_name: 'SMITH JOHN', amount: 20000, reference: 'VILLA BLAU JULY' }, { summary: 'Credit memo: incoming wire 20,000 EUR from SMITH JOHN' }), { bookings: smith }), { bookings: smith });
+   assert.deepEqual([en.proposal.kind, en.proposal.fields.booking_id, en.proposal.done], ['record_payment', 'b-smith', true], JSON.stringify(en.proposal));
+-  const es = await turn(pay({ guest_name: 'SMITH JOHN', amount: 20000 }, { summary: 'Nota de crédito: transferencia recibida de SMITH JOHN 20.000 €' }), { bookings: smith, ctx: { language: 'Español' } });
++  const es = await tapRent(await turn(pay({ guest_name: 'SMITH JOHN', amount: 20000 }, { summary: 'Nota de crédito: transferencia recibida de SMITH JOHN 20.000 €' }), { bookings: smith, ctx: { language: 'Español' } }), { bookings: smith, ctx: { language: 'Español' } });
+   assert.deepEqual([es.proposal.kind, es.proposal.done], ['record_payment', true], JSON.stringify(es.proposal));
+   // a supplier's credit note that the model filed as money received: at most asked about (which stay), never "nothing is
+   // filed", and never put on the only stay
+@@ -154,12 +163,15 @@ const cardMsg = re => app.db.messages.filter(m => m.kind === 'card' && m.body &&
+ async function photo(name, ...replies) { script.push(...replies); const n = app.log.intake.length; await app.attach(pdf(name)); await app.until(() => app.log.intake.length > n, 'the photo to reach the Worker'); await app.idle(); await sleep(60); }
+ async function tap(re) { const n = app.log.intake.length; app.click(await chip(re)); await app.until(() => app.log.intake.length > n, 'the answer to reach the Worker'); await app.idle(); await sleep(60); }
+ async function confirm(re) { const c = await app.until(() => cardOf(re), 'the card ' + re); app.click(app.cardButton(c, /^Confirm/)); await sleep(250); }
++// rule A (December 2026): a line the model labels Deposit is asked "Is the X € rent, or the security deposit?"; he taps Rent
++async function rent(n) { await app.until(() => app.bubbles().slice(-1).some(b => new RegExp('Is the ' + n + ' € rent, or the security deposit\\?').test(b)) && chips().includes('Rent'), 'rent or security deposit for ' + n); await tap(/^Rent$/); }
+ const sPay = (f, s) => ({ kind: 'record_payment', summary: s, fields: Object.assign({ method: 'transfer', payment_label: 'Deposit' }, f) });
+ const sRec = (kind, fields, more) => rec(kind, fields, Object.assign({ confidence: 0.95 }, more || {}));
+ 
+ test('d1 on the screen: John\'s and Mary\'s 25,000 of one statement are both written; a second one beside a line typed in is warned, asked once, written', async () => {
+   await photo('statement-smith.pdf', sRec('record_payment', { booking_id: 'b-smith', guest_name: 'SMITH JOHN', amount: 25000, date: daysAgo(1), method: 'transfer', payment_label: 'Deposit', reference: 'RESERVA SMITH VILLA BLAU' }, { reply: 'Two transfers received.', summary: 'Smith John 25.000', extra_proposals: [
+     sPay({ booking_id: 'b-smith', guest_name: 'SMITH MARY', amount: 25000, date: daysAgo(1), reference: 'RESERVA SMITH VILLA BLAU' }, 'Smith Mary 25.000')] }));
++  await rent('25,000'); await rent('25,000');   // (rule A: both lines are labelled Deposit)
+   await app.until(() => cardOf(/SMITH JOHN/) && cardOf(/SMITH MARY/), 'both cards');
+   assert.ok(!app.cards().some(c => /already on this stay/.test(c.textContent)), 'no warning on two lines of one statement');
+   await confirm(/SMITH JOHN/);
+@@ -173,6 +185,7 @@ test('d1 on the screen: John\'s and Mary\'s 25,000 of one statement are both wri
+   await sleep(2700);
+   // Mary Jones's advice; the Joneses' first 25,000 of the same day was typed in: her card says it, Confirm asks once, then writes
+   await photo('advice-jones.pdf', sRec('record_payment', { booking_id: 'b-jones', guest_name: 'JONES MARY', amount: 25000, date: daysAgo(1), method: 'transfer', payment_label: 'Deposit', reference: 'JONES 2/2' }, { summary: 'Mary Jones 25.000' }));
++  await rent('25,000');
+   const c = await app.until(() => cardOf(/JONES MARY/), 'her card');
+   assert.match(c.textContent, /A 25,000 € payment on .* is already on this stay\. Is this a second one\?/);
+   await confirm(/JONES MARY/);
+@@ -194,7 +207,9 @@ test('d2 on the screen: confirming or discarding a ready card never drops the op
+   const before = { smith: paysOf('b-smith').length, rossi: paysOf('b-rossi').length };
+   await photo('statement-5.pdf', statement5('Five transfers received.'));
+   await tap(/^No stay$/);
++  await rent('45,000');   // (rule A: Weber's, Smith's, Brown's and Keller's lines are labelled Deposit)
+   await tap(/^Sol$/);
++  await rent('20,000');
+   // Weber's card, the two ready lines, and Brown's question with its buttons
+   await app.until(() => cardOf(/WEBER KLAUS/) && cardOf(/SMITH JOHN/) && cardOf(/ROSSI MARIO/), 'the cards of lines 1, 2 and 4');
+   await app.until(() => app.bubbles().some(b => /BROWN ROBERT.*Which stay\?/.test(b)) && chips().includes('No stay'), 'Brown\'s question');
+@@ -209,6 +224,7 @@ test('d2 on the screen: confirming or discarding a ready card never drops the op
+   await app.send('No stay'); await app.until(() => app.log.intake.length > n, 'the typed answer to reach the Worker'); await app.idle(); await sleep(60);
+   const sent = app.log.intake[app.log.intake.length - 1];
+   assert.deepEqual([sent.state && sent.state.field, sent.state && sent.state.draft && sent.state.draft.guest_name, sent.docId], ['booking_id', 'BROWN ROBERT', photoId], JSON.stringify(sent.state));
++  await rent('30,000');
+   const brown = await app.until(() => cardOf(/BROWN ROBERT/), 'Brown\'s card');
+   assert.equal(cardMsg(/BROWN ROBERT/).body.photoMsgId, photoId, 'Brown\'s card keeps the photo');
+   // Keller's question is next; he confirms Weber's card first: its buttons still work
+@@ -216,6 +232,7 @@ test('d2 on the screen: confirming or discarding a ready card never drops the op
+   await confirm(/WEBER KLAUS/);
+   await app.until(() => app.db.bookings.some(b => b.source === 'income' && b.guest_name === 'WEBER KLAUS'), 'Weber written');
+   await tap(/^No stay$/);
++  await rent('7,000');
+   const keller = await app.until(() => cardOf(/KELLER HANS/), 'Keller\'s card');
+   assert.equal(cardMsg(/KELLER HANS/).body.photoMsgId, photoId, 'Keller\'s card keeps the photo');
+   await sleep(2700);
+@@ -240,16 +257,22 @@ test('d3 on the screen: a second photo while lines of the first still wait shows
+   await photo('invoice.pdf', sRec('create_expense', { vendor: 'Piscinas Ibiza SL', invoice_number: 'F-2026/240', date: daysAgo(2), amount: 605, net: 500, vat: 105, vat_pct: 21, category: 'pool', method: 'transfer', house_id: HOUSE }, { summary: 'Piscinas Ibiza 605 €' }));
+   const p2 = photoIds().slice(-1)[0];
+   assert.notEqual(p1, p2);
+-  // lines 2 and 3 are cards now, with page 1; he is told; the invoice is a card with page 2; line 1 is asked again, last
++  // line 3 is a card now, with page 1; he is told; the invoice is a card with page 2; line 1 is asked again, last. (Rule A:
++  // line 2 is labelled Deposit, so it is asked rent or security deposit after line 1: it is no card yet.)
+   await app.until(() => cardOf(/Piscinas Ibiza/), 'the invoice card');
+-  assert.deepEqual([cardMsg(/SMITH JOHN/).body.photoMsgId, cardMsg(/ROSSI MARIO/).body.photoMsgId, cardMsg(/Piscinas/).body.photoMsgId], [p1, p1, p2]);
++  assert.deepEqual([cardMsg(/ROSSI MARIO/).body.photoMsgId, cardMsg(/Piscinas/).body.photoMsgId], [p1, p2]);
++  assert.ok(!cardMsg(/SMITH JOHN/), 'line 2 is still to ask');
+   assert.ok(app.bubbles().some(b => /^The finished records of the earlier document are above, to confirm\. The open question of the earlier document is kept: it comes back after this one\.$/.test(b)), 'he is told');
+   assert.match(app.bubbles().slice(-1)[0], /^Back to the earlier document\.\s*[\s\S]*WEBER ANNA[\s\S]*Which stay\?/);
+   assert.ok(chips().includes('No stay'), JSON.stringify(chips()));
+   await tap(/^No stay$/);
++  await rent('15,000');
+   await tap(/^Roca$/);
+   await app.until(() => cardOf(/WEBER ANNA/), 'line 1\'s card');
+   assert.equal(cardMsg(/WEBER ANNA/).body.photoMsgId, p1, 'line 1 keeps page 1');
++  await rent('12,000');
++  await app.until(() => cardOf(/SMITH JOHN/), 'line 2\'s card');
++  assert.equal(cardMsg(/SMITH JOHN/).body.photoMsgId, p1, 'line 2 keeps page 1');
+   assert.equal(app.db.expenses.length, 0, 'nothing written before Confirm');
+   for (const re of [/SMITH JOHN/, /ROSSI MARIO/, /Piscinas Ibiza/, /WEBER ANNA/]) { const c = app.cards().filter(x => re.test(x.textContent)).pop(); app.click(app.cardButton(c, /^Confirm/)); await sleep(2900); }
+   await app.until(() => app.db.expenses.length === 1 && paysOf('b-smith').length === before.smith + 1 && paysOf('b-rossi').length === before.rossi + 1 && app.db.bookings.filter(b => b.source === 'income').length === before.income + 1, 'four records written');
+diff --git a/tests/live-photo-round5.test.mjs b/tests/live-photo-round5.test.mjs
+index cff1b7b..617534c 100644
+--- a/tests/live-photo-round5.test.mjs
++++ b/tests/live-photo-round5.test.mjs
+@@ -60,6 +60,10 @@ const noModel = () => { throw new Error('the model was called for a tapped answe
+ // a stay with one 25,000 line received on 2 December, written from a document (its payer and reference kept)
+ const stayWith = (id, guest, line) => [wS(id, guest, 'Blau', '2027-07-03', '2027-07-17', { payments: [Object.assign({ id: 'p1', label: 'Deposit', amount: 25000, received: '2026-12-02', due: '2026-12-02' }, line)] })];
+ const pay = (f, more) => rec('record_payment', Object.assign({ amount: 25000, date: '2026-12-02', method: 'transfer', payment_label: 'Deposit' }, f), more);
++// Rule A (December 2026): money the model labels Deposit is asked "Is the X € rent, or the security deposit?" with its two
++// buttons and its record kept, once nothing else is asked. He taps Rent: the card is what it was before.
++const kindAsked = r => { assert.deepEqual([r.proposal.kind, r.proposal.done, r.proposal.question && r.proposal.question.field, (r.proposal.question && r.proposal.question.options || []).map(o => o.id)], ['record_payment', false, 'money_kind', ['__rent', '__security']], 'asked rent or security deposit: ' + JSON.stringify(r.proposal)); return r; };
++const tapRent = (r, o) => { kindAsked(r); return turn(noModel, Object.assign({}, o || {}, { text: 'Answer to "' + r.proposal.question.text + '" (money_kind): Rent', state: r.state, tapped: { field: 'money_kind', value: '__rent' } })); };
+ const asked = r => [r.proposal.kind, r.proposal.question && r.proposal.question.field, (r.proposal.question && r.proposal.question.options || []).map(o => o.label)];
+ 
+ test('e1 (Worker): one transfer photographed from two documents is asked, whatever the spelling of the payer; two people are two payments', async () => {
+@@ -80,12 +84,13 @@ test('e1 (Worker): one transfer photographed from two documents is asked, whatev
+     const r = await turn(pay({ booking_id: 'b-g', guest_name: c.p2, reference: c.r2, date: c.d2 }), { bookings: stays, ctx: c.lang ? { language: c.lang } : {} });
+     assert.deepEqual(asked(r), ['record_payment', 'dup_check', c.lang ? ['La même', 'Un autre paiement'] : ['The same one', 'Another payment']], c.p2 + ': ' + JSON.stringify(r.proposal));
+     assert.ok(!r.proposals.some(p => p.done && p.kind === 'record_payment'), 'no card before he answers: ' + JSON.stringify(r.proposals));
+-    // "Another payment": its card
+-    const another = await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: r.state, tapped: { field: 'dup_check', value: '__another' }, bookings: stays });
++    // "Another payment": its card (rule A: after rent or security deposit is asked; he taps Rent)
++    const another = await tapRent(await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: r.state, tapped: { field: 'dup_check', value: '__another' }, bookings: stays }), { bookings: stays });
+     assert.deepEqual([another.proposal.kind, another.proposal.fields.amount, another.proposal.fields.another_ok, another.proposal.done], ['record_payment', 25000, true, true], JSON.stringify(another.proposal));
+   }
+   // John's 25,000 is on the stay; Mary's advice with another reference: her card, nothing asked (control)
+-  const mary = await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH MARY', reference: 'RESERVA SMITH 2/2' }), { bookings: stayWith('b-smith', 'Smith family', { payer: 'SMITH JOHN', reference: 'RESERVA SMITH VILLA BLAU' }) });
++  const maryStays = stayWith('b-smith', 'Smith family', { payer: 'SMITH JOHN', reference: 'RESERVA SMITH VILLA BLAU' });
++  const mary = await tapRent(await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH MARY', reference: 'RESERVA SMITH 2/2' }), { bookings: maryStays }), { bookings: maryStays });
+   assert.deepEqual([mary.proposal.kind, mary.proposal.done, mary.proposal.question || null, mary.proposal.unresolved], ['record_payment', true, null, []], JSON.stringify(mary.proposal));
+   // the same, at Confirm: the line of one document against the other's (assistant/payments.js paymentTwin, used by site/chat.js)
+   const lines = [{ id: 'p1', amount: 2500000, received: '2026-12-02', payer: 'Hans-Peter Müller', reference: 'Villa Blau Anzahlung', doc: 'photo-1' }];
+@@ -100,7 +105,7 @@ test('e2 (Worker): a second transfer of the same amount, payer and concept on th
+   assert.deepEqual(asked(r), ['record_payment', 'dup_check', ['The same one', 'Another payment']], JSON.stringify(r.proposals));
+   assert.equal(r.proposal.question.text, 'The stay of Smith family already has 25,000 € received on 2 December, from the same payer with the same reference. Is this that payment, or another one?');
+   assert.doesNotMatch(JSON.stringify(r.proposals), /already recorded|nothing new to file/i);
+-  const another = await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: r.state, tapped: { field: 'dup_check', value: '__another' }, bookings: stays });
++  const another = await tapRent(await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: r.state, tapped: { field: 'dup_check', value: '__another' }, bookings: stays }), { bookings: stays });
+   assert.deepEqual([another.proposal.kind, another.proposal.fields.booking_id, another.proposal.fields.amount, another.proposal.fields.another_ok, another.proposal.done], ['record_payment', 'b-smith', 25000, true, true], JSON.stringify(another.proposal));
+   const same = await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): The same one', state: r.state, tapped: { field: 'dup_check', value: '__same' }, bookings: stays });
+   assert.deepEqual([same.proposals.map(x => x.kind), same.proposal.reply], [['answer'], 'Then nothing new is filed.'], JSON.stringify(same.proposals));
+@@ -135,6 +140,8 @@ const income = re => app.db.bookings.filter(b => !b.deleted_at && b.source === '
+ async function photo(name, ...replies) { script.push(...replies); const n = app.log.intake.length; await app.attach(pdf(name)); await app.until(() => app.log.intake.length > n, 'the photo to reach the Worker'); await app.idle(); await sleep(60); }
+ async function tap(re) { const n = app.log.intake.length; app.click(await chip(re)); await app.until(() => app.log.intake.length > n, 'the answer to reach the Worker'); await app.idle(); await sleep(60); }
+ async function confirmCard(c) { app.click(app.cardButton(c, /^Confirm/)); await sleep(300); }
++// rule A (December 2026): a line the model labels Deposit is asked "Is the X € rent, or the security deposit?"; he taps Rent
++async function rent(n) { await app.until(() => app.bubbles().slice(-1).some(b => new RegExp('Is the ' + n + ' € rent, or the security deposit\\?').test(b)) && chips().includes('Rent'), 'rent or security deposit for ' + n); await tap(/^Rent$/); }
+ async function pill(label) { app.click(await app.until(() => app.byText('.pills .pill', new RegExp('^' + label + '$')), 'the ' + label + ' chat')); await app.idle(); await sleep(150); }
+ const sPay = (f, s) => ({ kind: 'record_payment', summary: s, fields: Object.assign({ method: 'transfer', payment_label: 'Deposit' }, f) });
+ const sRec = (kind, fields, more) => rec(kind, fields, Object.assign({ confidence: 0.95 }, more || {}));
+@@ -152,6 +159,7 @@ test('e4 on the screen: a Discard in All villas keeps the Roca chat\'s open ques
+   await pill('Roca');
+   await app.until(() => chips().includes('No stay'), 'Weber\'s question still has its buttons');
+   await tap(/^No stay$/);
++  await rent('45,000'); await rent('20,000');   // (rule A: Weber's and Smith's lines are labelled Deposit)
+   await app.until(() => cardOf(/WEBER KLAUS/) && cardOf(/SMITH JOHN/) && cardOf(/ROSSI MARIO/), 'Weber\'s card and the two waiting lines');
+   assert.equal(app.db.expenses.length, 0, 'nothing written');
+ });
+@@ -165,14 +173,17 @@ test('e3 on the screen: the same page photographed again while its first line is
+   await photo('statement-blurry.pdf', statement());
+   await app.until(() => app.bubbles().some(b => /KELLER ANNA.*Which stay\?/.test(b)), 'the question of line 1');
+   await photo('statement-sharp.pdf', statement());
+-  for (let i = 0; i < 6 && chips().length; i++) { if (chips().includes('No stay')) await tap(/^No stay$/); else if (chips().includes('Sol')) await tap(/^Sol$/); else break; }
++  // (rule A: Keller's and Smith's lines are labelled Deposit: each is asked rent or security deposit; he taps Rent)
++  for (let i = 0; i < 10 && chips().length; i++) { if (chips().includes('No stay')) await tap(/^No stay$/); else if (chips().includes('Rent')) await tap(/^Rent$/); else if (chips().includes('Sol')) await tap(/^Sol$/); else break; }
+   // the line put aside is the same as the newer photo's: not asked again, and he is told
+   assert.ok(!app.bubbles().some(b => /Back to the earlier document/.test(b)), JSON.stringify(app.bubbles().slice(-3)));
+-  assert.ok(app.bubbles().some(b => /^Also on the newer photo, so not asked again: KELLER ANNA €45\.000\.$/.test(b)), JSON.stringify(app.bubbles().slice(-3)));
++  // (rule A: Smith's line, labelled Deposit, was still to ask too: it is put aside with Keller's, and not asked again)
++  assert.ok(app.bubbles().some(b => /^Also on the newer photo, so not asked again: SMITH JOHN €21\.000, KELLER ANNA €45\.000\.$/.test(b)), JSON.stringify(app.bubbles().slice(-3)));
+   assert.equal(cardsOf(/KELLER ANNA/).length, 1, 'one card for Keller\'s line');
+-  // the newer photo's Smith and Rossi cards say that a card of the earlier photo is the same (the earlier ones do not)
++  assert.equal(cardsOf(/SMITH JOHN/).filter(c => /21000/.test(c.textContent)).length, 1, 'one card for Smith\'s line');
++  // the newer photo's Rossi card says that a card of the earlier photo is the same (the earlier one does not)
+   const NOTE = /A card from an earlier photo has the same amount, day and name\. If it is the same one, confirm only one of them\./;
+-  for (const re of [/SMITH JOHN/, /ROSSI MARIO/]) { const cs = cardsOf(re).filter(c => /21000|59000/.test(c.textContent)); assert.equal(cs.length, 2, String(re)); assert.ok(!NOTE.test(cs[0].textContent) && NOTE.test(cs[1].textContent), cs.map(c => c.textContent).join(' | ')); }
++  for (const re of [/ROSSI MARIO/]) { const cs = cardsOf(re).filter(c => /21000|59000/.test(c.textContent)); assert.equal(cs.length, 2, String(re)); assert.ok(!NOTE.test(cs[0].textContent) && NOTE.test(cs[1].textContent), cs.map(c => c.textContent).join(' | ')); }
+   for (const c of app.cards().filter(x => /KELLER ANNA|SMITH JOHN|ROSSI MARIO/.test(x.textContent) && /21000|59000|45000/.test(x.textContent))) { if (app.cardButton(c, /^Confirm/)) await confirmCard(c); }
+   await app.until(() => income(/KELLER ANNA/).length === 1 && paysOf('b-smith').length === before.smith + 1 && paysOf('b-rossi').length === before.rossi + 1, 'Keller, Smith and Rossi written once');
+   await sleep(300);
+@@ -180,7 +191,7 @@ test('e3 on the screen: the same page photographed again while its first line is
+   assert.deepEqual([paysOf('b-smith').length, paysOf('b-rossi').length], [before.smith + 1, before.rossi + 1], 'the second Smith and Rossi cards are asked at Confirm, not written');
+   // a line of no stay read off another document that is the same money: asked once at Confirm, written only at the second tap
+   await photo('advice-keller.pdf', sRec('record_payment', { guest_name: 'Anna Keller', amount: 45000, date: daysAgo(1), method: 'transfer', payment_label: 'Deposit', reference: 'Anzahlung Ibiza Villa' }, { summary: 'Anna Keller 45.000' }));
+-  for (let i = 0; i < 4 && chips().length; i++) { if (chips().includes('No stay')) await tap(/^No stay$/); else if (chips().includes('Sol')) await tap(/^Sol$/); else break; }
++  for (let i = 0; i < 6 && chips().length; i++) { if (chips().includes('No stay')) await tap(/^No stay$/); else if (chips().includes('Rent')) await tap(/^Rent$/); else if (chips().includes('Sol')) await tap(/^Sol$/); else break; }
+   const k2 = await app.until(() => cardOf(/Anna Keller/), 'the card of the advice');
+   await confirmCard(k2);
+   await app.until(() => app.bubbles().some(b => /^Money of no stay is already recorded: €45\.000 from KELLER ANNA, received on .*If this is another payment, tap Confirm again\. Nothing was written yet\.$/.test(b)), 'asked once');
+@@ -193,9 +204,12 @@ test('e3 on the screen: the same page photographed again while its first line is
+ test('e1 on the screen: the same transfer on two cards from two documents, spelled two ways: Confirm asks before the second is written', async () => {
+   await pill('All villas');
+   await photo('guest-confirmation.pdf', sRec('record_payment', { booking_id: 'b-muller', guest_name: 'Hans-Peter Müller', amount: 25000, date: daysAgo(1), method: 'transfer', payment_label: 'Deposit', reference: 'Villa Sol Anzahlung' }, { summary: 'Hans-Peter Müller 25.000' }));
++  await rent('25,000');   // (rule A: labelled Deposit: asked rent or security deposit; he taps Rent before the next photo)
++  await app.until(() => cardOf(/Hans-Peter Müller/), 'the first card');
+   await photo('bank-statement.pdf', sRec('record_payment', { booking_id: 'b-muller', guest_name: 'MUELLER HANS PETER', amount: 25000, date: daysAgo(1), method: 'transfer', payment_label: 'Deposit', reference: 'TRANSF SEPA VILLA SOL ANZAHLUNG' }, { summary: 'MUELLER HANS PETER 25.000' }));
+-  // the bank's spelling is not the name on the stay: "Which stay?", and he taps it
+-  if (chips().some(x => /^Müller family · /.test(x))) await tap(/^Müller family · /);
++  // the bank's spelling is not the name on the stay: "Which stay?", and he taps it (rule A: both are labelled Deposit, so
++  // each is asked rent or security deposit; he taps Rent)
++  for (let i = 0; i < 6 && chips().length; i++) { if (chips().some(x => /^Müller family · /.test(x))) await tap(/^Müller family · /); else if (chips().includes('Rent')) await tap(/^Rent$/); else break; }
+   const a =await app.until(() => cardOf(/Hans-Peter Müller/), 'the first card');
+   const b = await app.until(() => cardOf(/MUELLER HANS PETER/), 'the second card');
+   await confirmCard(a);
 diff --git a/tests/worker-intake.test.mjs b/tests/worker-intake.test.mjs
 index f062248..255c12d 100644
 --- a/tests/worker-intake.test.mjs
@@ -1720,44 +2449,69 @@ index f062248..255c12d 100644
    } finally { net.restore(); }
  });
 diff --git a/tools/site.lock b/tools/site.lock
-index 980bccc..8a69d15 100644
+index 980bccc..29da1bf 100644
 --- a/tools/site.lock
 +++ b/tools/site.lock
 @@ -1,4 +1,4 @@
  {
 -  "token": "bzp75xsp3",
 -  "hash": "911e15151c27077be14cc72f87a3698fa3a27d9c80418241a3532e4c03e5db5e"
-+  "token": "ujetv9fq7",
-+  "hash": "5f69653235a13766615348679c0788e6716c18de9b5513e8bb6a1c2bdb6c4c97"
++  "token": "zppv8330d",
++  "hash": "0575d98da63b96a8d1dc06fc1f67d65bc5ab5476806139f03b35d12fe29d9fe0"
  }
 diff --git a/worker/worker.js b/worker/worker.js
-index c62ddd8..8177c5e 100644
+index c62ddd8..57f56a2 100644
 --- a/worker/worker.js
 +++ b/worker/worker.js
-@@ -622,6 +622,31 @@ async function handleIntake(env, req, user, ectx, body, early) {
+@@ -519,8 +519,14 @@ function settleQueue(proposal, nextState, extra, waiting) {
+   np.reply = [said, before, np.question.text].filter(Boolean).join(' ');
+   np.from_queue = true;
+   const nst = Object.assign({}, next.state || { mode: 'gathering', kind: np.kind, draft: np.fields, asked: [q.field], skipped: [], field: q.field, questions: 1, doc: true }, { lastQuestion: np.question.text });
+-  delete nst.pending; if (later.length > 1) nst.pending = later.slice(1);
+-  return { proposal: np, state: nst, extra: (RECORD_KINDS.includes(proposal.kind) ? [proposal] : []).concat(ready) };
++  delete nst.pending; delete nst.card; if (later.length > 1) nst.pending = later.slice(1);
++  // the card shown while the next record is asked about stays the open card (state.card, its card marked open_card): a
++  // correction of it replaces it, and the question is asked again after it. "The rent is 65,000, not 60,000", typed while
++  // the Garcias' 25,000 was asked "rent, or the security deposit?", became a second booking beside the waiting one and the
++  // 25,000 was lost (check of round 6, December 2026).
++  const main = RECORD_KINDS.includes(proposal.kind) ? Object.assign({}, proposal, { open_card: true }) : null;
++  if (main && st && st.mode === 'confirming') nst.card = { kind: main.kind, draft: main.fields, asked: Array.isArray(st.asked) ? st.asked : [], skipped: Array.isArray(st.skipped) ? st.skipped : [], doc: !!st.doc };
++  return { proposal: np, state: nst, extra: (main ? [main] : []).concat(ready) };
+ }
+ async function handleIntake(env, req, user, ectx, body, early) {
+   // legacy protocol adapter: the pre-rebuild site sends a pre-shaped "context" + draft/answerField; rebuild raw + state from it
+@@ -622,6 +628,39 @@ async function handleIntake(env, req, user, ectx, body, early) {
      }
    }
    if (intent.intent === 'discard') return respond({ kind: 'answer', reply: LANG(lang) === 'fr' ? 'D’accord, j’abandonne.' : LANG(lang) === 'es' ? 'Vale, lo dejo.' : 'OK — dropped it.', summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, idleState());
 +  // Rule A: the app's open question was about a stay's security deposit (its "Which stay?", "How much arrived?", "Why was
 +  // part of it kept?", or "rent, or the security deposit?"): money he gives now for that stay (or for a stay not yet
 +  // known) is asked rent or security deposit, never filed as rent.
-+  const depositAsk = state.mode === 'gathering' && state.field && state.draft && (state.kind === 'security_deposit' || state.field === 'money_kind') ? { booking_id: state.draft.booking_id || null } : null;
++  // A security deposit the model read that rule A asks "rent, or the security deposit?" (state.kind_dep: a slip printing
++  // SECURITY DEPOSIT, FIANZA, CAUTION...) is a security deposit for these questions until he answers. (Money the model read
++  // as a payment labelled Deposit is not: his typed answer to its "Which stay?" goes to the model as before.)
++  const depMoney = state.kind === 'security_deposit' || (state.kind === 'record_payment' && !!state.kind_dep);
++  const depositAsk = state.mode === 'gathering' && state.field && state.draft && (depMoney || state.field === 'money_kind') ? { booking_id: state.draft.booking_id || null } : null;
 +  // Rule B: a typed reply to a deposit's "Which stay?" that is more than a stay's name (interpret) is a new message,
 +  // processed as any other, and the deposit's "Which stay?" is asked again after it. A stay the model fills in for it that
 +  // his words do not name is not taken (ownStay). "The Smiths, 24,985 arrived — the bank took 15" became a finished rent
 +  // card on the Smiths' stay and the deposit was lost (December 2026).
 +  let ownStay = false;
-+  if (!tapped && intent.newMessage && state.mode === 'gathering' && state.kind === 'security_deposit' && state.field === 'booking_id' && state.draft) {
++  // The same for a security deposit the model read that is still to be asked rent or security deposit: a photographed
++  // "SECURITY DEPOSIT" slip of no stay, and his typed "The Rossis paid their balance, 50,000" took its place and the slip
++  // was lost (check of round 6).
++  if (!tapped && intent.newMessage && state.mode === 'gathering' && depMoney && state.field === 'booking_id' && state.draft) {
++    const K = state.kind;
 +    const st0 = Object.assign({}, state, { field: null, pending: undefined, dep_pending: undefined, revising: undefined, asked: (state.asked || []).filter(f => f !== 'booking_id') });
 +    const lastAt = thread.map(m => m.role).lastIndexOf('user'), before = lastAt >= 0 ? thread.slice(0, lastAt) : thread;
-+    let again = finalize({ kind: 'security_deposit', reply: '', fields: {}, field_sources: [] }, st0, ctx, before, { docId });
-+    if (!(again.proposal.kind === 'security_deposit' && !again.proposal.done && again.proposal.question && again.proposal.question.field === 'booking_id')) {
++    let again = finalize({ kind: K, reply: '', fields: {}, field_sources: [] }, st0, ctx, before, { docId });
++    if (!(again.proposal.kind === K && !again.proposal.done && again.proposal.question && again.proposal.question.field === 'booking_id')) {
 +      // (never a deposit put on a stay he did not tap: the question as it was asked)
-+      const opt = (requiredFor('security_deposit', state.draft, ctx).find(r => r[0] === 'booking_id') || [null, null, () => []])[2]();
++      const opt = K === 'security_deposit' ? (requiredFor(K, state.draft, ctx).find(r => r[0] === 'booking_id') || [null, null, () => []])[2]() : (ctx.stays || []).slice(0, 3).map(s => ({ id: s.id, label: s.label + ' · ' + s.house }));
 +      const q = { field: 'booking_id', text: S(lang, 'which_stay'), options: opt };
-+      again = { proposal: { kind: 'security_deposit', reply: q.text, summary: '', done: false, confidence: 0.9, question: q, fields: Object.assign({}, state.draft, { booking_id: null }), field_sources: [], unresolved: [] }, state: Object.assign({}, st0, { mode: 'gathering', field: 'booking_id', asked: st0.asked.concat(['booking_id']), lastQuestion: q.text }) };
++      again = { proposal: { kind: K, reply: q.text, summary: '', done: false, confidence: 0.9, question: q, fields: Object.assign({}, state.draft, { booking_id: null }), field_sources: [], unresolved: [] }, state: Object.assign({}, st0, { mode: 'gathering', field: 'booking_id', asked: st0.asked.concat(['booking_id']), lastQuestion: q.text }) };
 +    }
-+    if (!again.proposal.summary) again.proposal.summary = summarize('security_deposit', again.proposal.fields, ctx);
++    if (!again.proposal.summary) again.proposal.summary = summarize(K, again.proposal.fields, ctx);
 +    if (state.doc) again.state.doc = true;
 +    delete again.state.pending;
 +    state = Object.assign(idleState(), { pending: [{ proposal: again.proposal, state: again.state }].concat(Array.isArray(state.pending) ? state.pending : []) });
@@ -1766,7 +2520,15 @@ index c62ddd8..8177c5e 100644
    // 2. model call
    // Fix 17: the photo belongs to the LAST user message (the photo message). It used to be attached to the first of the last twelve.
    let photoAt = -1; for (let i = thread.length - 1; i >= 0; i--) if (thread[i].role !== 'assistant') { photoAt = i; break; }
-@@ -671,9 +696,19 @@ async function handleIntake(env, req, user, ectx, body, early) {
+@@ -629,6 +668,7 @@ async function handleIntake(env, req, user, ectx, body, early) {
+   const contents = thread.map((m, i) => { const parts = [{ text: m.text || (hasPhoto && i === photoAt ? '(photo)' : '') }]; if (hasPhoto && i === photoAt) parts.unshift({ inlineData: { mimeType: body.image.mime || 'image/jpeg', data: body.image.data } }); return { role: m.role === 'assistant' ? 'model' : 'user', parts }; });
+   if (hasPhoto && photoAt < 0) contents.push({ role: 'user', parts: [{ inlineData: { mimeType: body.image.mime || 'image/jpeg', data: body.image.data } }, { text: '(photo)' }] });
+   if (state.mode !== 'idle' && state.draft) contents.push({ role: 'user', parts: [{ text: '[STATE] ' + (state.mode === 'gathering' ? 'You asked "' + (state.lastQuestion || state.field) + '" (field ' + state.field + ') for a ' + state.kind + '. ' : 'A ' + state.kind + ' card is open for confirmation. ') + 'Draft so far: ' + JSON.stringify(state.draft) + '. Decide what the last message IS: (a) the answer to that question → return the complete ' + state.kind + ' with that field filled; (b) small talk or a greeting → kind chat, one friendly line, do not touch the draft; (c) a question about his data → kind answer; (d) a correction to the draft → the complete draft with the change and revises_draft=true; (e) a completely new record, also of the same kind (a second expense, another booking) → that new record alone with revises_draft=false, the open card stays as it is. Never treat a greeting, a question or chit-chat as a field value. If the last message is not about this draft, ignore the draft completely — do not mention it, do not remind him of it.' }] });
++  if (state.mode === 'gathering' && state.card && state.card.kind && state.card.draft) contents.push({ role: 'user', parts: [{ text: '[STATE] A ' + state.card.kind + ' card read with it is also open for confirmation. Its draft: ' + JSON.stringify(state.card.draft) + '. A correction to THAT card → the complete ' + state.card.kind + ' with the change and revises_draft=true.' }] });
+   if (body.__pinField) contents.push({ role: 'user', parts: [{ text: '[STATE] The last message is the value for the field "' + body.__pinField + '". Put it there (tidied), keep everything else.' }] });
+   const instructions = systemPrompt(ctx) + '\n\nAlways call the file_record tool exactly once with the complete proposal. Omit null/unknown fields. Omit "question" when nothing required is missing.';
+   const out = await claude(env, { system: instructions, contents, maxTokens: body.image && body.image.data ? 3000 : 2200 });
+@@ -671,9 +711,19 @@ async function handleIntake(env, req, user, ectx, body, early) {
      // became the reason; review of the fourth correction, 3 December 2026)
      if (fd && fd.own) {
        const st0 = Object.assign({}, state, { field: null, pending: Array.isArray(state.pending) ? state.pending : undefined, dep_pending: undefined, asked: (state.asked || []).filter(f => f !== state.field && f !== 'kept_or_back' && has(state.draft && state.draft[f])) });
@@ -1788,7 +2550,7 @@ index c62ddd8..8177c5e 100644
          if (own.kind === 'answer') again.proposal.reply = [own.reply, again.proposal.reply].filter(Boolean).join(' ');
          if (!again.proposal.summary) again.proposal.summary = summarize(again.proposal.kind, again.proposal.fields, ctx);
          if (state.revising) again.state.revising = true;
-@@ -689,9 +724,10 @@ async function handleIntake(env, req, user, ectx, body, early) {
+@@ -689,9 +739,10 @@ async function handleIntake(env, req, user, ectx, body, early) {
      // "Is the 3000 € what was kept, or what was given back?" is asked on a field of its own with its two buttons, and the
      // figure and the reason are remembered for the answer (it was asked with the open field left on "Why was part of it
      // kept?", so the answer became the reason; review of the third correction, 3 December 2026)
@@ -1800,7 +2562,33 @@ index c62ddd8..8177c5e 100644
        return respond({ kind: 'answer', reply: fd.ask, summary: '', done: true, confidence: 1, question: q, fields: {}, field_sources: [], unresolved: [] }, st, usage);
      }
      // a fold of a waiting card corrects that card: it keeps the card's own draft (it used to start clean, so the card was
-@@ -726,9 +762,7 @@ async function handleIntake(env, req, user, ectx, body, early) {
+@@ -710,6 +761,25 @@ async function handleIntake(env, req, user, ectx, body, early) {
+     const pf = parsed.fields || {}, sd = forKind('security_deposit', ctx);
+     if ((!has(pf.booking_id) || pf.booking_id === state.draft.booking_id) && (!has(pf.deposit_step) || pf.deposit_step === state.draft.deposit_step) && (!has(pf.guest_name) || resolve(String(pf.guest_name), 'stay', sd).id === state.draft.booking_id) && !namesOther(lastText, ctx, state.draft.booking_id)) parsed = Object.assign({}, parsed, { revises_draft: true });
+   }
++  // Rule A: a document's record is asked a question ("rent, or the security deposit?") while the card read with it waits
++  // (state.card, settleQueue), and he corrects THAT card: the corrected card replaces the waiting one, and the record's
++  // question is asked again after it (asked from the messages before this one; "rent, or the security deposit?" is never
++  // dropped). It started clean: the record and its question were lost, and the corrected booking was asked "Through an
++  // agency, or direct?" beside the old card (check of round 6, December 2026).
++  // A record of another kind he gives while "rent, or the security deposit?" is open (an expense, a booking) is its own
++  // record, and the question is asked again after it: the money asked about was lost without a word.
++  const fixesCard = !tapped && intent.intent !== 'new' && state.mode === 'gathering' && state.field && state.draft && state.card && state.card.kind && state.card.draft && typeof state.card.draft === 'object' && RECORD_KINDS.includes(parsed.kind) && parsed.kind === state.card.kind && parsed.kind !== state.kind && parsed.revises_draft === true;
++  const ownRecord = !fixesCard && !tapped && intent.intent === 'model' && state.mode === 'gathering' && state.field === 'money_kind' && state.draft && RECORD_KINDS.includes(parsed.kind) && parsed.kind !== state.kind && !['record_payment', 'security_deposit'].includes(parsed.kind);
++  if (fixesCard || ownRecord) {
++    const c = state.card, lastAt = thread.map(m => m.role).lastIndexOf('user'), before = lastAt >= 0 ? thread.slice(0, lastAt) : thread;
++    const st0 = Object.assign({}, state, { field: null, pending: undefined, card: undefined, dep_pending: undefined, revising: undefined, asked: (state.asked || []).filter(f => f !== state.field) }, state.field === 'money_kind' ? { kind_ask: true } : {});
++    const again = finalize({ kind: state.kind, reply: '', fields: {}, field_sources: [] }, st0, ctx, before, { docId });
++    if (!again.proposal.summary || again.proposal.kind === 'record_payment') again.proposal.summary = summarize(again.proposal.kind, again.proposal.fields, ctx);
++    const ast = again.state ? Object.assign({}, again.state) : null; if (ast) delete ast.pending;
++    const item = again.proposal.kind === 'answer' ? [] : [{ proposal: again.proposal, state: again.proposal.done ? null : ast }];
++    const queue = item.concat(Array.isArray(state.pending) ? state.pending : []);
++    state = fixesCard ? Object.assign({ mode: 'confirming', kind: c.kind, draft: c.draft, asked: Array.isArray(c.asked) ? c.asked : [], skipped: Array.isArray(c.skipped) ? c.skipped : [], field: null, questions: 0 }, state.doc || c.doc ? { doc: true } : {}, { pending: queue }) : Object.assign(idleState(), { pending: queue });
++  }
+   // Fixes 1 and 12: while a finished card waits (mode confirming), a new record is merged into it ONLY when the model says
+   // it corrects that card. Anything else starts clean, so a second expense can never overwrite the first one's card.
+   const cardOpen = state.mode === 'confirming' && !!state.draft;
+@@ -726,9 +796,7 @@ async function handleIntake(env, req, user, ectx, body, early) {
      if (state.pending) f2.state.pending = state.pending; if (state.dep_pending) f2.state.dep_pending = state.dep_pending; if (state.revising) f2.state.revising = true;
      return respond(f2.proposal, f2.state, usage);
    }
@@ -1811,7 +2599,7 @@ index c62ddd8..8177c5e 100644
    if (!fin.proposal.summary) fin.proposal.summary = summarize(fin.proposal.kind, fin.proposal.fields, ctx);
    // the site replaces the waiting card only when this is true: the model marks a correction of it, or the card continues
    // a correction of it made through questions
-@@ -743,10 +777,14 @@ async function handleIntake(env, req, user, ectx, body, early) {
+@@ -743,10 +811,14 @@ async function handleIntake(env, req, user, ectx, body, early) {
    // a payment of the same guest as a new booking read off the same message or document: for that booking's stay, which
    // does not exist yet. No stay of the records is taken for it, also not one the model gave (the Hendricks' 40,000 went
    // onto the Henderson stay, the Garcias' onto the Morettis', review of 3 December 2026).
@@ -1828,7 +2616,7 @@ index c62ddd8..8177c5e 100644
      const main = fin.proposal;
      // Money "received" read off an invoice he paid (a supplier's document) is not money received. It was a finished card
      // that code put on the only stay there was (review, 3 December 2026). He is told what was read; nothing is filed.
-@@ -760,7 +798,9 @@ async function handleIntake(env, req, user, ectx, body, early) {
+@@ -760,7 +832,9 @@ async function handleIntake(env, req, user, ectx, body, early) {
        }
      }
      // a tied payment has nothing to ask, except whether it is rent or the security deposit printed on the booking (boo9)

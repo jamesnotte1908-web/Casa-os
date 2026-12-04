@@ -1,0 +1,63 @@
+{
+ "what": "Independent check of wip/ask-first.patch (base f8278b3, code = bafff66 + last4-again).",
+ "check": {
+  "status": "done",
+  "setup": "ask.patch applied with git apply --3way in worktree wf_204695ac-840-2 (28 files); base = git archive bafff66 at fix10/check/base (node_modules linked)",
+  "full_suite": "worktree: 2002 tests, 1998 pass, 0 fail, 4 todo",
+  "blocking": [
+   {
+    "kind": "regression_from_base",
+    "input": "Smiths security deposit card waits; he types \"The Joneses sent theirs too, 25,000 by transfer\" (model: security_deposit on j1). The patch asks \"Is the 25,000 \u20ac rent, or the security deposit?\". He TYPES \"Yes, the security deposit\" / \"Their security deposit, yes\" (also es \"Es la fianza\", fr \"C'est la caution\", de \"Das ist die Kaution\", nl \"Dat is de borg\", en \"the deposit\", \"Security deposit, not rent\") and the model returns the record_payment with money_kind:\"security\" filled, as the Worker's [STATE] line tells it to (\"the answer to that question -> return the complete record_payment with that field filled\").",
+    "happened": "money_kind from the model is ignored (finalize only reads askedKind; applyAnswer is only reached for the exact phrases parseAnswer knows). The record stays a payment, asks \"What is it for?\" (Deposit/Balance/Tip); tapping Deposit gives a finished rent card \"Received 25,000 \u00b7 For: Deposit\" on the Joneses (income). bafff66 gave the Joneses' security deposit card for the same conversation. 18 of 48 rows of check/t1-typed-kind-answer.mjs (Smiths 25,000 = agreed deposit, en/es/fr/de/nl) end as rent the same way.",
+    "should": "His typed answer to the Rent / Security deposit question decides it like the tap: a security deposit card (or the question again with its two buttons), never a rent card.",
+    "where": "worker/worker.js handleIntake (the re-ask branch filled()/finalize with state.field === money_kind) and site/assistant-core.js finalize (askedKind skips every rule-A check; parsed.fields.money_kind never applied)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix10/check/t2-joneses-typed.mjs and t1-typed-kind-answer.mjs (ROOT=<tree> node <script>)"
+   },
+   {
+    "kind": "rule_broken",
+    "input": "\"Is the 25,000 \u20ac rent, or the security deposit?\" is asked (typed \"The Smiths sent 25,000 by transfer\", 25,000 = their agreed deposit; or a photographed DEPOSIT VILLA BLAU slip labelled Deposit) and he taps the screen's Skip chip (chat.js skip(): answerField money_kind, answerValue \"skip\").",
+    "happened": "applyAnswer takes \"skip\" as skipped money_kind; finalize then sees money_kind in asked (askedKind) and runs no rule-A check, so the money becomes a finished rent card (typed: after \"What is it for?\"; photo: at once) labelled Deposit, i.e. income. Same on bafff66 for the photo case (still open); the typed case is newly asked and still ends as rent.",
+    "should": "Skipping the question never decides it: the question stays (or the record waits / is dropped with a word), never filed as rent without his answer (rule A, rule 2).",
+    "where": "site/assistant-core.js applyAnswer (r.skip for field money_kind) and finalize (askedKind)",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix10/check/t4-rule-a-words.mjs (first two rows)"
+   },
+   {
+    "kind": "still_open",
+    "input": "Photographed bank advices filed by the model as record_payment, label Balance, on the Smiths (no question open, 20,000 is not the agreed deposit), whose reference or description carries a deposit word in a form DEP_WORD_RE / SECURITY_RE do not know: \"VIR GARANTIE LOCATIVE VILLA BLAU\" and description \"Garantie s\u00e9jour d\u00e9cembre\" (fr: garantie is the French form of the listed garant\u00eda; garantie locative is the French security deposit), \"MIETSICHERHEIT VILLA BLAU\" / \"SICHERHEITSLEISTUNG VILLA BLAU\" (de), \"SECURITY BOND VILLA BLAU\" / \"DAMAGE BOND SMITH\" (en; SECURITY_RE knows bond only after the/their/his/her), and bank abbreviations \"SEC DEP VILLA BLAU\", \"DEP. VILLA BLAU\", \"DEPO VILLA BLAU\".",
+    "happened": "Each is a finished rent card with no question (same on bafff66). WAARBORGSOM, GARANT\u00cdA and CAUZIONE are asked.",
+    "should": "Rule A: a deposit-like word on the document means Rent / Security deposit is asked, never filed as rent unasked.",
+    "where": "site/assistant-core.js DEP_WORD_RE / depWordIn",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix10/check/t4-rule-a-words.mjs (rows \"photo, label Balance, ...\")"
+   },
+   {
+    "kind": "still_open",
+    "input": "Typed, on the screen with the real Worker: \"New booking: the Lopez family at Sol ..., paid 15,000; and the Garcia family at Roca ..., paid 18,000. Both direct.\" Model: create_booking Lopez + record_payment {guest_name: \"Garcia family\", 18,000} + create_booking Garcia + record_payment Garcia, no booking_id. The records hold an older Lopez stay (Sol, 5-15 Oct) and an older Garcia stay (Blau, 26 Aug). Also when the Garcia booking card is discarded.",
+    "happened": "The Worker returns the Garcias' 18,000 as a finished card (done, no question) with booking_id = the older LOPEZ stay and villa Sol. The card reads \"Goes to Lopez family \u00b7 5 Oct\"; Confirm writes \"Payment 18,000 received\" onto the Lopez family's October stay. The Garcias' new stay gets nothing. Same on bafff66. (The Lopez 15,000 is now right: on the new Lopez stay; bafff66 wrote it as money of no stay.)",
+    "should": "Rule C: money that names another guest than the booking it came with is never put on another family's stay. It goes onto the Garcias' new stay once that card is confirmed, or Confirm asks \"Which stay?\".",
+    "where": "worker/worker.js handleIntake extras: money not forNew (it names Garcia, the main booking is Lopez) is finalized against the stays of the records using the whole message (it names Lopez), then forced done for a typed message (if (!hasPhoto && !kindAsk) { p2.done = true; p2.question = null }), so no \"Which stay?\" is left",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix10/check/t6-screen-rule-c.mjs (run each row alone: t6-run.sh <tree> <out>; rows 0-1 and 4-5)"
+   },
+   {
+    "kind": "still_open",
+    "input": "Typed, on the screen with the real Worker: \"New booking: the Garcia family at Sol, 30 Sep to 7 Oct 2027, rent 60,000, direct. Maria Garcia paid 18,000 by transfer two days ago.\" (also payer \"GARCIA LOPEZ MARIA\"). Model: create_booking Garcia family + record_payment {guest_name: \"Maria Garcia\", 18,000}, no booking_id. The records hold the Garcias' stay of 26 Aug (Blau, departed 90 days ago).",
+    "happened": "forNew fails (\"Garcia family\" does not contain \"maria garcia\"), so the Worker returns the 18,000 as a finished card on the OLD Garcia stay (booking_id b-old, villa Can Blau). Confirming the booking, then the money: the payment lands on the August stay; the new stay at Sol has nothing. No question asked. Same on bafff66. The photographed form of the same (payer GARCIA LOPEZ MARIA, M. Garcia) holds.",
+    "should": "Rule C / rule 2: the money named a Garcia and came with the new Garcia booking; it goes onto the new stay after its card, or Confirm asks \"Which stay?\". Never the older stay without his word.",
+    "where": "worker/worker.js forNew (exact or substring name match only) and the forced done of a typed extra in handleIntake; site/assistant-core.js finalize resolves the surname to the older stay",
+    "script": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix10/check/t6-screen-rule-c.mjs (run each row alone: t6-run.sh <tree> <out>; rows 0-1 and 4-5)"
+   }
+  ],
+  "minor": [
+   "Rule A question asked again without its buttons: when the typed reply to \"Is the X \u20ac rent, or the security deposit?\" is not one of parseAnswer's exact phrases (\"It's the rent\", \"Es el alquiler\", \"C'est le loyer\", \"Das ist die Miete\", \"Dat is de huur\") and the model returns the payment unchanged, the Worker re-asks with options [] (worker.js reask: {field, text: state.lastQuestion, options: []}), so the Rent / Security deposit buttons are gone (check/t1-typed-kind-answer.mjs, model=same rows).",
+   "Rule B makes duplicate prompts: in the a1s autotap run the same security deposit came back as two deposit cards; the second Confirm is refused (\"This stay already holds a security deposit\"), so nothing is written twice, but he sees two cards for one sum.",
+   "Rule B filler words are English only: \"Smith, bitte\" / \"los Smith, por favor\" is not \"only a stay name plus filler\", so it is taken as a new message and \"Which stay?\" is asked again (no wrong record; a question more).",
+   "Questions rule A requires now change these proofs against bafff66 (all a Rent / Security deposit question before the card, nothing lost): mr-worker-held H2, mr-worker-money M1/M4, mr-worker-needless N, mr-screen-duplicate D1, bk-01, bk-06, a1 and x3 (KIND_ASK), a3s, x2s, a5s-none, a1s, x3s. bk-01 followed through (check/t8-bk01-rent.mjs): after Rent the card still warns \"A 48,000 EUR payment on 20 November is already on this stay\" and the stay is not paid twice.",
+   "For new-booking money tied to its booking (for_new_stay) the card reads \"Goes to: Not set\" even after the booking card is confirmed; Confirm then writes it onto the new stay correctly (C3 Lopez 15,000)."
+  ],
+  "proofs": {
+   "out (round-5/6 Worker+screen proofs, 385 jobs)": "313 identical to bafff66, 72 different: improvements m1, m1ag0, m3bS, m7 discard, mr-screen-loose; the rest questions now required by rule A (listed in minor)",
+   "scr (screen attack proofs, 133 jobs)": "40 identical, 93 different: improvements a4s, x1s, x5s, x6s unnamed, x8s, x10s, x11s; the rest rule-A questions; autotap reruns hold except b3-Q2 and k3-A2, which are broken on bafff66 too",
+   "w6 (round-6 Worker scripts)": "x10, x11, x2, x5 improved; a1 0/34 vs 34/34 on base, all 34 are KIND_ASK (the Rent / Security question rule A requires); a2w en/es/fr/de/nl x wait/saved: 10/10 hold on both trees",
+   "attacks": "t1 typed answers to the kind question 30/48 hold (18 end as rent: blocking 1); t2 the Joneses typed: broken (blocking 1); t3 statement queue holds; t4 rule-A words: Skip broken (blocking 2), 9 word forms filed as rent (blocking 3), other-family/figure/still-to-come and the agreed deposit after the tap hold (broken on base); t5 rule B: typed 16/16 hold; the 16 photo rows fail only the shape check of the script (the slip is asked Which stay? then Rent / Security, a non-name reply becomes a new record and the slip waits in pending), none puts the money on a stay he did not name or tap; t6 screen rule C: photo forms hold, typed payer forms and the second new booking's money broken on both trees (blocking 4, 5); t7 Worker rule C; t8 bk-01 after Rent holds"
+  }
+ }
+}

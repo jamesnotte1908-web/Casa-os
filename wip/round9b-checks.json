@@ -1,0 +1,104 @@
+{
+ "what": "Round 9b: fix of cases equally wrong on live, and its independent check (merged onto v65 by the checker).",
+ "fixB": {
+  "patch": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix12/r9b.patch (the whole change since HEAD, r9a included: 29 files, 4137 lines, node_modules/.state/dist left out). `git apply --check` passes on a clean `git archive HEAD` copy (/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix12/apply-check). Worker dry-run build is in /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix12/dist-r9b. The site is stamped ?vmabr59amp. The Worker /health version is unchanged. Nothing was committed or pushed.",
+  "items": [
+   {
+    "id": "1",
+    "done": true,
+    "what": "Typing a reply to a photo's \"Which stay?\" that is not a stay's name brings the question back (rule B). In the core's interpret, newStayNamed/onlyStayName decide this. In the Worker, payAsk asks again unless his words name the model's stay (namedStays). A reply naming a new booking in the chat (\"The Hendricks, their new booking\", \"de nieuwe\", \"la nouvelle\") ties the money to that booking's card. The money goes onto the stay only after that card is confirmed (rule C). On the site, the open booking cards are offered as choices (newCards).",
+    "test": "26 Worker rows r9b-1 in tests/deposit-scenarios.test.mjs and 7 screen rows r9b-1 in tests/deposit-scenarios-screen.test.mjs (en/es/fr/de/nl). All 33 fail on r9a and pass now."
+   },
+   {
+    "id": "2",
+    "done": true,
+    "what": "When he taps \"No stay\", Confirm writes what the card shows: money of no stay. It no longer falls back to a stay matching the payer's name. This is a no_stay guard on the guest-name fallback in site/chat.js confirmCardOnce.",
+    "test": "2 screen rows r9b-2. Both fail on r9a and pass now."
+   },
+   {
+    "id": "3",
+    "done": true,
+    "what": "His words name one family but the model files the money (payment or security deposit) on another family's stay. Now the named family's single stay is used, and if it has none or several, \"Which stay?\" is asked. This is namedStays plus a new rule in finalize in site/assistant-core.js. The Worker's payAsk keeps the model's stay only when his words name that stay.",
+    "test": "18 Worker rows r9b-3. All fail on r9a and pass now."
+   },
+   {
+    "id": "4",
+    "done": true,
+    "what": "He can split his answer to \"Is the X \u20ac rent, or the security deposit?\" (e.g. \"10,000 security deposit and 15,000 rent\"). kindSplit in the core and a split intent in the Worker handle it. If a security figure plus a rent figure equals X, he gets two cards, each built through applyAnswer and finalize. If they don't add up, or a part is unclear, the question is asked again and no part card is made.",
+    "test": "10 Worker rows r9b-4 and 2 screen rows r9b-4 (en/es). All fail on r9a and pass now."
+   },
+   {
+    "id": "5",
+    "done": true,
+    "what": "French \"C'est l'acompte\" and \"c'est le loyer\" (with l'/d'/qu' elided) now read as rent: the elided articles were added to KIND_FILL_W. Dutch \"Er is een borg binnengekomen\" and \"borg ontvangen\" in his own words now read as a security deposit. SECURITY_RE gains \"een borg\" and \"borg ontvangen|binnengekomen|binnen\", but not after familie/van/meneer, so a family named Borg is not caught.",
+    "test": "12 Worker rows r9b-5 (4 French rent, 2 Dutch answers, 6 Dutch first messages). All fail on r9a and pass now."
+   },
+   {
+    "id": "6",
+    "done": true,
+    "what": "He corrects a photographed booking after answering its money's question (\"The rent is 65,000, not 60,000\"). The correction now replaces the open booking card, and the money stays tied to it: one stay at 65,000 with the money on it. Before, a second booking card appeared. In the Worker, the answer path keeps state.card, and fixesCard also works in confirming mode without building a second card. On the site, send() passes openCard {id, kind}, run() replaces the card of the same kind, and cardSess keeps openCardId.",
+    "test": "3 screen rows r9b-6 (security deposit; record_payment answered Security deposit; record_payment answered Rent). All fail on r9a and pass now."
+   },
+   {
+    "id": "7",
+    "done": true,
+    "what": "k3-A2 (statement photographed twice, 185,000 written instead of 125,000) is fixed. At Confirm, a line already saved from an earlier photo of the same page is refused and never written again, however often Confirm is tapped. The message says \"Already saved from the earlier photo: {x}. It is not added again.\" (fr/es in i18n.js). This uses savedFromEarlierPhoto and samePageLine in site/assistant/payments.js. It counts as the same page only when the name and the reference print alike, or when the whole page reads alike. Identical lines on one page (a bank capping one transfer) are each written once. Two different documents of one transfer, spelled differently, are still asked once at Confirm and not refused, so the existing e1 test still holds. The k3 probe on the worktree writes Smith 20,000, Rossi 60,000 and WEBER 45,000 once each (125,000). The probe's TOTAL line reports 170,000 because it counts an income stay's rent_cents and its payment line twice. b3-Q2: on both LIVE and the worktree, all 4 lines are written once (155,000 holds), and b3x-r9b.mjs reports all held. Its \"four lines reach a card\" check only counts cards still open, so cards confirmed along the way (now saved messages) are missed. That is a problem in the probe script, not a lost record.",
+    "test": "2 screen rows r9b-7: (a) one statement photographed twice, every card confirmed twice, each line written once; (b) two alike lines on one page photographed twice, two lines written, not four. Both fail on r9a (Rossi written twice) and pass now."
+   }
+  ],
+  "changed_rows": [
+   "tests/deposit-photo-merge.test.mjs, the row '\"Caution re\u00e7ue de M. Dupont\" and \"Borg ontvangen van Jansen\" are asked rent or security deposit, never filed as rent' (as r9a left it). Dutch half: old = record_payment, asked money_kind (\"rent, or the security deposit?\"); new = security_deposit, no stay, \"Which stay?\" (booking_id), never rent. Why: item 5 says \"borg ontvangen\" in his words is a security deposit, and Jansen has no stay. It is still not written without Confirm and still not guessed onto a stay. The French half (asked rent or security deposit) is unchanged. The row is renamed to say this.",
+   "No other existing row changed. The other test files that differ from HEAD (chat-security-deposit, deposit-review3, live-photo-fixes, live-photo-round4, live-photo-round5, worker-intake) are byte-identical to the r9a tree."
+  ],
+  "full_suite": "npm test: 2231 tests, 2227 pass, 0 fail, 0 cancelled, 4 todo (the old Phase 3 TODO rows), exit 0. New rows: 66 Worker + 16 screen = 82 r9b rows, each failing on r9a and passing now. npm run smoke:layout: all layout checks passed. npx wrangler deploy --dry-run --outdir .../fix12/dist-r9b built (1752.30 KiB, gzip 362.64 KiB). PROGRESS.md has a round 9b entry."
+ },
+ "checkB": {
+  "applies": true,
+  "verdict": "fix_needed",
+  "blocking": [
+   {
+    "kind": "regression",
+    "input": "Stays: Smith family (s1) and a guest whose surname is a deposit word: 'Borg family', 'Jan Borg', 'Caution family', 'Famille Caution', 'Bond family' or 'James Bond' (x1). He says 'De Smiths hebben 25.000 betaald' / 'Les Smith ont pay\u00e9 25 000' / 'The Smiths paid 25,000' (model: record_payment on s1). The app asks 'Is the 25,000 \u20ac rent, or the security deposit?' and he types 'De borg', 'Dat is de borg', 'Het is de borg, geen huur', \"C'est la caution\", 'La caution', \"It's the bond\" or 'The security bond'. Also fresh messages with the model's stay s1: 'De borg is binnen, 25.000', 'La caution est arriv\u00e9e, 25 000', 'The bond came in, 25,000'.",
+    "happened": "Merged worktree (v65 + r9b): the Smiths' 25,000 security deposit becomes a finished card on the namesake's stay x1, and Confirm would write it there. Answers broken 7/7, fresh messages broken 3/3.",
+    "on_baseline": "LIVE (v65) and R9A both keep the deposit on the Smiths' stay s1, 10/10.",
+    "should": "Stay on the Smiths' stay s1, since the deposit word names no family. If that is unclear, ask 'Which stay?'. Never move it to another guest's stay.",
+    "where": "site/assistant-core.js, finalize(): the new 'Rule 2 (round 9b)' block, which uses namedStays(rawU, ctx) through saidIn(). saidIn counts any token of 3+ letters from a guest label, so the deposit word itself ('borg', 'caution', 'bond') names the Borg/Caution/Bond stay. Then can.length === 1 replaces merged.booking_id. The source's own comments call 'Borg' and 'Mr Caution' real guest names.",
+    "script": "ROOT=<tree> ROW=n node /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix12/checkB/mine/i5b.mjs (rows 0-6 and 15-17)"
+   },
+   {
+    "kind": "regression",
+    "input": "The model files the money on s1 (Smith family), and his words name no family but contain a particle or common word that appears in another guest's name. Stays: 'Van Dijk family', 'Von Trapp family', 'Van der Berg family', 'Del Rio family', 'James Bond'. Messages: nl 'Borg van 25.000 ontvangen, per overboeking', nl 'De borg is binnen: 25.000 van de bank', de 'Die Kaution von 25.000 ist angekommen', de 'Die Kaution der G\u00e4ste ist da, 25.000', es 'Ha llegado la fianza del cliente, 25.000', en 'Received the bond, 25,000', nl 'Huur van 50.000 ontvangen', de 'Die Restzahlung von 50.000 ist da'.",
+    "happened": "Merged worktree: the money moves to the unrelated stay (Van Dijk, Von Trapp, Van der Berg, Del Rio or James Bond) and ends as a finished card after the Rent/Security answer, which Confirm would write there. Broken 8/8.",
+    "on_baseline": "LIVE (v65) and R9A keep the model's stay s1, 8/8.",
+    "should": "Rule 2 applies only when his words name a family. Particles (van, von, der, del, den) and common words are not names: keep the model's stay, or ask 'Which stay?'.",
+    "where": "site/assistant-core.js: namedStays() / saidIn() / tokens(). Particles van/von/der/del/den are not in STOP or NOT_A_NAME_W, so they count as names. The finalize 'Rule 2 (round 9b)' block then reassigns booking_id when exactly one stay matches.",
+    "script": "ROOT=<tree> ROW=n node /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix12/checkB/mine/i3.mjs (rows 13-20)"
+   },
+   {
+    "kind": "lost_record",
+    "input": "Klein family stay. The guest pays in two transfers, 30,000 each, on the same day with the same printed reference (KLEIN PETER, 'VILLA SOL KLEIN'; es 'ALQUILER VILLA SOL'), and he photographs the two bank confirmations separately. He confirms the first card, which is saved. The second photo asks 'Is this that payment, or another one?' (es '\u00bfEs ese pago, u otro?') and he taps 'Another payment' ('Otro pago'), then Confirm.",
+    "happened": "Merged worktree: every Confirm tap gives 'Already saved from the earlier photo: KLEIN PETER, \u20ac30.000, 3 Dec. It is not added again.' (es 'Ya guardado desde la foto anterior ... No se a\u00f1ade otra vez.'). The second 30,000 is never written: the Kleins show one line of 30,000, not two. Broken en and es.",
+    "on_baseline": "LIVE (v65) and R9A write both payments (two lines of 30,000) after his 'Another payment' answer. The true duplicate (one screenshot photographed twice, answered 'The same one') writes one line on all three trees.",
+    "should": "Once he has answered 'Another payment' (f.another_ok), Confirm writes the second payment. The earlier-photo refusal applies only when nothing tells it apart from a re-photographed page, and it never overrides his answer.",
+    "where": "site/chat.js confirmCardOnce(): the new 'Round 9b' savedFromEarlierPhoto check runs before the existing paymentTwin/another_ok handling and ignores f.another_ok. site/assistant/payments.js savedFromEarlierPhoto(): 'refd' treats a reference printed alike as proof that the page is the same.",
+    "script": "ROOT=<tree> ROW=n node /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix12/checkB/mine/i7.mjs (rows 0-1; rows 3-5 are controls that hold on all trees)"
+   }
+  ],
+  "open_on_baseline_too": [
+   "A Borg/Caution/Bond family is in the records and the model gives no stay. Fresh messages 'De borg is binnen, 25.000', 'Er is een borg binnengekomen, 25.000', 'Borg ontvangen, 25.000' (nl), 'La caution est arriv\u00e9e, 25 000' (fr), 'The bond came in, 25,000' (en) file the security deposit on the namesake's stay, on WT, LIVE and R9A alike (i5b.mjs rows 10-14).",
+   "A photographed new booking plus a deposit answered Security, the booking card CONFIRMED first, then 'The rent is 65,000, not 60,000': the correction is not applied to the saved stay. Broken equally on WT and LIVE (i6.mjs row 6).",
+   "Statement photographed twice: proofs k3-A2, k3-A, k3-B, b3-Q2, b3-Q, b3-P, b3-R, k1-en/de print identical BROKEN lines on WT, v65 and R9A. Each script stops at Weber's 'Which stay?' or the Rent/Security question, and only Rossi's 60,000 is written. Nothing is written twice on any tree.",
+   "i3.mjs row 22 [F] 'Received 50,000' after tapping s1 ends with no finished card, equally on WT and LIVE."
+  ],
+  "minor": [
+   "Literal r9b.patch is made against c497747 (HEAD~1) and conflicts on v65 in 22 files with git apply --3way. Applied literally it drops the final-check delta: sideStay's photo-only no-name branch and pickStay skipping house_id/guest_name. That re-opens checkA's blocking 'the week after the Kleins leave' bug and sets the Worker /health back to v64. The shipper must merge r9b onto v65 (diff3 against the R9A tree), as this check did.",
+   "Item 4: es '5.000 de alquiler, el resto, 20.000, la fianza' is not read as a split. The question is asked again (safe, i4.mjs row 4).",
+   "Item 5 changes questions: Dutch typed 'borg ontvangen/binnengekomen' now asks 'Which stay?' instead of 'rent, or the security deposit?' (dep-cd3f-f1, dep5-a3, m5 nl, a1s/x3s/x6s nl). Rule-B questions only; same broken counts as v65.",
+   "k4-T: after the Spanish 'ninguna, es un ingreso suelto' to Weber's 'Which stay?', WT asks again with buttons and later writes Rossi 60,000; v65 writes nothing. Both stop short at the Spanish Rent/Security chips (script limit). k5-en/es: the Smith line waits behind the reopened Weber question.",
+   "Rule 5: worker.js now takes body.newCards from the browser (ctx.open_new_stays = newStaysOf(body.newCards)). Only keys and labels of the open new-booking cards are used to offer 'Which stay?' options, like the existing state. Worth a note.",
+   "Test fixture in deposit-scenarios-screen.test.mjs: the shared fixture line gains two far-future stays (Abernathy, Okonkwo at day 580-594) for the split rows. No assertion changed and the suite passes.",
+   "The i6 de/nl rows and the i7 de row crash in the happy-dom harness on every tree (fixture issue, not the patch)."
+  ],
+  "checked": "Setup: r9b.patch does not apply cleanly to HEAD (v65 = c497747 + r9a + final-check delta), because both patches are relative to c497747. I merged r9b onto v65 in the worktree with diff3 (base = R9A tree), ran npm run stamp, and kept /health at v65. Trees: LIVE = git archive HEAD, R9A = HEAD~1 + r9a.patch, plus the literal r9b tree.\n\nStep 1: full suite on the merged worktree: 2241 tests, 2237 pass, 0 fail, 4 todo.\n\nStep 2, item by item, with my own scripts on WT / LIVE / R9A:\n- Item 1 (i1.mjs, 29 rows en/es/fr/de/nl): 29/29 vs 1/29 vs 1/29.\n- Item 2 (i2.mjs, plus hk-ns TAPNS): No stay writes income, never the payer's stay. 11/11 relevant rows; LIVE and R9A write onto the payer-named stay.\n- Item 3 (m1c 10/10 vs 0/10; i3 A-D hold): but i3 E rows and i5b show the new rule 2 moving money onto namesake or particle stays (blocking 1-2).\n- Item 4 (i4.mjs): 17/18 vs 7/18.\n- Item 5 (i5.mjs): 18/22 vs 13/22. The misses are fixture artifacts traced to the namesake regression.\n- Item 6 (i6.mjs 7/7 vs 1/7; a5x holds).\n- Item 7: the r9b-7 suite rows pass, and the k3/b3 proofs are identical on all trees. The new i7.mjs attack shows a second real payment lost after he answers 'Another payment' (blocking 3).\n\nStep 3: 386 runall proof jobs, 134 xscreens and the round-7/8 scripts on WT vs v65 vs R9A. 24 outputs differ from v65, all item changes, rule-A/B questions or noise. No other record written wrong or lost vs v65 or R9A.\n\nStep 4: attacked the new namedStays/rule-2 block, the item-5 SECURITY_RE words, kindSplit and the item-7 refusal. Found the three blocking regressions above, each with LIVE and R9A getting it right.\n\nStep 5: changed_rows. R9A vs r9b tests differ only in deposit-photo-merge (the declared row: renamed, French half unchanged, Dutch half now security_deposit / no stay / 'Which stay?', still asks and is never rent) and in the two deposit-scenarios files (additions only, plus one fixture line extended). No other row is weakened.\n\nFindings are saved in /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix12/checkB.findings.json. The worktree was reset to HEAD with the node_modules symlink removed; git status is clean."
+ }
+}

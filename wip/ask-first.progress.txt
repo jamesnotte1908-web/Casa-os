@@ -1,0 +1,5 @@
+2026-12-04T01:02:16Z setup: applied last4-again.patch onto bc453a1 (code = bafff66); node_modules symlinked to main checkout (do not stage it)
+2026-12-04T01:23:07Z rules A (finalize, parseAnswer de/nl), B (onlyStayName, interpret, worker queue), C (worker forNew, chat.js keys/guest) coded; rows not yet run
+2026-12-04T01:25:33Z deposit-scenarios 861/861 after 84 row updates (fr-w1-again-3, a1-IN-en-same, m5 x22, l4-a1 x60)
+2026-12-04T01:33:38Z money_kind asked last + kind_ask kept; side option; rows updated in chat-security-deposit(2), deposit-photo-merge(1), deposit-review3(4), worker-intake(4); next live-photo-fixes/round4/round5
+2026-12-04T06:02:11Z resumed after the weekly limit: partial patch replaced by the worktree's latest state (later edits to site/assistant-core.js and tests/live-photo-fixes.test.mjs after 01:33, untested); run the full suite first

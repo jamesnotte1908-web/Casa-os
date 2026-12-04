@@ -273,7 +273,10 @@ test('review 4: a family named in lower case, with particles or an apostrophe, o
   // the document names another family; his message is only the photo
   const ctx = Object.assign(ctxOf([young, zane]), { deposits_on: true });
   const d = finalize({ kind: 'record_payment', fields: { amount: 25000, method: 'transfer', date: '2026-07-19', description: 'Kaution Familie Becker' }, reply: '', summary: 'Bank transfer received: Kaution Familie Becker, 25.000 EUR' }, idleState(), ctx, [{ role: 'user', text: '(photo)' }], { document: true }).proposal;
-  assert.deepEqual([d.kind, d.fields.booking_id || null, d.question && d.question.field], ['security_deposit', null, 'booking_id']);
+  // (rule A, December 2026: the document's words alone never make it the security deposit: asked, and never on a stay
+  // of another family)
+  assert.deepEqual([d.kind, d.fields.booking_id || null, d.done], ['record_payment', null, false]);
+  assert.ok(['money_kind', 'booking_id'].includes(d.question && d.question.field), JSON.stringify(d.question));
   // the document names that stay's own family: taken
   const y = finalize({ kind: 'record_payment', fields: { amount: 25000, method: 'transfer', date: '2026-07-19', description: 'Kaution Familie Young' }, reply: '', summary: 'Bank transfer received: Kaution Familie Young, 25.000 EUR' }, idleState(), ctx, [{ role: 'user', text: '(photo)' }], { document: true }).proposal;
   assert.equal(y.fields.booking_id, 'u1');
@@ -342,15 +345,23 @@ const kinds = json => (json.proposals || [json.proposal]).filter(Boolean).map(p 
 // His own payment or purchase while a deposit question is open is a card of its own, and the deposit question is asked
 // again after it (review of the fourth correction, 3 December 2026): the cards ready to confirm, and the question again.
 const ready = json => (json.proposals || [json.proposal]).filter(p => p && p.done).map(p => p.kind + ':' + (p.fields || {}).amount);
+// rule A (December 2026): money he gives while the app's question is about this stay's security deposit (or one of no
+// stay yet) is asked "rent, or the security deposit?" first, with the record kept; the deposit question waits behind it
+const kindAskedFirst = (json, amount, field, said) => {
+  const p = json.proposal, q = p && p.question;
+  assert.deepEqual([p && p.kind, p && p.done, q && q.field, (q && q.options || []).map(o => o.id), p && p.fields.amount], ['record_payment', false, 'money_kind', ['__rent', '__security'], amount], (said || '') + ': ' + JSON.stringify(p));
+  assert.ok(((json.state && json.state.pending) || []).some(x => x && x.proposal && x.proposal.kind === 'security_deposit' && x.proposal.question && x.proposal.question.field === field), 'the deposit question waits: ' + JSON.stringify(json.state));
+  assert.ok(!(json.proposals || []).some(x => x && x.kind === 'record_payment' && x.done), 'no rent card');
+};
 const askedAgain = (json, field) => { const p = json.proposal, q = p && p.question; assert.deepEqual([p && p.kind, p && p.done, q && q.field], ['security_deposit', false, field], 'the deposit question is asked again: ' + JSON.stringify(p)); };
 const askedHow = (said, more) => intakeBody(said, Object.assign({ context: ctxWith([W_SMITH]), draft: { booking_id: 's1', guest_name: 'Smith family', deposit_step: 'received', amount: null, method: 'transfer' }, draftKind: 'security_deposit', typedWhileOpen: 'amount', askedFields: ['amount'], questionsAsked: 1,
   messages: [{ role: 'user', text: 'The Smiths paid their security deposit by transfer' }, { role: 'assistant', text: 'How much arrived?' }, { role: 'user', text: said }] }, more || {}));
 
 test('dep1: while "How much arrived?" is open, a payment of rent is its own card; the answer to the question is the deposit', async () => {
   const a = await viaWorker(askedHow('The Smiths also paid 50,000 of the rent today by transfer'), () => P('record_payment', { guest_name: 'Smith family', booking_id: 's1', amount: 50000, method: 'transfer', payment_label: 'Rent' }));
-  assert.deepEqual(ready(a.json), ['record_payment:50000'], '50,000 of rent is not the security deposit'); askedAgain(a.json, 'amount');
+  kindAskedFirst(a.json, 50000, 'amount', '50,000 of rent is not the security deposit unasked');
   const b = await viaWorker(askedHow('And 50,000 of the rent came in by transfer'), () => P('record_payment', { amount: 50000, method: 'transfer', payment_label: 'Rent' }));
-  assert.deepEqual(ready(b.json), ['record_payment:50000']); askedAgain(b.json, 'amount');
+  kindAskedFirst(b.json, 50000, 'amount');
   const c = await viaWorker(askedHow('25,000 by transfer'), () => P('record_payment', { amount: 25000, method: 'transfer' }));
   assert.equal(c.json.proposal.kind, 'security_deposit'); assert.equal(c.json.proposal.fields.amount, 25000, 'the answer to the question asked');
 });
@@ -485,7 +496,7 @@ test('review 3: his words name another thing: a purchase, another payee, another
     assert.deepEqual(ready(r.json), ['create_expense:' + f.amount], said + ' is an expense of its own: ' + JSON.stringify(r.json.proposals)); askedAgain(r.json, 'kept');
   }
   const rent = await viaWorker(askedHow('50,000 of the rent came in by transfer'), () => P('record_payment', { amount: 50000, method: 'transfer' }));
-  assert.deepEqual(ready(rent.json), ['record_payment:50000'], 'rent in his words, with no label from the model'); askedAgain(rent.json, 'amount');
+  kindAskedFirst(rent.json, 50000, 'amount', 'rent in his words, with no label from the model');
 });
 
 // the review of the third correction (3 December 2026). Each of these failed on the third correction
@@ -565,7 +576,7 @@ test('review 4: to "How much arrived?" a figure set apart from the rent ("on top
   }
   for (const said of ['Received 50,000 by transfer for the rent', '50,000 of the rent, on top of the deposit']) {
     const r = await viaWorker(askedHow(said), () => P('record_payment', { booking_id: 's1', guest_name: 'Smith family', amount: 50000, method: 'transfer' }));
-    assert.deepEqual(ready(r.json), ['record_payment:50000'], said + ' is rent'); askedAgain(r.json, 'amount');
+    kindAskedFirst(r.json, 50000, 'amount', said);
   }
 });
 

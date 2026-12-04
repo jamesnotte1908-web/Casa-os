@@ -51,7 +51,10 @@ test('a deposit question\'s figure in state.pending (no document waiting) is rea
   assert.deepEqual(depositPending({ pending: [{ proposal: {} }] }), {});
 });
 
-test('"Caution reçue de M. Dupont" and "Borg ontvangen van Jansen" are the security deposit: "Which stay?", never "rent, or the security deposit?"', () => {
+// rule A (December 2026): "caution" or "borg" alone, without "la" / "de" before it, is not his word for the security
+// deposit any more (the lone-word guesses were deleted): asked "rent, or the security deposit?" with the record kept and
+// no stay taken, never filed as rent
+test('"Caution reçue de M. Dupont" and "Borg ontvangen van Jansen" are asked rent or security deposit, never filed as rent', () => {
   const TODAY = '2026-07-20';
   const houses = [{ id: 'h1', name: 'Can Blau', short_name: 'Blau' }, { id: 'h2', name: 'Villa Sol', short_name: 'Sol' }];
   const D7 = { deposit_received_on: null, deposit_received_cents: null, deposit_method: null, deposit_returned_on: null, deposit_returned_cents: null, deposit_kept_cents: 0, deposit_kept_note: null };
@@ -60,10 +63,43 @@ test('"Caution reçue de M. Dupont" and "Borg ontvangen van Jansen" are the secu
   for (const [text, language] of [['Caution reçue de M. Dupont, 25 000', 'French'], ['Borg ontvangen van Jansen, 25.000', 'Dutch']]) {
     const ctx = buildContext({ today: TODAY, language, activeHouse: null, houses, agencies: [], bookings, expenses: [], tasks: [], facts: [], guests: [] }, []);
     const p = finalize({ kind: 'security_deposit', fields: { deposit_step: 'received', amount: 25000, method: 'transfer' }, reply: '', summary: '' }, idleState(), ctx, [{ role: 'user', text }], {}).proposal;
-    assert.deepEqual([p.kind, p.fields.booking_id || null, p.question && p.question.field], ['security_deposit', null, 'booking_id'], text + ': ' + JSON.stringify({ kind: p.kind, q: p.question, reply: p.reply }));
+    assert.deepEqual([p.kind, p.fields.amount, p.done, p.question && p.question.field], ['record_payment', 25000, false, 'money_kind'], text + ': ' + JSON.stringify({ kind: p.kind, q: p.question, reply: p.reply }));
   }
   // a "deposit" that is a share of the rent is still asked (the photo fixes, pay8)
   const ctx = buildContext({ today: TODAY, language: 'Spanish', activeHouse: null, houses, agencies: [], bookings, expenses: [], tasks: [], facts: [], guests: [] }, []);
   const p = finalize({ kind: 'security_deposit', fields: { deposit_step: 'received', amount: 28800, method: 'transfer' }, reply: '', summary: '' }, idleState(), ctx, [{ role: 'user', text: 'Depósito 30% reserva, 28.800' }], {}).proposal;
   assert.notEqual(p.kind, 'security_deposit', 'asked, not filed as the security deposit: ' + JSON.stringify(p));
+});
+
+// check of the merged change, m1: a rent line labelled Deposit (the first part of the rent) never reads as the security
+// deposit. The French card showed "Pour : Caution" and the Spanish one "Fianza", the words of the security deposit.
+test('a payment labelled Deposit reads "Acompte" on the French card and "Señal" in Spanish, never Caution, Fianza or Borg', async () => {
+  const { t } = await site('i18n.js');
+  const SEC = /caution|fianza|borg|kaution|garant/i;
+  const was = localStorage.getItem('casa.lang');
+  try {
+    for (const l of ['fr', 'es', 'nl', 'de']) { localStorage.setItem('casa.lang', l); assert.doesNotMatch(t('Deposit'), SEC, l + ': ' + t('Deposit')); }
+    localStorage.setItem('casa.lang', 'fr'); assert.equal(t('Deposit'), 'Acompte');
+    localStorage.setItem('casa.lang', 'es'); assert.equal(t('Deposit'), 'Señal');
+  } finally { if (was == null) localStorage.removeItem('casa.lang'); else localStorage.setItem('casa.lang', was); }
+  const { bootApp, card, HOUSE } = await import('./helpers/app.mjs');
+  let reply = card('record_payment', { amount: 25000, guest_name: 'M DUPONT JEAN', payment_label: 'Deposit', house_id: HOUSE, date: '2026-12-01', method: 'transfer' }, 'Virement reçu 25 000 de M DUPONT JEAN');
+  const app = await bootApp({ lang: 'fr', intake: () => reply });
+  try {
+    await app.send('Les Dupont ont versé l’acompte, 25 000');
+    const c = await app.until(() => app.cards()[0], 'the card');
+    await app.sleep(150);                                                   // the translator works one frame later
+    const row = [...c.querySelectorAll('.fld')].map(f => ((f.querySelector('.v') || {}).textContent || '').trim());
+    assert.ok(row.includes('Acompte'), 'the line reads Acompte: ' + JSON.stringify(row));
+    assert.doesNotMatch(c.textContent, /Caution/, c.textContent);
+    // ...and the booking card's security deposit is still the Caution, never the Acompte
+    app.click(app.cardButton(c, /^(Discard|Ignorer|Annuler|Supprimer)$/) || [...c.querySelectorAll('.btn')].pop()); await app.sleep(80);
+    reply = card('create_booking', { house_id: HOUSE, arrival: '2027-07-01', departure: '2027-07-08', guest_name: 'Famille Dupont', rent: 60000, deposit: 25000, status: 'confirmed', friend: false, guest_count: 8 }, 'Famille Dupont · Blau');
+    await app.send('Nouvelle réservation des Dupont, caution 25 000');
+    const b = await app.until(() => app.cards().find(x => x !== c && x.querySelector('.fld')), 'the booking card');
+    await app.sleep(150);
+    const rows = [...b.querySelectorAll('.fld')].map(f => [((f.querySelector('.k') || {}).textContent || '').trim(), ((f.querySelector('.v') || {}).textContent || '').trim()]);
+    const dep = rows.find(r => /^€?25[.\s ]?000/.test(r[1]));
+    assert.ok(dep && /Caution/.test(dep[0]) && !/Acompte/.test(dep[0]), 'the 25,000 row is the Caution: ' + JSON.stringify(rows));
+  } finally { app.close(); }
 });

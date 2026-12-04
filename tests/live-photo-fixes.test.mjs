@@ -101,6 +101,11 @@ async function turn(model, o) {
   return r.json;
 }
 const noModel = () => { throw new Error('the model was called for a tapped answer'); };
+// Rule A (December 2026): money labelled Deposit (the model's label), on a document whose words speak of a deposit, or of
+// exactly the stay's agreed security deposit, is asked "Is the X € rent, or the security deposit?" with its two buttons
+// and its record kept, once nothing else is asked. He taps Rent: the card is what it was before.
+const kindAsked = r => { assert.deepEqual([r.proposal.kind, r.proposal.done, r.proposal.question && r.proposal.question.field, (r.proposal.question && r.proposal.question.options || []).map(o => o.id)], ['record_payment', false, 'money_kind', ['__rent', '__security']], 'asked rent or security deposit: ' + JSON.stringify(r.proposal)); return r; };
+const tapRent = (r, o) => { kindAsked(r); return turn(noModel, Object.assign({}, o || {}, { text: 'Answer to "' + r.proposal.question.text + '" (money_kind): Rent', state: r.state, tapped: { field: 'money_kind', value: '__rent' } })); };
 
 test('pay7/boo4: an extra record from a document is tidied like the main one (money, numbers, dates)', async () => {
   const out = await turn(rec('create_booking', { guest_name: 'Garcia family', house_id: 'h-sol', arrival: '07/08/2027', departure: '21/08/2027', rent: '110.000,00', source_channel: 'direct', status: 'confirmed', guest_count: '12' }, {
@@ -108,9 +113,11 @@ test('pay7/boo4: an extra record from a document is tidied like the main one (mo
     extra_proposals: [
       { kind: 'record_payment', summary: 'Garcia 55.000', fields: { guest_name: 'Garcia family', amount: '55.000', date: '28/11/2026', method: 'transfer', payment_label: 'Deposit' } },
       { kind: 'create_expense', summary: 'Agency fee', fields: { vendor: 'Ibiza Luxury', amount: '1.210,00', net: '1.000,00', vat: '210,00', vat_pct: '21%', category: 'agency_commission', date: '30/11/2026', method: 'transfer', house_id: 'h-sol' } }] }));
-  const [b, pay, exp] = out.proposals;
+  // (rule A: the payment is labelled Deposit, so it is asked rent or security deposit, after the booking card)
+  const [b, pay, exp] = ['create_booking', 'record_payment', 'create_expense'].map(k => out.proposals.find(p => p.kind === k));
   assert.deepEqual([b.fields.rent, b.fields.arrival, b.fields.departure, b.fields.guest_count], [110000, '2027-08-07', '2027-08-21', 12]);
   assert.ok(pay && pay.kind === 'record_payment', JSON.stringify(out.proposals.map(p => p.kind)));
+  assert.equal(pay.question && pay.question.field, 'money_kind');
   assert.deepEqual([pay.fields.amount, pay.fields.date], [55000, '2026-11-28'], 'the extra payment: 55.000 euros, received on 28 November');
   assert.deepEqual([exp.fields.amount, exp.fields.net, exp.fields.vat, exp.fields.vat_pct, exp.fields.date], [1210, 1000, 210, 21, '2026-11-30'], 'the extra expense: figures and date tidied');
   // the same in normalise itself, which the tests import
@@ -120,8 +127,11 @@ test('pay7/boo4: an extra record from a document is tidied like the main one (mo
 
 test('pay9/boo3/inv3: dates copied as printed are read day first; one that cannot be read is nulled and asked', async () => {
   // a Spanish bank advice, value date "03/12/2026", and a second line on the same statement
-  const p = await turn(rec('record_payment', { booking_id: 'b-smith', guest_name: 'Smith', amount: 20000, date: '03/12/2026', method: 'transfer', payment_label: 'Deposit' }, {
+  const p0 = await turn(rec('record_payment', { booking_id: 'b-smith', guest_name: 'Smith', amount: 20000, date: '03/12/2026', method: 'transfer', payment_label: 'Deposit' }, {
     extra_proposals: [{ kind: 'record_payment', summary: 'Rossi', fields: { booking_id: 'b-rossi', guest_name: 'Rossi', amount: '12.500', date: '02/12/2026', method: 'transfer', payment_label: 'Balance' } }] }));
+  // (rule A: labelled Deposit, the first line is asked rent or security deposit; the second waits)
+  assert.equal(p0.proposal.fields.date, '2026-12-03');
+  const p = await tapRent(p0);
   assert.deepEqual(p.proposals.map(x => x.fields.date), ['2026-12-03', '2026-12-02']);
   assert.deepEqual(p.proposals.map(x => x.fields.amount), [20000, 12500]);
   // a French contract "du 28/06/2027 au 05/07/2027": both dates are printed plainly, nothing is asked about them
@@ -182,13 +192,19 @@ test('pay6/inv8: when the first record asks, the other records of the document w
   assert.deepEqual(first.proposals.length, 1, 'only the question now');
   assert.equal((first.state.pending || []).length, 2, 'the two other lines wait in the state');
   // he taps No stay: money of no stay, so its villa is asked; the other lines still wait
-  const none = await turn(noModel, { text: 'Answer to "Which stay?" (booking_id): No stay', state: first.state, tapped: { field: 'booking_id', value: '__no_stay' } });
+  // (rule A: Weber's and Smith's lines are labelled Deposit: each is asked rent or security deposit before what its card
+  // lacks; he taps Rent)
+  const none0 = await turn(noModel, { text: 'Answer to "Which stay?" (booking_id): No stay', state: first.state, tapped: { field: 'booking_id', value: '__no_stay' } });
+  assert.equal((none0.state.pending || []).length, 2);
+  const none = await tapRent(none0);
   assert.equal(none.proposal.question && none.proposal.question.field, 'house_id');
   assert.equal((none.state.pending || []).length, 2);
-  // he taps Sol: the Weber card and both other lines
-  const second = await turn(noModel, { text: 'Answer to "Which villa is this for?" (house_id): Sol', state: none.state, tapped: { field: 'house_id', value: 'h-sol' } });
-  assert.deepEqual(second.proposals.map(x => [x.fields.guest_name, x.fields.amount, x.done]), [['Weber', 45000, true], ['Smith', 20000, true], ['Rossi', 60000, true]]);
-  assert.ok(!second.state.pending, 'nothing is left waiting');
+  // he taps Sol: the Weber card and both other lines (Smith's asked rent or security deposit)
+  const second0 = await turn(noModel, { text: 'Answer to "Which villa is this for?" (house_id): Sol', state: none.state, tapped: { field: 'house_id', value: 'h-sol' } });
+  const second = await tapRent(second0);
+  const cards = second0.proposals.concat(second.proposals).filter(x => x.done).map(x => [x.fields.guest_name, x.fields.amount, x.done]);
+  assert.deepEqual(cards.sort((a, b) => a[0] < b[0] ? -1 : 1), [['Rossi', 60000, true], ['Smith', 20000, true], ['Weber', 45000, true]], JSON.stringify(cards));
+  assert.ok(!second.state || !second.state.pending, 'nothing is left waiting');
   // two invoices in one PDF, neither names a villa: the second is asked its villa too, after the first card
   const pdf = await turn(rec('create_expense', { vendor: 'Piscinas Ibiza SL', invoice_number: 'F-2026/240', date: '27/11/2026', amount: 605, category: 'pool', method: 'transfer' }, {
     extra_proposals: [{ kind: 'create_expense', summary: 'Jardines Can Toni 1.452 €', fields: { vendor: 'Jardines Can Toni SL', invoice_number: 'A2026/160', date: '28/11/2026', amount: 1452, category: 'garden', method: 'transfer' } }] }));
@@ -230,7 +246,9 @@ const said = (field, label) => 'Answer to "' + (field === 'booking_id' ? 'Which 
 test('pay1/pay12: money read off a document goes on the one stay its printed payer or reference names; none or several: "Which stay?"', async () => {
   // the model leaves booking_id empty, as its instructions say when it is not sure; code reads the names printed
   for (const [payer, more, id, house] of [['SMITH JOHN', {}, 'b-smith', 'h-blau'], ['J. HENDERSON', { amount: 48000 }, 'b-hend', 'h-roca'], ['Ibiza Luxury SL', { reference: 'Liquidación reserva HENDERSON' }, 'b-hend', 'h-roca']]) {
-    const r = await turn(pay(Object.assign({ guest_name: payer }, more)), { bookings: STAYS3 });
+    const r0 = await turn(pay(Object.assign({ guest_name: payer }, more)), { bookings: STAYS3 });
+    assert.deepEqual([r0.proposal.fields.booking_id, r0.proposal.fields.house_id], [id, house], payer + ': ' + JSON.stringify(r0.proposal));
+    const r = await tapRent(r0, { bookings: STAYS3 });   // (rule A: labelled Deposit)
     assert.deepEqual([r.proposal.fields.booking_id, r.proposal.fields.house_id, r.proposal.question, r.proposal.done], [id, house, null, true], payer + ': ' + JSON.stringify(r.proposal));
   }
   // nobody of that name: "Which stay?" with the stays and "No stay"; no stay is taken
@@ -240,7 +258,8 @@ test('pay1/pay12: money read off a document goes on the one stay its printed pay
   assert.deepEqual(ids(brown.proposal.question).slice(-1), ['__no_stay']);
   assert.equal(brown.proposal.fields.booking_id, null);
   // he says it belongs to no stay: money of the villa, whose villa is asked
-  const none = await turn(noModel, { text: said('booking_id', 'No stay'), state: brown.state, tapped: { field: 'booking_id', value: '__no_stay' }, bookings: STAYS3 });
+  // (rule A: labelled Deposit: rent or security deposit is asked first, then the villa)
+  const none = await tapRent(await turn(noModel, { text: said('booking_id', 'No stay'), state: brown.state, tapped: { field: 'booking_id', value: '__no_stay' }, bookings: STAYS3 }), { bookings: STAYS3 });
   assert.equal(none.proposal.question && none.proposal.question.field, 'house_id');
   const sol = await turn(noModel, { text: said('house_id', 'Sol'), state: none.state, tapped: { field: 'house_id', value: 'h-sol' }, bookings: STAYS3 });
   assert.deepEqual([sol.proposal.fields.booking_id, sol.proposal.fields.no_stay, sol.proposal.fields.house_id, sol.proposal.done], [null, true, 'h-sol', true]);
@@ -248,11 +267,11 @@ test('pay1/pay12: money read off a document goes on the one stay its printed pay
   const two = await turn(pay({ guest_name: 'MÜLLER HANS', amount: 50000 }), { bookings: MULLERS });
   assert.equal(two.proposal.question && two.proposal.question.field, 'booking_id', JSON.stringify(two.proposal));
   assert.deepEqual(ids(two.proposal.question), ['b-mu-blau', 'b-mu-sol', '__no_stay']);
-  const picked = await turn(noModel, { text: said('booking_id', 'Müller family · Sol · 2027-08-07'), state: two.state, tapped: { field: 'booking_id', value: 'b-mu-sol' }, bookings: MULLERS });
+  const picked = await tapRent(await turn(noModel, { text: said('booking_id', 'Müller family · Sol · 2027-08-07'), state: two.state, tapped: { field: 'booking_id', value: 'b-mu-sol' }, bookings: MULLERS }), { bookings: MULLERS });
   assert.deepEqual([picked.proposal.fields.booking_id, picked.proposal.fields.house_id, picked.proposal.done], ['b-mu-sol', 'h-sol', true]);
-  // the villa printed ("Concepto: VILLA SOL AGOSTO") leaves one of them
+  // the villa printed ("Concepto: VILLA SOL AGOSTO") leaves one of them (rule A: then only rent or security deposit is asked)
   const printed = await turn(pay({ guest_name: 'MÜLLER HANS', amount: 50000, house_id: 'h-sol' }), { bookings: MULLERS });
-  assert.deepEqual([printed.proposal.fields.booking_id, printed.proposal.question], ['b-mu-sol', null]);
+  assert.deepEqual([printed.proposal.fields.booking_id, printed.proposal.question && printed.proposal.question.field], ['b-mu-sol', 'money_kind']);
 });
 
 test('pay2: money received after a stay has left goes onto that stay; the stays that left in the last year are sent and shown', async () => {
@@ -304,7 +323,7 @@ test('pay4/boo8: a stay the model gave is checked against the name and the villa
   assert.deepEqual([first.proposal.fields.booking_id, ids(first.proposal.question)], [null, ['b-mu-blau', 'b-mu-sol', '__no_stay']]);
   // the right one is kept
   const right = await turn(pay({ booking_id: 'b-rossi', guest_name: 'ROSSI MARCO', amount: 30000 }), { bookings: STAYS3 });
-  assert.deepEqual([right.proposal.fields.booking_id, right.proposal.question], ['b-rossi', null]);
+  assert.deepEqual([right.proposal.fields.booking_id, right.proposal.question && right.proposal.question.field], ['b-rossi', 'money_kind']);   // (rule A: labelled Deposit)
   // the Hendricks' payment, read off their new booking's confirmation, put on the Henderson stay by the model
   const conf = await turn(rec('create_booking', { guest_name: 'Hendricks family', house_id: 'h-sol', arrival: '2027-08-14', departure: '2027-08-28', rent: 92000, status: 'confirmed' }, {
     extra_proposals: [{ kind: 'record_payment', summary: 'Received 40.000 · Hendricks family', fields: { booking_id: 'b-hend', guest_name: 'Hendricks family', amount: 40000, date: '2026-11-25', method: 'transfer', payment_label: 'Deposit' } }] }), { bookings: STAYS3 });
@@ -332,14 +351,15 @@ test('pay5/boo1: money already on the stay is not filed again; money that is a p
   assert.ok(!again.proposals.some(x => x.kind === 'record_payment' && x.done), 'no card before he answers');
   // round 4: a line typed in (nobody knows who paid it) the same day is no proof: the card says it, and Confirm asks once
   const typedIn = [wS('b-rossi', 'Rossi family', 'Roca', '2027-06-05', '2027-06-19', { rent: 120000, payments: [{ id: 'p1', label: 'Deposit', amount: 60000, due: '2026-12-01', received: '2026-12-01' }] })];
-  const warned = await turn(pay({ booking_id: 'b-rossi', guest_name: 'Rossi', amount: 60000, date: '2026-12-01' }), { bookings: typedIn });
+  const warned0 = await turn(pay({ booking_id: 'b-rossi', guest_name: 'Rossi', amount: 60000, date: '2026-12-01' }), { bookings: typedIn });
+  const warned = await tapRent(warned0, { bookings: typedIn });   // (rule A: labelled Deposit)
   assert.deepEqual([warned.proposal.kind, warned.proposal.done, warned.proposal.question || null], ['record_payment', true, null], JSON.stringify(warned.proposal));
   assert.ok(warned.proposal.unresolved.includes('A 60,000 € payment on 1 December is already on this stay. Is this a second one?'), JSON.stringify(warned.proposal.unresolved));
   // a day later it may be another payment: asked (check c3), never refused
   const dayAfter = await turn(pay({ booking_id: 'b-rossi', guest_name: 'Rossi', amount: 60000, date: '2026-12-02' }), { bookings: rossi });
   assert.equal(dayAfter.proposal.question && dayAfter.proposal.question.field, 'dup_check', JSON.stringify(dayAfter.proposal));
   // the same amount five days apart is another payment
-  const other = await turn(pay({ booking_id: 'b-rossi', guest_name: 'Rossi', amount: 60000, date: '2026-11-26' }), { bookings: rossi });
+  const other = await tapRent(await turn(pay({ booking_id: 'b-rossi', guest_name: 'Rossi', amount: 60000, date: '2026-11-26' }), { bookings: rossi }), { bookings: rossi });
   assert.deepEqual([other.proposal.kind, other.proposal.fields.booking_id, other.proposal.done], ['record_payment', 'b-rossi', true]);
   // the Hendersons' confirmation photographed again: the deposit it shows received is on the stay already
   const plan = [{ id: 'p1', label: 'Deposit', amount: 48000, due: '2026-11-20', received: '2026-11-20' }, { id: 'p2', label: 'Balance', amount: 48000, due: '2027-05-08', received: null }];
@@ -348,8 +368,10 @@ test('pay5/boo1: money already on the stay is not filed again; money that is a p
     extra_proposals: [{ kind: 'record_payment', summary: 'Received 48.000 · Henderson family', fields: { guest_name: 'Henderson family', amount: 48000, date: '2026-11-20', method: 'transfer', payment_label: 'Deposit' } }] }), { bookings: hend });
   // (round 4: the deposit on the stay was typed in, so who paid it is not known: its card says it is there already, and
   // Confirm asks once before anything is written)
-  assert.deepEqual(conf.proposals.map(x => x.kind), ['update_booking', 'record_payment'], JSON.stringify(conf.proposals));
-  assert.ok(conf.proposals[1].unresolved.includes('A 48,000 € payment on 20 November is already on this stay. Is this a second one?'), JSON.stringify(conf.proposals[1]));
+  // (rule A: the payment is labelled Deposit: asked rent or security deposit, after the update card)
+  assert.deepEqual(conf.proposals.map(x => x.kind), ['record_payment', 'update_booking'], JSON.stringify(conf.proposals));
+  const conf2 = await tapRent(conf, { bookings: hend });
+  assert.ok(conf2.proposal.unresolved.includes('A 48,000 € payment on 20 November is already on this stay. Is this a second one?'), JSON.stringify(conf2.proposal));
   // the balance arrives: the card marks the planned Balance line, read off a document or said
   const bal = await turn(pay({ booking_id: 'b-hend', guest_name: 'Henderson', amount: 48000, date: '2026-12-02', payment_label: 'Balance' }), { bookings: hend });
   assert.deepEqual([bal.proposal.fields.booking_id, bal.proposal.fields.payment_line_id, bal.proposal.done], ['b-hend', 'p2', true]);
@@ -380,13 +402,15 @@ test('pay11: money dated after today is not filed; he is asked whether it has ar
   const notYet = await turn(noModel, { text: 'Answer to "Has it arrived?" (date): Not yet', state: r.state, tapped: { field: 'date', value: '__not_yet' }, bookings: STAYS3 });
   assert.deepEqual(notYet.proposals.map(x => x.kind), ['answer']);
   assert.match(notYet.proposal.reply, /nothing is filed/);
-  const today = await turn(noModel, { text: 'Answer to "Has it arrived?" (date): Today', state: r.state, tapped: { field: 'date', value: '2026-12-03' }, bookings: STAYS3 });
+  const today = await tapRent(await turn(noModel, { text: 'Answer to "Has it arrived?" (date): Today', state: r.state, tapped: { field: 'date', value: '2026-12-03' }, bookings: STAYS3 }), { bookings: STAYS3 });   // (rule A: labelled Deposit)
   assert.deepEqual([today.proposal.fields.date, today.proposal.fields.booking_id, today.proposal.done], ['2026-12-03', 'b-smith', true]);
   // "Not yet" files nothing, and the other records of the document still come
   const two = await turn(pay({ booking_id: 'b-smith', guest_name: 'Smith', amount: 20000, date: '2026-12-15' }, { extra_proposals: [{ kind: 'record_payment', summary: 'Rossi 30.000', fields: { booking_id: 'b-rossi', guest_name: 'Rossi', amount: 30000, date: '2026-11-30', method: 'transfer', payment_label: 'Deposit' } }] }), { bookings: STAYS3 });
   assert.equal((two.state.pending || []).length, 1);
   const rest = await turn(noModel, { text: 'Answer to "Has it arrived?" (date): Not yet', state: two.state, tapped: { field: 'date', value: '__not_yet' }, bookings: STAYS3 });
-  assert.deepEqual(rest.proposals.map(x => [x.kind, x.fields.booking_id || null]), [['answer', null], ['record_payment', 'b-rossi']]);
+  // (rule A: the Rossi line is labelled Deposit: it is asked rent or security deposit, after the sentence)
+  assert.deepEqual(rest.proposals.map(x => [x.kind, x.fields.booking_id || null, x.question && x.question.field]), [['record_payment', 'b-rossi', 'money_kind']]);
+  assert.match(rest.proposal.reply, /nothing is filed/);
   // said, not photographed, the same
   const spoken = await turn(pay({ booking_id: 'b-smith', guest_name: 'Smith', amount: 20000, date: '2026-12-15' }), { bookings: STAYS3, text: 'The Smiths paid 20,000 on the 15th' });
   assert.equal(spoken.proposal.question && spoken.proposal.question.field, 'date');
@@ -536,7 +560,8 @@ test('inv1: a supplier\'s credit note is never money received and never put on a
   assert.deepEqual(c.proposals.map(x => [x.kind, x.fields.amount]), [['create_expense', 605]], JSON.stringify(c.proposals));
   assert.match(c.proposal.reply, /credit note of 121 € from Piscinas Ibiza SL/);
   // a bank line "ABONO TRANSFERENCIA" is money in (control)
-  const d = await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH JOHN', amount: 20000, reference: 'ABONO TRANSFERENCIA SMITH JOHN' }, { summary: 'Bank advice: ABONO TRANSFERENCIA' }), { bookings: STAYS3 });
+  // (rule A: labelled Deposit, it is asked rent or security deposit, then filed)
+  const d = await tapRent(await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH JOHN', amount: 20000, reference: 'ABONO TRANSFERENCIA SMITH JOHN' }, { summary: 'Bank advice: ABONO TRANSFERENCIA' }), { bookings: STAYS3 }), { bookings: STAYS3 });
   assert.deepEqual([d.proposal.kind, d.proposal.fields.booking_id, d.proposal.done], ['record_payment', 'b-smith', true], JSON.stringify(d.proposal));
 });
 
@@ -587,7 +612,10 @@ test('boo5: a document that prints a villa he does not have is asked "Which vill
   const n = await turn(inv({ house_id: null }), open);
   assert.deepEqual([n.proposal.fields.house_id, n.proposal.done], ['h-blau', true], JSON.stringify(n.proposal));
   // money on a stay takes the stay's villa: nothing to ask
-  const p = await turn(pay({ booking_id: 'b-rossi', guest_name: 'ROSSI MARCO', amount: 30000, villa_printed: 'Villa Es Cubells' }), open);
+  // (rule A: labelled Deposit, only rent or security deposit is asked)
+  const p0 = await turn(pay({ booking_id: 'b-rossi', guest_name: 'ROSSI MARCO', amount: 30000, villa_printed: 'Villa Es Cubells' }), open);
+  assert.equal(p0.proposal.fields.house_id, 'h-roca', JSON.stringify(p0.proposal));
+  const p = await tapRent(p0, open);
   assert.deepEqual([p.proposal.fields.house_id, p.proposal.done], ['h-roca', true], JSON.stringify(p.proposal));
 });
 
@@ -661,18 +689,23 @@ test('boo9/pay8: money read off a document that is the security deposit becomes 
   // rent: the payment, for the new stay
   const rent = await turn(noModel, { text: 'Answer to "rent, or the security deposit?" (money_kind): Rent', state: conf.state, tapped: { field: 'money_kind', value: '__rent' }, ...on });
   assert.deepEqual([rent.proposal.kind, rent.proposal.fields.amount, rent.proposal.fields.booking_id ?? null, rent.proposal.done], ['record_payment', 25000, null, true], JSON.stringify(rent.proposal));
-  // a Spanish bank advice: "TRANSFERENCIA DEP. GARANTIA SMITH" is the security deposit of the Smiths' stay
+  // a Spanish bank advice: "TRANSFERENCIA DEP. GARANTIA SMITH" speaks of the security deposit, yet only his own words file
+  // it as one (rule A): asked, with the record kept; Security deposit gives its card for the Smiths' stay
   for (const reference of ['TRANSFERENCIA DEP. GARANTIA SMITH', 'FIANZA VILLA BLAU SMITH', 'Garantía estancia julio']) {
-    const g = await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH JOHN', amount: 25000, payment_label: 'Other', reference }), on);
+    const g0 = await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH JOHN', amount: 25000, payment_label: 'Other', reference }), on);
+    kindAsked(g0);
+    assert.deepEqual([g0.proposal.fields.booking_id, g0.proposal.fields.amount], ['b-smith', 25000], reference + ': ' + JSON.stringify(g0.proposal));
+    const g = await turn(noModel, { text: 'Answer (money_kind): Security deposit', state: g0.state, tapped: { field: 'money_kind', value: '__security' }, ...on });
     assert.deepEqual([g.proposal.kind, g.proposal.fields.deposit_step, g.proposal.fields.booking_id, g.proposal.fields.amount], ['security_deposit', 'received', 'b-smith', 25000], reference + ': ' + JSON.stringify(g.proposal));
   }
   // a document that cannot be told ("75,000 including the fianza"): asked with buttons, the record kept (it was a sentence)
   const mixed = await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH JOHN', amount: 75000, payment_label: 'Balance' }, { summary: '75.000 received, including the fianza' }), on);
   assert.equal(mixed.proposal.question && mixed.proposal.question.field, 'money_kind', JSON.stringify(mixed.proposal));
   assert.equal(mixed.proposal.fields.amount, 75000);
-  // said, not photographed: still the sentence (control)
+  // said, not photographed: the same question (rule A: with its two buttons and the record kept; it was a sentence alone)
   const spoken = await turn(pay({ booking_id: 'b-smith', guest_name: 'Smith', amount: 85000 }), { ...on, text: 'The Smiths sent 85000 including the security deposit' });
-  assert.deepEqual([spoken.proposal.kind, spoken.proposal.reply], ['answer', 'Is the 85000 € rent, or the security deposit?']);
+  kindAsked(spoken);
+  assert.deepEqual([spoken.proposal.reply, spoken.proposal.fields.amount, spoken.proposal.fields.booking_id], ['Is the 85,000 € rent, or the security deposit?', 85000, 'b-smith']);
 });
 
 test('inv7: a supplier\'s meter or service deposit is an expense; a document asked which it is keeps its record', async () => {
@@ -746,7 +779,8 @@ test('inv4: an invoice photographed twice is filed once; two equal monthly bills
 test('check c1 (inv1): a credit-note word met in another sense is no credit note; money received is never refused as one', async () => {
   const mul = [wS('b-mul', 'Müller family', 'Sol', '2027-08-07', '2027-08-21', { rent: 100000 })];
   // a German bank advice: "Gutschrift" is the line of money in
-  const de = await turn(pay({ booking_id: 'b-mul', guest_name: 'Hans Müller', amount: 50000, date: '2026-12-02', reference: 'Gutschrift Überweisung Villa Sol August' }, { summary: 'Gutschrift 50.000 € von Hans Müller' }), { bookings: mul, ctx: { language: 'Deutsch' } });
+  // (rule A: labelled Deposit, it is asked rent or security deposit, then filed)
+  const de = await tapRent(await turn(pay({ booking_id: 'b-mul', guest_name: 'Hans Müller', amount: 50000, date: '2026-12-02', reference: 'Gutschrift Überweisung Villa Sol August' }, { summary: 'Gutschrift 50.000 € von Hans Müller' }), { bookings: mul, ctx: { language: 'Deutsch' } }), { bookings: mul, ctx: { language: 'Deutsch' } });
   assert.deepEqual([de.proposal.kind, de.proposal.fields.booking_id, de.proposal.done], ['record_payment', 'b-mul', true], JSON.stringify(de.proposal));
   const de2 = await turn(pay({ booking_id: 'b-mul', guest_name: 'MUELLER HANS', amount: 50000, date: '2026-12-02' }, { summary: 'Kontoauszug: Gutschrift 50.000,00 EUR' }), { bookings: mul, ctx: { language: 'Deutsch' } });
   assert.equal(de2.proposal.kind, 'record_payment', JSON.stringify(de2.proposal));
@@ -808,10 +842,11 @@ test('check c3 (pay5): the same amount a few days after one on the stay is asked
   assert.deepEqual(second.proposal.question.options.map(o => o.label), ['The same one', 'Another payment']);
   assert.doesNotMatch(second.proposal.reply, /already recorded/);
   // another payment: its card, which Confirm does not ask about again
-  const another = await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: second.state, tapped: { field: 'dup_check', value: '__another' }, bookings: smith });
+  // (rule A: labelled Deposit, rent or security deposit is asked after it)
+  const another = await tapRent(await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: second.state, tapped: { field: 'dup_check', value: '__another' }, bookings: smith }), { bookings: smith });
   assert.deepEqual([another.proposal.kind, another.proposal.fields.booking_id, another.proposal.fields.amount, another.proposal.fields.another_ok, another.proposal.done], ['record_payment', 'b-smith', 25000, true, true], JSON.stringify(another.proposal));
   // typed: "another one"
-  const typed = await turn(noModel, { text: 'another one', state: second.state, bookings: smith });
+  const typed = await tapRent(await turn(noModel, { text: 'another one', state: second.state, bookings: smith }), { bookings: smith });
   assert.deepEqual([typed.proposal.kind, typed.proposal.done], ['record_payment', true], JSON.stringify(typed.proposal));
   // the same one: nothing is filed
   const same = await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): The same one', state: second.state, tapped: { field: 'dup_check', value: '__same' }, bookings: smith });
@@ -865,11 +900,15 @@ test('check c2 (pay8): money that may be the security deposit agreed for the sta
   assert.deepEqual([rent.proposal.kind, rent.proposal.fields.booking_id, rent.proposal.fields.amount, rent.proposal.done], ['record_payment', 'b-smith', 25000, true], JSON.stringify(rent.proposal));
   const held = await turn(noModel, { text: 'Answer (money_kind): Security deposit', state: m5.state, tapped: { field: 'money_kind', value: '__security' }, ...on });
   assert.deepEqual([held.proposal.kind, held.proposal.fields.deposit_step, held.proposal.fields.amount, held.proposal.fields.booking_id], ['security_deposit', 'received', 25000, 'b-smith'], JSON.stringify(held.proposal));
-  // words that say rent settle it (control): the balance, or another amount
-  const bal = await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH JOHN', amount: 25000, date: '2026-12-02', payment_label: 'Balance', reference: 'SMITH SALDO VILLA BLAU' }), on);
+  // rule A: exactly the agreed security deposit is asked even when printed as the balance; labelled Deposit, the same; once
+  // Rent is tapped, filed
+  const bal = await tapRent(await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH JOHN', amount: 25000, date: '2026-12-02', payment_label: 'Balance', reference: 'SMITH SALDO VILLA BLAU' }), on), on);
   assert.deepEqual([bal.proposal.kind, bal.proposal.done], ['record_payment', true], JSON.stringify(bal.proposal));
-  const other = await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH JOHN', amount: 28800, date: '2026-12-02', payment_label: 'Deposit' }), on);
+  const other = await tapRent(await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH JOHN', amount: 28800, date: '2026-12-02', payment_label: 'Deposit' }), on), on);
   assert.deepEqual([other.proposal.kind, other.proposal.done], ['record_payment', true], JSON.stringify(other.proposal));
+  // another amount printed as the balance, nothing that speaks of a deposit: filed (control)
+  const plain = await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH JOHN', amount: 28800, date: '2026-12-02', payment_label: 'Balance', reference: 'SMITH SALDO VILLA BLAU' }), on);
+  assert.deepEqual([plain.proposal.kind, plain.proposal.done], ['record_payment', true], JSON.stringify(plain.proposal));
   // M6: the model files "Depósito 30% reserva" (rent) as a security deposit; nothing printed or said says so: asked
   const m6 = await turn(rec('security_deposit', { booking_id: 'b-smith', guest_name: 'SMITH JOHN', deposit_step: 'received', amount: 28800, date: '2026-12-02', method: 'transfer', description: 'Depósito 30% reserva Villa Blau' }, { summary: 'Depósito 30% reserva Villa Blau' }), on);
   assert.equal(m6.proposal.question && m6.proposal.question.field, 'money_kind', JSON.stringify(m6.proposal));
@@ -877,12 +916,19 @@ test('check c2 (pay8): money that may be the security deposit agreed for the sta
   assert.deepEqual([m6rent.proposal.kind, m6rent.proposal.fields.amount, m6rent.proposal.fields.booking_id, m6rent.proposal.question && m6rent.proposal.question.field], ['record_payment', 28800, 'b-smith', 'payment_label'], JSON.stringify(m6rent.proposal));
   const m6dep = await turn(noModel, { text: 'Answer (payment_label): Deposit', state: m6rent.state, tapped: { field: 'payment_label', value: 'Deposit' }, ...on });
   assert.deepEqual([m6dep.proposal.kind, m6dep.proposal.fields.amount, m6dep.proposal.fields.payment_label, m6dep.proposal.done], ['record_payment', 28800, 'Deposit', true], JSON.stringify(m6dep.proposal));
-  // said, the same: a question, never a security deposit card
+  // said, the same: a question, never a security deposit card (rule A: with its two buttons and the record kept)
   const typed = await turn(rec('security_deposit', { booking_id: 'b-smith', guest_name: 'Smith family', deposit_step: 'received', amount: 28800, date: '2026-12-02' }), { ...on, text: 'The Smiths paid 28,800 today, the 30% reservation' });
-  assert.deepEqual([typed.proposal.kind, typed.proposal.reply], ['answer', 'Is the 28800 € rent, or the security deposit?'], JSON.stringify(typed.proposal));
-  // printed words that say security deposit: its card (control)
-  const fianza = await turn(rec('security_deposit', { booking_id: 'b-smith', guest_name: 'SMITH JOHN', deposit_step: 'received', amount: 25000, date: '2026-12-02', method: 'transfer', reference: 'FIANZA VILLA BLAU' }, { summary: 'Fianza Villa Blau' }), on);
-  assert.deepEqual([fianza.proposal.kind, fianza.proposal.done], ['security_deposit', true], JSON.stringify(fianza.proposal));
+  kindAsked(typed);
+  assert.deepEqual([typed.proposal.reply, typed.proposal.fields.amount, typed.proposal.fields.booking_id], ['Is the 28,800 € rent, or the security deposit?', 28800, 'b-smith'], JSON.stringify(typed.proposal));
+  // printed words that say security deposit: asked too (rule A: only his own words file it without a question); Security
+  // deposit gives its card
+  const fianza0 = await turn(rec('security_deposit', { booking_id: 'b-smith', guest_name: 'SMITH JOHN', deposit_step: 'received', amount: 25000, date: '2026-12-02', method: 'transfer', reference: 'FIANZA VILLA BLAU' }, { summary: 'Fianza Villa Blau' }), on);
+  kindAsked(fianza0);
+  const fianza = await turn(noModel, { text: 'Answer (money_kind): Security deposit', state: fianza0.state, tapped: { field: 'money_kind', value: '__security' }, ...on });
+  assert.deepEqual([fianza.proposal.kind, fianza.proposal.fields.booking_id, fianza.proposal.fields.amount, fianza.proposal.done], ['security_deposit', 'b-smith', 25000, true], JSON.stringify(fianza.proposal));
+  // his own words that say security deposit: its card, no question (control)
+  const his = await turn(rec('security_deposit', { booking_id: 'b-smith', guest_name: 'Smith family', deposit_step: 'received', amount: 25000, date: '2026-12-02', method: 'transfer' }), { ...on, text: 'The Smiths paid their 25,000 security deposit by transfer today' });
+  assert.deepEqual([his.proposal.kind, his.proposal.done], ['security_deposit', true], JSON.stringify(his.proposal));
 });
 
 test('check c5 (boo6): when the document and the stay are in different years, the question says the years', async () => {
@@ -1001,11 +1047,16 @@ test('pay6/inv2/inv8 on the screen: every record of a document reaches a card, e
   assert.equal(app.cards().filter(c => /Piscinas|Jardines|Smith/.test(c.textContent)).length, 0, 'the first record is asked first');
   await tap(/^Roca$/);
   await tap(/^Transfer$/);
-  // the first invoice and the transfer are cards now; the second invoice asks its villa
-  await app.until(() => cardOf(/Piscinas Ibiza/) && cardOf(/from Smith/), 'the first invoice and the transfer', 6000);
+  // the first invoice is a card now; the second invoice asks its villa
+  await app.until(() => cardOf(/Piscinas Ibiza/), 'the first invoice', 6000);
   await app.until(() => app.bubbles().some(b => /Jardines Can Toni 1\.452 €: Which villa is this for\?/.test(b)), 'the villa question for the second invoice');
   await tap(/^Sol$/);
   await app.until(() => cardOf(/Jardines Can Toni/), 'the second invoice card');
+  // (rule A: the transfer is labelled Deposit: asked rent or security deposit, never a card before he answers)
+  await app.until(() => app.bubbles().some(b => /Is the 20,000 € rent, or the security deposit\?/.test(b)), 'the rent or security deposit question');
+  assert.ok(!cardOf(/from Smith/), 'no card for the transfer before he answers');
+  await tap(/^Rent$/);
+  await app.until(() => cardOf(/from Smith/), 'the transfer card');
   assert.equal(app.db.expenses.length, 0, 'nothing is written before Confirm');
   assert.equal(rows(cardOf(/from Smith/)).Received, '€20.000,00');
   for (const re of [/Piscinas Ibiza/, /Jardines Can Toni/, /from Smith/]) await confirm(re);
@@ -1070,6 +1121,10 @@ test('pay1/pay12 on the screen: a transfer whose payer fits two stays is asked "
   assert.ok(!cardOf(/MÜLLER HANS/), 'no card before he says which stay');
   await chip(/^No stay$/);
   await tap(/^Müller family · Sol/);
+  // (rule A: labelled Deposit: asked rent or security deposit, then the card)
+  await app.until(() => app.bubbles().some(b => /Is the 50,000 € rent, or the security deposit\?/.test(b)), 'the rent or security deposit question');
+  assert.ok(!cardOf(/MÜLLER HANS/), 'no card before he answers');
+  await tap(/^Rent$/);
   const c = await app.until(() => cardOf(/MÜLLER HANS/), 'the card');
   assert.match(rows(c)['Goes to'], /^Müller family/);
   await confirm(/MÜLLER HANS/);
@@ -1233,20 +1288,28 @@ test('inv4 on the screen: the context carries the invoices of 120 days; one invo
 test('check c3/c4 at Confirm: a possible second photo of a payment or an invoice is asked once, never refused for good', async () => {
   // two transfers of 7,000 from the Lindgrens on two days, photographed before either is confirmed: two cards
   const tr = (d, name) => rec('record_payment', { booking_id: 'b-far', guest_name: 'LINDGREN ERIK', amount: '7.000', date: asPrinted(daysAgo(d)), method: 'transfer', payment_label: 'Deposit' }, { summary: name });
+  // (rule A: labelled Deposit: each is asked rent or security deposit; he taps Rent)
+  const rentQ = async n => { await app.until(() => app.bubbles().filter(b => /Is the 7,000 € rent, or the security deposit\?/.test(b)).length >= n, 'the rent or security deposit question'); await tap(/^Rent$/); };
+  const asked = app.bubbles().filter(b => /Is the 7,000 € rent, or the security deposit\?/.test(b)).length;
+  // (after his answer the card's title is the app's own, "7000 € from LINDGREN ERIK": each card is told by its date)
+  const lind = () => app.cards().filter(c => /from LINDGREN ERIK/.test(c.textContent) && app.cardButton(c, /^Confirm/));
   await photo('lindgren-1.pdf', tr(4, 'Lindgren first transfer'));
-  await app.until(() => cardOf(/Lindgren first transfer/), 'the first card');
+  await rentQ(asked + 1);
+  const d1 = rows(await app.until(() => lind()[0], 'the first card')).Date;
   await sleep(2700);
   await photo('lindgren-2.pdf', tr(3, 'Lindgren second transfer'));
-  await app.until(() => cardOf(/Lindgren second transfer/), 'the second card');
+  await rentQ(asked + 2);
+  await app.until(() => lind().length === 2, 'the second card');
+  const lindOn = first => app.until(() => lind().find(c => (rows(c).Date === d1) === first), first ? 'the first card' : 'the second card');
   await sleep(2700);
-  await confirm(/Lindgren first transfer/);
+  app.click(app.cardButton(await lindOn(true), /^Confirm/)); await sleep(250);
   await app.until(() => paysOf('b-far').length === 1, 'the first transfer written');
   await sleep(2700);
   // Confirm on the second: he is told what is there, nothing written; Confirm again: written
-  await confirm(/Lindgren second transfer/);
+  app.click(app.cardButton(await lindOn(false), /^Confirm/)); await sleep(250);
   await app.until(() => app.bubbles().some(b => /^The stay already has €7\.000 received on .*If this is another payment, tap Confirm again\./.test(b)), 'the question');
   assert.equal(paysOf('b-far').length, 1, 'nothing written yet');
-  await confirm(/Lindgren second transfer/);
+  app.click(app.cardButton(await lindOn(false), /^Confirm/)); await sleep(250);
   await app.until(() => paysOf('b-far').length === 2, 'the second transfer written');
   assert.deepEqual(paysOf('b-far').map(x => [x.amount, x.received]).sort(), [[700000, daysAgo(4)], [700000, daysAgo(3)]]);
   await sleep(2700);

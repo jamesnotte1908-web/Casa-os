@@ -1,14 +1,14 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vbzp75xsp3';
+import { html } from './h.js?vi38wixqar';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vbzp75xsp3';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vbzp75xsp3';
-import { clashesFor, ClashSheet } from './forms.js?vbzp75xsp3';
-import * as db from './db.js?vbzp75xsp3';
-import * as ai from './ai.js?vbzp75xsp3';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vbzp75xsp3';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vbzp75xsp3';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vbzp75xsp3';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vi38wixqar';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vi38wixqar';
+import { clashesFor, ClashSheet } from './forms.js?vi38wixqar';
+import * as db from './db.js?vi38wixqar';
+import * as ai from './ai.js?vi38wixqar';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vi38wixqar';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vi38wixqar';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vi38wixqar';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
@@ -65,11 +65,20 @@ const onceEach = options => { const seen = new Set(); return options.filter(o =>
 // a day the card can show: YYYY-MM-DD and a real day. A date copied as printed ("03/12/2026") showed "undefined NaN".
 // the sources a booking can come from (the same list as the stay sheet's Booking source)
 const SOURCE_CHANNELS = ['direct', 'airbnb', 'booking_com', 'agency', 'referral', 'returning', 'other'];
+// Two ways of writing one family ("Garcia family", "the Garcias", "García"): a word of the name in common, once words that
+// are no name are taken out (family, Familie, the, los...). Rule C: money for a new booking goes only onto that family's
+// new stay.
+const NOT_NAME = new Set(['the', 'family', 'familia', 'famille', 'familie', 'fam', 'los', 'las', 'les', 'le', 'la', 'el', 'die', 'de', 'het', 'van', 'von', 'mr', 'mrs', 'ms', 'herr', 'frau', 'meneer', 'mevrouw', 'monsieur', 'madame', 'sr', 'sra', 'and', 'y', 'et', 'und', 'en']);
+const nameWords = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(w => w.length > 1 && !NOT_NAME.has(w)).map(w => w.replace(/(?:es|s)$/, ''));
+const guestFits = (a, b) => { const x = nameWords(a), y = new Set(nameWords(b)); return x.length > 0 && x.some(w => y.has(w)); };
 const isDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v;
 const dayOr = (v, none) => isDay(v) ? fmtFull(v) : none;
 // what the card shows for a proposal
 // fromDoc: the card was read off a photographed document (its message carries the photo)
-function fieldRows(S, p, fromDoc) {
+// newStay: money for a new booking whose card is confirmed: the stay that card made (shown only; Confirm decides again)
+// newOpts: the new bookings read with this money whose cards still wait (rule C, round 9), offered among its stays;
+// picked: the key of the one he picked
+function fieldRows(S, p, fromDoc, newStay, newOpts, picked) {
   const f = p.fields || {}; const src = {}; (p.field_sources || []).forEach(x => { src[x.field] = x.source; });
   const H = id => (S.houses.find(h => h.id === id) || {}).name;
   const rows = [];
@@ -85,7 +94,8 @@ function fieldRows(S, p, fromDoc) {
       add('rent', 'Rent', f.rent != null ? fmt(Math.round(f.rent * 100)) : 'Not set', 'money');
       add('agency_name', 'Agency', f.agency_name || 'Direct', 'text');
       add('commission_pct', 'Commission', f.commission_pct != null ? f.commission_pct + '%' + (f.rent != null ? ' · ' + fmt(applyBps(Math.round(f.rent * 100), Math.round(f.commission_pct * 100))) : '') : (f.agency_name ? 'Not set' : '—'), 'number');
-      add('deposit', 'Deposit', f.deposit != null ? fmt(Math.round(f.deposit * 100)) : 'None', 'money');
+      // the stay's security deposit (deposit_cents), not the rent's first part: "Deposit" now reads Acompte / Señal
+      add('deposit', 'Security deposit', f.deposit != null ? fmt(Math.round(f.deposit * 100)) : 'None', 'money');
     }
     add('guest_count', 'Guests', f.guest_count != null ? String(f.guest_count) : 'Not set', 'number');
     add('status', 'Status', f.status === 'confirmed' ? 'Confirmed' : f.status === 'enquiry' ? 'Enquiry' : 'Option', 'choice', [{ value: 'enquiry', label: 'Enquiry' }, { value: 'option', label: 'Option' }, { value: 'confirmed', label: 'Confirmed' }]);
@@ -124,7 +134,8 @@ function fieldRows(S, p, fromDoc) {
     const short = b => (S.houses.find(h => h.id === b.house_id) || {}).short_name || '';
     const yearAgo = addDays(today(), -365);
     const stays = S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && b.departure >= yearAgo).sort((a, b) => a.arrival < b.arrival ? -1 : 1);
-    add('booking_id', 'Goes to', bk ? bk.guest_name + ' · ' + fmtDay(bk.arrival) : f.no_stay ? 'No stay — income for the villa' : p.document || fromDoc ? 'Not set' : 'Recorded as income for the villa', 'choice', stays.map(b => ({ value: b.id, label: b.guest_name + ' · ' + short(b) + ' · ' + fmtDay(b.arrival) })).concat([{ value: '__no_stay', label: 'No stay' }]));
+    const nw = !bk && !f.no_stay && !newStay && picked ? (newOpts || []).find(o => o.key === picked) : null;
+    add('booking_id', 'Goes to', bk ? bk.guest_name + ' · ' + fmtDay(bk.arrival) : f.no_stay ? 'No stay — income for the villa' : newStay ? newStay.guest_name + ' · ' + fmtDay(newStay.arrival) : nw ? nw.label : p.document || fromDoc || p.for_new_stay || p.pick_stay ? 'Not set' : 'Recorded as income for the villa', 'choice', (newOpts || []).concat(stays.map(b => ({ value: b.id, label: b.guest_name + ' · ' + short(b) + ' · ' + fmtDay(b.arrival) }))).concat([{ value: '__no_stay', label: 'No stay' }]));
   } else if (p.kind === 'security_deposit') {
     const bk = S.bookings.find(b => b.id === f.booking_id && !b.deleted_at); const d = bk ? depositOf(bk) : null;
     // The stay is a choice of the stays that fit this step: holding a deposit (given back), or none or one still to come
@@ -132,7 +143,8 @@ function fieldRows(S, p, fromDoc) {
     const short = b => (S.houses.find(h => h.id === b.house_id) || {}).short_name || '';
     const stayName = b => b.guest_name + ' · ' + short(b) + ' · ' + fmtDay(b.arrival) + ' to ' + fmtDay(b.departure) + (b.status === 'cancelled' ? ' · cancelled' : '');
     const fits = b => !b.deleted_at && b.source !== 'income' && (f.deposit_step === 'returned' ? depositOf(b).state === 'held' : b.status !== 'cancelled' && b.departure >= today() && ['none', 'due'].includes(depositOf(b).state));
-    add('booking_id', 'Stay', bk ? stayName(bk) : 'Not set', 'choice', S.bookings.filter(fits).map(b => ({ value: b.id, label: stayName(b) })));
+    const nw = !bk && !newStay && picked ? (newOpts || []).find(o => o.key === picked) : null;
+    add('booking_id', 'Stay', bk ? stayName(bk) : newStay ? stayName(newStay) : nw ? nw.label : 'Not set', 'choice', (newOpts || []).concat(S.bookings.filter(fits).map(b => ({ value: b.id, label: stayName(b) }))));
     if (f.deposit_step === 'returned') {
       // one rule for these rows and for the write (site/deposits.js): given back = what he said went back, else what
       // arrived less what was kept; kept = what he said was kept, else what arrived less what went back
@@ -366,8 +378,10 @@ export function Chat({ S, open, toast }) {
   // this chat's: a Discard in All villas used to remove every villa's stored conversation, so the Roca chat's open question
   // and its waiting lines were lost without a word (check of round 4, 3 December 2026).
   async function release(msgId) {
-    const s = session;
+    let s = session;
     if (!s) return 'released';
+    // the open card shown beside a question is confirmed or discarded: it is no longer there to be corrected
+    if (s.openCardId === msgId) { s = Object.assign({}, s, { openCardId: undefined }, s.state && s.state.card ? { state: Object.assign({}, s.state, { card: undefined }) } : {}); setSession(s); }
     if (s.cardMsgId && s.cardMsgId !== msgId) return 'kept';                                   // another card is the open one
     if ((s.sideCards || []).includes(msgId)) return 'kept';                                    // a card shown beside the open question
     const open = (s.proposal && !s.proposal.done) || (s.state && Array.isArray(s.state.pending) && s.state.pending.length > 0);
@@ -401,7 +415,29 @@ export function Chat({ S, open, toast }) {
       // so when the main record asked a question the others were lost. A record read off the photo keeps the photo
       // (only the first card did); a spoken one never takes it (review, 3 December 2026). Gives the ids of the cards shown.
       const fromPhoto = q => q.document !== false && sess.photoMsgId ? sess.photoMsgId : undefined;
-      const pushExtras = async () => { const ids = []; for (const q of extra) { if (q.kind === 'answer') { if (q.reply) await push({ role: 'app', kind: 'text', body: { text: q.reply }, house_id: hid }); continue; } q.done = true; q.question = null; const c = await push({ role: 'app', kind: 'card', body: { proposal: q, summary: q.summary, reply: q.reply || '', photoMsgId: fromPhoto(q) }, house_id: q.fields && q.fields.house_id || hid }); if (c) ids.push(c.id); } return ids; };
+      // Money for a NEW booking in the same reply (the Worker marks it for_new_stay) and that booking's card carry one key,
+      // kept on the booking's saved line: Confirm puts the money on the stay that card made (newStayOf). A typed booking's
+      // saved line had nothing to find it by, so its 18,000 was written as money of no stay (check of the fix, 3 December
+      // 2026). While the booking is still asked about, the key waits in the session for its card; a booking card that
+      // replaces the waiting one ("The rent is 65,000, not 60,000") keeps that card's key.
+      // Rule C: the key goes only onto money of that booking's guest. Money of another family carried over in the same
+      // reply (the Garcias' money that waited while their booking asked "Which villa?") took the Rossis' key, and Confirm
+      // wrote it onto the Rossis' new stay (check of round 6, December 2026). A key left in the session by another
+      // family's booking is not reused.
+      const bookingQ = p.kind === 'create_booking' ? p : (extra.find(q => q && q.kind === 'create_booking') || null);
+      const bGuest = bookingQ && bookingQ.fields ? bookingQ.fields.guest_name : null;
+      // (rule C, round 8: the Worker gives each new booking of a message its key, and the money for its stay the same key:
+      // with two new bookings in one message the second booking's card had no key, and its money no stay)
+      const wKey = q => q && typeof q.new_stay_key === 'string' && /^[\w-]{1,64}$/.test(q.new_stay_key) ? q.new_stay_key : null;
+      const nsKey = bookingQ ? (wKey(bookingQ) || (sess.newStayKey && (sess.newStayGuest == null || guestFits(sess.newStayGuest, bGuest)) ? sess.newStayKey : null) || (p.kind === 'create_booking' && p.revises_open_card === true && sess.cardNewStay) || crypto.randomUUID()) : null;
+      // the key of a record: a booking of this reply carries its own; money for a new booking, the key of the booking of
+      // its guest (of this reply, or of an earlier one whose key waits in the session while the money was asked about)
+      const keyOf = q => !q ? null : q === bookingQ ? nsKey : wKey(q) && (q.kind === 'create_booking' || q.for_new_stay) ? wKey(q) : !q.for_new_stay ? null : bookingQ ? (guestFits(q.fields && q.fields.guest_name, bGuest) ? nsKey : null) : sess.newStayKey && guestFits(q.fields && q.fields.guest_name, sess.newStayGuest) ? sess.newStayKey : null;
+      // The card shown while the next record of the same document is asked about stays the open card (the Worker marks it
+      // open_card): a corrected version of it replaces it ("The rent is 65,000, not 60,000" while the Garcias' 25,000 is
+      // asked "rent, or the security deposit?"; check of round 6, December 2026).
+      let openCardId = null;
+      const pushExtras = async () => { const ids = []; for (const q of extra) { if (q.kind === 'answer') { if (q.reply) await push({ role: 'app', kind: 'text', body: { text: q.reply }, house_id: hid }); continue; } q.done = true; q.question = null; const k = keyOf(q); const c = await push({ role: 'app', kind: 'card', body: Object.assign({ proposal: q, summary: q.summary, reply: q.reply || '', photoMsgId: fromPhoto(q) }, k ? { newStay: k } : {}), house_id: q.fields && q.fields.house_id || hid }); if (c) ids.push(c.id); if (c && q.open_card === true) { if (q.revises_open_card === true && sess.replaceCardId && sess.replaceCardId !== c.id) await patch(sess.replaceCardId, { kind: 'text', body: { text: t('Replaced by the version below.') } }); openCardId = c.id; } } return ids; };
       // a card of his own shown while a question stays open: confirming it keeps the question open
       const withSide = (s, ids) => ids.length ? Object.assign({}, s, { sideCards: (s.sideCards || []).concat(ids) }) : s;
       if ((p.kind === 'answer' || p.kind === 'unclear' || p.kind === 'chat') && p.question && p.question.field && (p.question.options || []).length && sess.proposal) {
@@ -415,7 +451,7 @@ export function Chat({ S, open, toast }) {
         await pushExtras();
         if (!sess.proposal && sess.parked && sess.parked.length) setSession(await resumeParked(sess));
         else setSession(sess.proposal ? Object.assign({}, sess, { pendingRetry: false }) : null);
-      } else if (!p.done && p.question && sess.asked < MAX_Q) {
+      } else if (!p.done && p.question && (sess.asked < MAX_Q || p.question.field === 'money_kind')) {   // (rule A: never dropped)
         // the cards that are ready come first, so the question stays the last message and its answers can be tapped; a
         // record of his own said while a question was open ("Also paid 300 cash for pool chemicals" to "Why was part of
         // it kept?") is its card, then the open question again. Confirming that card keeps the question open.
@@ -424,15 +460,18 @@ export function Chat({ S, open, toast }) {
         // whenever the reply ended with the question)
         const qt = p.question.text, r0 = (p.reply || '').trim(), at = r0.toLowerCase().lastIndexOf(qt.toLowerCase().replace(/\?$/, '')), said = (at >= 0 ? r0.slice(0, at) : r0).trim();
         await push({ role: 'app', kind: 'question', body: { text: said ? said + '\n' + qt : qt, options: (p.question.options || []).slice(0, p.question.field === 'booking_id' ? 4 : 3), field: p.question.field }, house_id: hid });
-        setSession(withSide(next, side));
+        setSession(withSide(Object.assign({}, next, nsKey ? { newStayKey: nsKey, newStayGuest: bGuest == null ? undefined : bGuest } : {}, { openCardId: openCardId || undefined }), side));
       } else {
         if (!p.done) p.unresolved = (p.unresolved || []).concat(['Some details are still missing — it will be flagged for review']);
-        const card = await push({ role: 'app', kind: 'card', body: { proposal: p, summary: p.summary, reply: p.reply, photoMsgId: fromPhoto(p) }, house_id: hid });
+        const pk = keyOf(p);
+        const card = await push({ role: 'app', kind: 'card', body: Object.assign({ proposal: p, summary: p.summary, reply: p.reply, photoMsgId: fromPhoto(p) }, pk ? { newStay: pk } : {}), house_id: hid });
         // Fixes 1 and 12: the card that was waiting is replaced ONLY when the Worker says this card is a corrected
         // version of it. An answer, an error, a question or a different record never touches a waiting card.
         if (card && p.revises_open_card === true && sess.replaceCardId && sess.replaceCardId !== card.id) await patch(sess.replaceCardId, { kind: 'text', body: { text: t('Replaced by the version below.') } });
         await pushExtras();
-        const cardSess = Object.assign({}, next, { proposal: Object.assign({}, p, { done: true }), cardMsgId: card.id, replaceCardId: null });
+        // (a booking card carries its key from here; money of a booking shown earlier keeps the key in the session for the
+        // money still asked about after it)
+        const cardSess = Object.assign({}, next, { proposal: Object.assign({}, p, { done: true }), cardMsgId: card.id, replaceCardId: null, openCardId: undefined }, p.kind === 'create_booking' ? { newStayKey: undefined, newStayGuest: undefined, cardNewStay: nsKey || undefined } : nsKey ? { newStayKey: nsKey, newStayGuest: bGuest == null ? undefined : bGuest } : {});
         // a record of an earlier document put aside by this photo: asked again now, below this card
         if (sess.parked && sess.parked.length) setSession(await resumeParked(cardSess, Object.assign({}, cardSess, { parked: undefined }))); else setSession(cardSess);
       }
@@ -460,7 +499,8 @@ export function Chat({ S, open, toast }) {
       const labelled = q && q.field ? 'Answer to "' + q.text.split('\n').pop() + '" (' + q.field + '): ' + text : text;
       const sess = Object.assign({}, session, { messages: session.messages.concat([{ role: 'user', text: labelled }]), asked: session.asked + (isAnswer ? 1 : 0), changeMode: false, pendingRetry: false, answered: (session.answered || []).concat(q && q.field ? [q.field] : []), answerField: null, answerValue: null, typedWhileOpen: q ? q.field : null });
       // the waiting card stays where it is; run() replaces it only if the reply is a corrected version of that same card
-      run(Object.assign({}, sess, { replaceCardId: session.cardMsgId || null }));
+      // (while a record of a document is asked about, the open card is the one shown beside its question)
+      run(Object.assign({}, sess, { replaceCardId: (session.state && session.state.card && session.openCardId) || session.cardMsgId || null }));
     } else {
       const hist = visible.filter(m => (m.kind === 'text' || m.kind === 'saved') && m.body && (m.body.text || m.body.chip)).slice(-6).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: String(m.kind === 'saved' ? '(saved: ' + m.body.chip + ')' : m.body.text).slice(0, 300) }));
       run({ messages: hist.concat([{ role: 'user', text }]), asked: 0, image: null, proposal: null });
@@ -563,11 +603,64 @@ export function Chat({ S, open, toast }) {
   // good, so a guest's second transfer of 25,000 was never filed (check of the photo fixes, 3 December 2026).
   const dupAsked = useRef(new Set());
   const [confirming, setConfirming] = useState(null);
+  // Money read off the same document as a NEW booking (the Worker marks it for_new_stay; or a booking card of the same
+  // photo is in this chat) is for the stay that booking card makes. While that card waits, Confirm refuses; once it is
+  // confirmed, the stay it made; discarded, no stay: he picks one on the card. The family's other stay is never taken by
+  // its name: the Garcias' new booking was discarded and Confirm wrote its 25,000 security deposit onto their stay at
+  // Can Blau of three months before (check of the merged change, 3 December 2026). Returns null when the record is not
+  // for a new booking, { wait: true }, or { stay } (null: none).
+  function newStayOf(msg, p, f) {
+    const sameName = x => !!f.guest_name && String(x || '').trim().toLowerCase() === String(f.guest_name).trim().toLowerCase();
+    const now = merged.map(m => overrides[m.id] ? Object.assign({}, m, overrides[m.id], { body: Object.assign({}, m.body, overrides[m.id].body || {}) }) : m);
+    const photo = msg.body && msg.body.photoMsgId;
+    const isBooking = m => m.id !== msg.id && m.body && m.body.proposal && m.body.proposal.kind === 'create_booking';
+    const savedBooking = m => m.kind === 'saved' && m.body.ref && m.body.ref.type === 'booking';
+    const stayOf = m => S.bookings.find(b => b.id === m.body.ref.id && !b.deleted_at && b.status !== 'cancelled');
+    // the booking card of the same reply (its key): waiting, saved (the stay it made), or discarded / undone (none). While
+    // that booking is still being asked about, its card is not shown yet: Confirm waits for it.
+    // (rule C: a stay made for another family's booking is never taken: the money of the Garcias went onto the Rossis'
+    // new stay through a key or a photo they shared; he picks the stay on the card instead)
+    const ours = b => !f.guest_name || p.new_stay_picked === true || guestFits(f.guest_name, b.guest_name);
+    const key = msg.body && msg.body.newStay;
+    if (key) {
+      const mine = now.filter(m => m.id !== msg.id && m.body && m.body.newStay === key && (isBooking(m) || savedBooking(m)));
+      if (mine.some(m => m.kind === 'card' && isBooking(m)) || (!mine.length && session && session.newStayKey === key)) return { wait: true };
+      const made = mine.filter(savedBooking).map(stayOf).filter(Boolean);
+      return { stay: made.length === 1 && ours(made[0]) ? made[0] : null };
+    }
+    // the booking card of the same photo, in any state (once saved, its line keeps the photo as body.doc)
+    const ofDoc = now.filter(m => m.id !== msg.id && m.body && (photo ? (m.body.photoMsgId === photo || m.body.doc === photo) && (isBooking(m) || (m.kind === 'saved' && m.body.ref && m.body.ref.type === 'booking')) : isBooking(m) && sameName((m.body.proposal.fields || {}).guest_name)));
+    if (!p.for_new_stay && !ofDoc.length) return null;
+    if (now.some(m => isBooking(m) && m.kind === 'card' && ((photo && m.body.photoMsgId === photo) || sameName((m.body.proposal.fields || {}).guest_name)))) return { wait: true };
+    const made = ofDoc.filter(m => m.kind === 'saved' && m.body.ref && m.body.ref.type === 'booking').map(m => S.bookings.find(b => b.id === m.body.ref.id && !b.deleted_at && b.status !== 'cancelled')).filter(Boolean);
+    return { stay: made.length === 1 && ours(made[0]) ? made[0] : null };
+  }
+  // (what "Goes to" shows on money for a new booking once that booking's card is confirmed: the stay it made. It said
+  // "Not set" until Confirm; display only, Confirm decides again with newStayOf)
+  function stayShown(m) {
+    const p = m.body && m.body.proposal, f = (p && p.fields) || {};
+    if (!p || !['record_payment', 'security_deposit'].includes(p.kind) || f.booking_id || f.no_stay || p.pick_stay || !(m.body.newStay || p.for_new_stay)) return null;
+    const r = newStayOf(m, p, f); return r && r.stay ? r.stay : null;
+  }
+  // Rule C, round 9: the new bookings read with this money (the Worker's new_stays, by key) whose cards still wait, as
+  // choices of its stay, marked as the new booking: his pick ties it to that card's key, and Confirm writes it once that
+  // card is confirmed (newStayOf). Once confirmed, its stay is among the stays like any other. The new Hendricks stay was
+  // missing from the buttons (check of round 8, December 2026).
+  function newChoices(m) {
+    const p = m.body && m.body.proposal;
+    const keys = p && ['record_payment', 'security_deposit'].includes(p.kind) && Array.isArray(p.new_stays) ? p.new_stays.map(n => n && n.key).filter(k => typeof k === 'string') : [];
+    if (!keys.length) return [];
+    const now = merged.map(x => overrides[x.id] ? Object.assign({}, x, overrides[x.id], { body: Object.assign({}, x.body, overrides[x.id].body || {}) }) : x);
+    return keys.map(k => now.find(x => x.id !== m.id && x.kind === 'card' && x.body && x.body.newStay === k && x.body.proposal && x.body.proposal.kind === 'create_booking')).filter(Boolean).map(x => {
+      const bf = x.body.proposal.fields || {}, villa = (S.houses.find(h => h.id === bf.house_id) || {}).short_name;
+      return { key: x.body.newStay, value: '__new:' + x.body.newStay, house_id: bf.house_id || null, label: [bf.guest_name || t('New guest'), villa, isDay(bf.arrival) ? fmtDay(bf.arrival) : '', t('New booking')].filter(Boolean).join(' · ') };
+    });
+  }
   async function confirmCard(msg) {
     if (savingCards.current.has(msg.id)) return;
     if (savedCards.current.has(msg.id)) { await patch(msg.id, savedCards.current.get(msg.id)); return; }
     savingCards.current.add(msg.id); setConfirming(msg.id);
-    try { await confirmCardOnce(msg); } finally { savingCards.current.delete(msg.id); setConfirming(c => c === msg.id ? null : c); }
+    try { return await confirmCardOnce(msg); } finally { savingCards.current.delete(msg.id); setConfirming(c => c === msg.id ? null : c); }
   }
   async function confirmCardOnce(msg) {
     const p = msg.body.proposal, f = p.fields || {};
@@ -619,9 +712,15 @@ export function Chat({ S, open, toast }) {
         ref = { type: 'extra', id: bk.id, xid: extra.id, extra }; chip = extra.label + ' · ' + bk.guest_name + ' · ' + fmt(extra.price) + (extra.cost ? ' (costs ' + fmt(extra.cost) + ')' : '');
       } else if (p.kind === 'security_deposit') {
         let b = S.bookings.find(x => x.id === f.booking_id && !x.deleted_at);
+        // rule C: a stay the Worker could not tell (pick_stay) is asked: "Which stay?" with the stays as buttons on the card
+        if (!b && p.pick_stay) { toast(t('Which stay is this for? Tap it on the card.')); return 'pick_stay'; }
+        // read off the same document as a NEW booking: the stay that booking card made, or none (newStayOf)
+        const ns = !b && !f.booking_id ? newStayOf(msg, p, f) : null;
+        if (ns && ns.wait) { toast(t('Confirm the booking first, then this security deposit.')); return; }
+        if (ns) b = ns.stay;
         // a security deposit read off a booking document is on a card before its stay exists (boo9): the booking card of
         // that guest first; once exactly one stay carries that guest's name, the deposit goes onto that stay
-        if (!b && !f.booking_id && f.guest_name) {
+        if (!ns && !b && !f.booking_id && f.guest_name) {
           const sameName = x => String(x || '').trim().toLowerCase() === String(f.guest_name).trim().toLowerCase();
           if (S.messages.concat(local).some(m => m.kind === 'card' && m.id !== msg.id && m.body && m.body.proposal && m.body.proposal.kind === 'create_booking' && sameName((m.body.proposal.fields || {}).guest_name))) { toast(t('Confirm the booking first, then this security deposit.')); return; }
           const stays = S.bookings.filter(x => !x.deleted_at && x.status !== 'cancelled' && x.source !== 'income' && sameName(x.guest_name));
@@ -646,7 +745,16 @@ export function Chat({ S, open, toast }) {
         // that belongs to no stay, beside the stay itself: counted twice. So: the booking card of that guest first; and
         // once exactly one stay carries that guest's name, the payment goes onto that stay.
         const sameName = x => !!f.guest_name && String(x || '').trim().toLowerCase() === String(f.guest_name).trim().toLowerCase();
-        if (!bk && f.guest_name) {
+        // rule C: money typed beside new bookings whose stay could not be told (pick_stay): "Which stay?", the stays as
+        // buttons on the card (or No stay); never a stay by its name. The Garcias' 18,000 went onto their older stay.
+        if (!bk && !f.no_stay && p.pick_stay) { toast(t('Which stay is this for? Tap it on the card.')); return 'pick_stay'; }
+        // read off the same document as a NEW booking: the stay that booking card made, or none (newStayOf)
+        const ns = !bk && !f.booking_id && !f.no_stay ? newStayOf(msg, p, f) : null;
+        if (ns && ns.wait) { toast(t('Confirm the booking first, then this payment.')); return; }
+        // (its booking discarded or undone: he picks the stay, or No stay, on the card; never money of no stay unasked)
+        if (ns && !ns.stay) { toast(t('Pick the stay first — tap Goes to on the card')); return; }
+        if (ns) bk = ns.stay;
+        if (!ns && !bk && f.guest_name) {
           const waiting = S.messages.concat(local).some(m => m.kind === 'card' && m.id !== msg.id && m.body && m.body.proposal && m.body.proposal.kind === 'create_booking' && sameName((m.body.proposal.fields || {}).guest_name));
           if (waiting) { toast(t('Confirm the booking first, then this payment.')); return; }
           const stays = S.bookings.filter(b => !b.deleted_at && b.status !== 'cancelled' && b.source !== 'income' && sameName(b.guest_name));
@@ -786,6 +894,10 @@ export function Chat({ S, open, toast }) {
         toast(t('I cannot save this kind of card yet. Nothing was changed.')); return;
       }
       const savedAs = { kind: 'saved', body: { chip, ref, text: p.kind === 'send_message' ? (f.channel === 'whatsapp' ? 'WhatsApp opened with the message ready — press send there.' : 'Gmail opened with the draft ready — press send there.') : p.kind === 'create_booking' && !f.friend ? (ref && ref.type === 'booking' && (S.bookings.find(b => b.id === ref.id) || {}).status === 'confirmed' || f.status === 'confirmed' ? t('Saved as confirmed.') : f.status === 'enquiry' ? t('Saved as an enquiry.') : 'Saved as an option. Confirm it when the contract is signed.') : p.kind === 'export_csv' ? 'File made — it downloaded to this device.' : 'Saved.' } };
+      // a booking read off a photo keeps which photo it came from: the money read off the same photo goes onto its stay
+      if (p.kind === 'create_booking' && msg.body.photoMsgId) savedAs.body.doc = msg.body.photoMsgId;
+      // ...and the key of the money given with it in the same reply, typed or photographed (newStayOf)
+      if (p.kind === 'create_booking' && msg.body.newStay) savedAs.body.newStay = msg.body.newStay;
       savedCards.current.set(msg.id, savedAs); // the record is written: from here on this card can never write again
       await patch(msg.id, savedAs);
       toast(chip.split(' · ')[0] + ' saved');
@@ -808,6 +920,14 @@ export function Chat({ S, open, toast }) {
   }
   async function setField(msg, key, value) {
     const p = JSON.parse(JSON.stringify(msg.body.proposal));
+    // rule C, round 9: a new booking read with this money, picked as its stay: tied to that booking card's key
+    if (key === 'booking_id' && typeof value === 'string' && /^__new:[\w-]{1,64}$/.test(value) && ['record_payment', 'security_deposit'].includes(p.kind)) {
+      const k = value.slice(6), o = newChoices(msg).find(x => x.key === k); if (!o) return;
+      p.fields.booking_id = null; delete p.fields.no_stay; delete p.fields.payment_line_id; if (o.house_id) p.fields.house_id = o.house_id;
+      delete p.pick_stay; p.for_new_stay = true; p.new_stay_picked = true;
+      await patch(msg.id, { body: Object.assign({}, msg.body, { proposal: p, newStay: k }) });
+      return;
+    }
     p.fields[key] = value; p.field_sources = (p.field_sources || []).filter(x => x.field !== key).concat([{ field: key, source: 'explicit' }]);
     p.summary_edited = true;                                  // the model's headline would still show the old figure
     if (key === 'amount') delete p.fields.currency;          // a total he types himself is in euros
@@ -1011,9 +1131,9 @@ export function Chat({ S, open, toast }) {
             ${m.kind === 'photo' && html`<${Photo} path=${m.body.path} local=${m.body.local} />`}
             ${m.kind === 'error' && html`<div class="bubble err">${m.body.text}</div>${m.body.ref ? html`<button class="small" onClick=${() => open({ kind: m.body.ref.type, id: m.body.ref.id })}>Open the one you have</button>` : null}${m.body.retry && session && session.pendingRetry && !busy ? html`<button class="small" onClick=${() => run(Object.assign({}, session, { pendingRetry: false, image: retryImage.current }))}>Retry</button>` : null}`}
             ${m.kind === 'question' && html`<div class="bubble">${m.body.text}</div>
-              ${liveQ === m.id && S.canWrite && html`<div class="chips">${onceEach(m.body.options || []).map(o => { const val = String(o && typeof o === 'object' ? (o.id != null ? o.id : o.label) : o); const lab = String(o && typeof o === 'object' ? (o.label != null ? o.label : o.id) : o); return html`<button key=${String(val)} class="chip" style="border:1.5px solid #1C1A17;" onClick=${() => answer(m.body.field, val, lab)}>${lab}</button>`; })}${/date|due|arrival|departure|when/i.test(m.body.field || '') ? html`<${DateField} past=${/(^|_)date$|received|paid/i.test(m.body.field || '') && !/due|arrival|departure/i.test(m.body.field || '')} placeholder="dd/mm/yyyy" style="width:150px;min-height:40px;border-radius:999px;" value="" onChange=${x => x && answer(m.body.field, x)} />` : null}<button class="chip" style="border-style:dashed;color:#5F5850;" onClick=${() => taRef.current && taRef.current.focus()}>${t('Type it')}</button><button class="link" onClick=${skip}>${t('Skip')}</button></div>`}`}
+              ${liveQ === m.id && S.canWrite && html`<div class="chips">${onceEach(m.body.options || []).map(o => { const val = String(o && typeof o === 'object' ? (o.id != null ? o.id : o.label) : o); const lab = String(o && typeof o === 'object' ? (o.label != null ? o.label : o.id) : o); return html`<button key=${String(val)} class="chip" style="border:1.5px solid #1C1A17;" onClick=${() => answer(m.body.field, val, lab)}>${lab}</button>`; })}${/date|due|arrival|departure|when/i.test(m.body.field || '') ? html`<${DateField} past=${/(^|_)date$|received|paid/i.test(m.body.field || '') && !/due|arrival|departure/i.test(m.body.field || '')} placeholder="dd/mm/yyyy" style="width:150px;min-height:40px;border-radius:999px;" value="" onChange=${x => x && answer(m.body.field, x)} />` : null}<button class="chip" style="border-style:dashed;color:#5F5850;" onClick=${() => taRef.current && taRef.current.focus()}>${t('Type it')}</button>${m.body.field === 'money_kind' ? null : html`<button class="link" onClick=${skip}>${t('Skip')}</button>`}</div>`}`}
             ${m.kind === 'card' && m.body.reply && String(m.body.reply).trim() ? html`<div class="bubble">${String(m.body.reply).trim()}</div>` : null}
-            ${m.kind === 'card' && html`<${Card} S=${S} m=${m} busy=${busy || confirming === m.id} canAct=${S.canWrite} onConfirm=${() => confirmCard(m)} onChange=${() => { setSession(Object.assign({}, session || { messages: [{ role: 'user', text: m.body.summary }], asked: MAX_Q, image: null }, { proposal: m.body.proposal, cardMsgId: m.id, changeMode: true })); setTimeout(() => taRef.current && taRef.current.focus(), 50); }} onDiscard=${async () => { shownRecs.current = shownRecs.current.filter(r => r.msgId !== m.id); await patch(m.id, { kind: 'text', body: { text: t('Discarded. Your words are still above if you want to try again.') } }); await release(m.id); }} onField=${(k, v) => setField(m, k, v)} />`}
+            ${m.kind === 'card' && html`<${Card} S=${S} m=${m} newStay=${stayShown(m)} newOpts=${newChoices(m)} busy=${busy || confirming === m.id} canAct=${S.canWrite} onConfirm=${() => confirmCard(m)} onChange=${() => { setSession(Object.assign({}, session || { messages: [{ role: 'user', text: m.body.summary }], asked: MAX_Q, image: null }, { proposal: m.body.proposal, cardMsgId: m.id, changeMode: true })); setTimeout(() => taRef.current && taRef.current.focus(), 50); }} onDiscard=${async () => { shownRecs.current = shownRecs.current.filter(r => r.msgId !== m.id); await patch(m.id, { kind: 'text', body: { text: t('Discarded. Your words are still above if you want to try again.') } }); await release(m.id); }} onField=${(k, v) => setField(m, k, v)} />`}
             ${m.kind === 'saved' && html`<div class="bubble">${m.body.text}</div>
               <button class=${'savedchip' + (m.body.voided ? ' void' : '')} onClick=${() => m.body.ref && ((m.body.ref.type === 'booking' || m.body.ref.type === 'expense') ? open({ kind: m.body.ref.type, id: m.body.ref.id }) : (m.body.ref.type === 'ops' || m.body.ref.type === 'ops_field') ? open({ kind: 'stay_ops', id: m.body.ref.id }) : null)}>${m.body.chip}</button>
               ${m.body.voided ? html`<p class="muted" style="margin:0;font-size:13px;">Withdrawn. The accountant\u2019s sheet shows this row as VOID.</p>` : null}
@@ -1051,8 +1171,8 @@ function Photo({ path, local }) {
   return url ? html`<img src=${url} alt="Document" style="width:210px;height:280px;object-fit:contain;background:#F2EEE7;border-radius:12px;border:1px solid #E7E1D7;box-shadow:0 6px 18px rgba(28,26,23,0.08);" />` : html`<div class="bubble" style="width:210px;height:280px;background:#F2EEE7;"></div>`;
 }
 
-function Card({ S, m, busy, canAct, onConfirm, onChange, onDiscard, onField }) {
-  const p = m.body.proposal; const rows = fieldRows(S, p, !!m.body.photoMsgId);
+function Card({ S, m, busy, canAct, onConfirm, onChange, onDiscard, onField, newStay, newOpts }) {
+  const p = m.body.proposal; const rows = fieldRows(S, p, !!m.body.photoMsgId, newStay, newOpts, m.body.newStay);
   const [editing, setEditing] = useState(null);
   const flagged = !p.done || (p.unresolved || []).length > 0 || (p.confidence != null && p.confidence < 0.75);
   const cancelling = p.kind === 'update_booking' && (p.fields || {}).status === 'cancelled';
@@ -1068,7 +1188,7 @@ function Card({ S, m, busy, canAct, onConfirm, onChange, onDiscard, onField }) {
     ${(p.unresolved || []).length ? html`<div class="unres">${p.unresolved.map(u => html`<div>${u}</div>`)}</div>` : null}
     ${canAct && html`<p style="margin:12px 0 0;font-size:15px;font-weight:700;color:#3A342D;">${t('Read it over. Tap a line to change it, or just type what to change below.')}</p>
     <div class="form" style="gap:8px;margin-top:14px;">
-      <button class="btn primary" disabled=${busy} onClick=${onConfirm}>${t(cancelling ? 'Cancel the booking' : SAVE[p.kind] || 'Confirm')}</button>
+      <button class="btn primary" disabled=${busy} onClick=${async () => { const r = await onConfirm(); if (r === 'pick_stay') setEditing('booking_id'); }}>${t(cancelling ? 'Cancel the booking' : SAVE[p.kind] || 'Confirm')}</button>
       <button class="btn soft" style="min-height:50px;" disabled=${busy} onClick=${onDiscard}>${t('Discard')}</button>
     </div>`}
   </div>`;

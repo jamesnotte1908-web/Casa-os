@@ -218,8 +218,8 @@ export function parseAnswer(field, raw, ctx) {
   switch (field) {
     case 'house_id': { const r = resolve(v, 'house', ctx); if (r.id) return r.id; if (/^(shared|all|partage|toutes|compartido|todas)$/.test(l)) return '__shared'; return { ask: r.candidates.length ? r.candidates : ctx.houses.map(h => ({ id: h.id, label: h.short || h.label })) }; }
     // "No stay": money received that belongs to no stay (only he says so). An answer that names no stay goes to the model.
-    case 'booking_id': { if (v === '__no_stay' || /^(no stay|none of them|not for a stay|no booking|aucun sejour|pas de sejour|ninguna estancia|sin estancia|ninguna)$/.test(l)) return { noStay: true }; const r = resolve(v, 'stay', ctx); if (r.id) return r.id; if (/new guest|nouveau client|huesped nuevo/.test(l)) return { newGuest: true }; return r.candidates.length > 1 ? { ask: r.candidates } : undefined; }
-    case 'money_kind': return v === '__rent' || /^(rent|the rent|rent payment|alquiler|el alquiler|loyer|le loyer)$/.test(l) ? 'rent' : v === '__security' || /^(security deposit|the security deposit|deposit|fianza|la fianza|caution|la caution|garantia)$/.test(l) ? 'security' : v === '__expense' || /^(expense|an expense|gasto|un gasto|depense|une depense)$/.test(l) ? 'expense' : v === '__deposit_back' || /^(deposit back|security deposit given back|given back|fianza devuelta|caution rendue)$/.test(l) ? 'back' : undefined;
+    case 'booking_id': { if (/^__new:[\w-]{1,64}$/.test(v)) return { newStay: v.slice(6) }; if (v === '__no_stay' || /^(no stay|none of them|not for a stay|no booking|aucun sejour|pas de sejour|ninguna estancia|sin estancia|ninguna)$/.test(l)) return { noStay: true }; const r = resolve(v, 'stay', ctx); if (r.id) return r.id; if (/new guest|nouveau client|huesped nuevo/.test(l)) return { newGuest: true }; return r.candidates.length > 1 ? { ask: r.candidates } : undefined; }
+    case 'money_kind': return v === '__rent' || /^(rent|the rent|rent payment|alquiler|el alquiler|loyer|le loyer|miete|die miete|huur|de huur)$/.test(l) ? 'rent' : v === '__security' || /^(security deposit|the security deposit|deposit|fianza|la fianza|caution|la caution|garantia|kaution|die kaution|borg|de borg|waarborg)$/.test(l) ? 'security' : v === '__expense' || /^(expense|an expense|gasto|un gasto|depense|une depense)$/.test(l) ? 'expense' : v === '__deposit_back' || /^(deposit back|security deposit given back|given back|fianza devuelta|caution rendue)$/.test(l) ? 'back' : undefined;
     case 'same_stay': return v === '__same' || /^(same|the same|same stay|the same stay|yes|already|meme|meme sejour|le meme|misma|la misma|misma estancia)$/.test(l) ? 'same' : v === '__new_stay' || /^(new|new booking|a new booking|new stay|nouvelle|nouvelle reservation|nueva|reserva nueva|nueva reserva)$/.test(l) ? 'new' : undefined;
     case 'stay_change': return v === '__change' || /^(change|change it|change that stay|modify|move it|the same stay|modifier|modifier ce sejour|cambiar|cambiar esa estancia|cambiala)$/.test(l) ? 'change' : v === '__new_stay' || /^(new|new booking|a new booking|new stay|nouvelle|nouvelle reservation|nueva|reserva nueva|nueva reserva)$/.test(l) ? 'new' : undefined;
     case 'dup_check': return v === '__same' || /^(same|the same|same one|the same one|that one|that payment|that invoice|yes|already|la meme|le meme|meme|ce paiement|celle la|la misma|el mismo|mismo|misma|ese pago|esa)$/.test(l) ? 'same' : v === '__another' || /^(another|another one|another payment|another invoice|other|a new one|new|different|un autre|une autre|autre|un autre paiement|une autre facture|nouveau|nouvelle|otro|otra|otro pago|otra factura|nuevo|nueva|distinto|distinta)$/.test(l) ? 'another' : undefined;
@@ -311,10 +311,107 @@ function keptNoteAnswer(state, text, ctx) {
   const r = resolve(text, 'stay', ctx);
   return ![r.id].concat((r.candidates || []).map(c => c.id)).some(id => id && id !== d.booking_id);
 }
+// Rule B: a typed reply to a deposit's open "Which stay?" answers it only when it is a stay's name and nothing else: once
+// the words of one stay's guest name and filler words (the, family, los, Familie, it's, please, the ones, at, the villa's
+// name...) are taken out, nothing is left ("the Smiths", "los García", "Familie Jansen, Blau"). Anything more is a message
+// of its own: "The Smiths, 24,985 arrived — the bank took 15" put the open deposit on the Smiths as rent (December 2026).
+// The stays whose name it is (none: it is more than a name).
+// (the filler words in Spanish, French, German and Dutch too: "Smith, bitte", "los Smith, por favor", "les Smith, s'il vous
+// plaît", "de Smiths, graag" were taken as new messages and "Which stay?" was asked again; check of round 7)
+const NAME_FILLER = new Set(['the', 'family', 'familia', 'famille', 'familie', 'los', 'las', 'les', 'die', 'de', 'het', 'it', 's', 'its', 'is', 'for', 'please', 'ones', 'those', 'in', 'at',
+  'thanks', 'thank', 'you', 'el', 'la', 'le', 'es', 'son', 'del', 'por', 'favor', 'gracias', 'c', 'est', 'ce', 'sont', 'des', 'du', 'il', 'vous', 'plait', 'svp', 'merci',
+  'der', 'das', 'den', 'ist', 'sind', 'von', 'bitte', 'danke', 'dat', 'zijn', 'van', 'graag', 'alstublieft', 'aub', 'dank', 'bedankt']);
+export function onlyStayName(text, ctx) {
+  const words = fold(text).split(' ').filter(Boolean), sing = w => w.replace(/(?:es|s)$/, '');
+  if (!words.length || !ctx) return [];
+  const sd = forKind('security_deposit', ctx);
+  return sd.stays.filter(st => {
+    const name = fold(st.label).split(' ').filter(w => w && !NAME_FILLER.has(w)); if (!name.length) return false;
+    const h = (sd.houses || []).find(x => x.id === st.house_id) || {};
+    const villa = new Set([h.label, h.short, st.house].concat(h.aliases || []).filter(Boolean).map(x => fold(String(x))).join(' ').split(' ').filter(Boolean));
+    let hit = 0;
+    for (const w of words) {
+      if (name.some(n => n === w || w === n + 's' || w === n + 'es' || sing(n) === sing(w))) { hit++; continue; }   // ("the Joneses")
+      if (NAME_FILLER.has(w) || villa.has(w)) continue;
+      return false;
+    }
+    return hit > 0;
+  });
+}
+// Rule A, his typed answer to "Is the X € rent, or the security deposit?" (check of round 7, December 2026: "Yes, the
+// security deposit", "Es la fianza", "Das ist die Kaution" ended as rent cards, because only a few exact phrases were read
+// and the model's reading was ignored). His words decide it here, as the tap does:
+//   'rent' / 'security'   his reply says that one and nothing else: words of one of the two (a word after "not", "pas",
+//                         "keine", "geen"... does not count: "Security deposit, not rent"), and only filler words beside
+//                         them (yes, it's, the, their, of course, please...), the family's or villa's name, the figure asked
+//   'again'               it says neither or both, only a "not", only the figure, or only a filler ("both", "not rent",
+//                         "25,000", "hmm"): the question again, with its two buttons
+//   'skip'                he typed Skip: the question again (it cannot be skipped)
+//   null                  anything more is for the model to read, and never answers the question (the Worker)
+const KIND_RENT_W = /^(?:rent|rents|rental|renta|balance|instal+ments?|rest|alquiler|alquileres|arriendo|saldo|resto|senal|loyer|loyers|solde|arrhes|acompte|location|miete|mietzahlung|restzahlung|anzahlung|huur|huurbetaling|restant|aanbetaling|voorschot|termijn)$/;
+const KIND_NEG_W = new Set('not no non pas ne n nicht kein keine keinen keiner geen niet ni nor never neither nunca jamais nie nooit'.split(' '));
+const KIND_BUT_W = new Set('but pero sino mais aber sondern maar'.split(' '));
+const KIND_UNSURE_W = new Set('both neither either half mix mixed unsure know idea maybe perhaps ambos ambas mitad quizas deux moitie peut etre beide beides halb vielleicht allebei helft misschien'.split(' '));
+const KIND_FILL_W = new Set(('yes yeah yep yup ok okay sure of course it its s is was that thats this the a an their his her our my just only all money payment paid sum amount euros eur euro please thanks thank you definitely obviously correct right exactly indeed for part first second third last final damage refundable whole full entire one i m t don do think guess say said mean meant well so ' +
+  'si es era la el los las su sus de del claro por favor gracias todo toda pago dinero importe parte primera primer primero segundo segunda correcto exacto una un creo digo ' +
+  'oui c est ce le les leur leurs du des bien sur merci il vous plait svp tout paiement argent montant partie premier premiere exact exactement une un je crois dis ' +
+  'ja das ist war die der den ihre ihr ihren es natuerlich naturlich bitte danke klar genau richtig alles zahlung geld betrag teil erste erster ersten eine ein ich glaube sage ' +
+  'dat het hun natuurlijk graag bedankt dank alstublieft aub precies juist alles betaling geld bedrag deel eerste een denk zeg').split(' '));
+export function kindSaid(text, state, ctx) {
+  const raw = String(text == null ? '' : text).trim(), l = fold(raw);
+  if (!l) return 'again';
+  if (/^(?:skip|skip it|skip that|passer|saltar|omitir|uberspringen|overslaan)$/.test(l)) return 'skip';
+  if (/\?/.test(raw)) return null;
+  const d = (state && state.draft) || {}, dc = typeof d.amount === 'number' && Number.isFinite(d.amount) ? Math.round(Math.abs(d.amount) * 100) : null;
+  // a figure: only the one asked about may stand beside the answer
+  if (/\d/.test(raw) && [...centsIn(raw)].some(v => v >= 100 && v !== dc)) return null;
+  // the family's own name and its villa are filler here ("Their security deposit", "the Smiths' deposit", "los Garcia")
+  const own = new Set();
+  const st = ctx && has(d.booking_id) ? (forKind('record_payment', forKind('security_deposit', ctx), true).stays || []).find(x => x.id === d.booking_id) : null;
+  for (const n of [d.guest_name, st && st.label, st && st.house].filter(has)) for (const w of fold(String(n)).split(' ')) if (w.length >= 3) { own.add(w); own.add(w + 's'); own.add(w + 'es'); }
+  const h = ctx && has(d.house_id) ? (ctx.houses || []).find(x => x.id === d.house_id) : null;
+  if (h) for (const a of [h.label, h.short].concat(h.aliases || []).filter(has)) for (const w of fold(String(a)).split(' ')) if (w.length >= 3) own.add(w);
+  const pos = new Set(), neg = new Set(); let unsure = false;
+  for (const clause of raw.split(/[,.;:!—–]+|\s+-\s+/)) {
+    let not = false;
+    for (const w of fold(clause).split(' ').filter(Boolean)) {
+      if (KIND_NEG_W.has(w)) { not = true; continue; }
+      if (KIND_BUT_W.has(w)) { not = false; continue; }
+      const k = /^(?:security|securite|seguridad|sicherheit)$/.test(w) || DEP_WORD_RE.test(w) ? 'security' : KIND_RENT_W.test(w) ? 'rent' : null;
+      if (k) { (not ? neg : pos).add(k); not = false; continue; }
+      if (KIND_UNSURE_W.has(w)) { unsure = true; continue; }
+      if (/^\d+$/.test(w) || KIND_FILL_W.has(w) || own.has(w) || FILLER_RE.test(w)) continue;
+      return null;                                   // words of something else: for the model
+    }
+  }
+  if (unsure || pos.size !== 1) return 'again';
+  const k = [...pos][0];
+  return neg.has(k) ? 'again' : k;
+}
 export function interpret(state, userText, tapped, ctx) {
   if (tapped && tapped.field) return { intent: 'answer', field: tapped.field, value: tapped.value };
   const l = fold(userText); ctx = forKind(state.kind, ctx, state.doc);
   if (state.mode !== 'idle' && /^(never ?mind|cancel|forget it|drop it|stop|laisse tomber|annule|oublie|olvidalo|cancela|dejalo)$/.test(l)) return { intent: 'discard' };
+  // rule A: his typed answer to "Is the X € rent, or the security deposit?" is read here from his words (kindSaid); a
+  // reply it cannot read goes to the model, whose reading never answers the question (the Worker asks it again, or keeps
+  // the money waiting while it handles a message of its own)
+  if (state.mode === 'gathering' && state.field === 'money_kind' && state.kind === 'record_payment' && state.draft) {
+    const k = kindSaid(userText, state, ctx);
+    if (k) return { intent: 'answer', field: 'money_kind', value: k === 'rent' ? '__rent' : k === 'security' ? '__security' : k === 'skip' ? 'skip' : '__again' };
+    return { intent: 'model', kindOpen: true };
+  }
+  // rule B: a deposit's "Which stay?" is answered by a tap, or by a reply that is only a stay's name; anything else is a
+  // message of its own, and the question is asked again after it (the Worker)
+  // (a security deposit the model read and rule A asks rent or security deposit, state.kind_dep, is a deposit here)
+  if (state.mode === 'gathering' && (state.kind === 'security_deposit' || (state.kind === 'record_payment' && state.kind_dep)) && state.field === 'booking_id' && ctx) {
+    const m = onlyStayName(userText, ctx);
+    if (m.length === 1) return { intent: 'answer', field: 'booking_id', value: m[0].id };
+    // the words of the "No stay" button typed are that button (a payment's question offers it)
+    const ns = parseAnswer('booking_id', userText.trim(), ctx);
+    if (ns && typeof ns === 'object' && ns.noStay) return { intent: 'answer', field: 'booking_id', value: userText.trim() };
+    const p = m.length > 1 ? parseAnswer('booking_id', userText.trim(), ctx) : undefined;
+    return p && typeof p === 'object' && p.ask ? { intent: 'answer', field: 'booking_id', value: userText.trim() } : { intent: 'model', newMessage: true };
+  }
   if (state.mode === 'gathering' && state.field && ctx) {
     const words = l.split(' ').filter(Boolean).length;
     // "Why was part of it kept?": a short reply is the reason ("the broken glass table", "1,500 for the lamp and 500 for
@@ -452,6 +549,16 @@ export function contactAnswer(text, thread, ctx) {
 const SECURITY_RE = /\b(?:security|damage|damages|breakage|breakages|refundable)\s+deposits?\b(?!\s+(?:box|boxes|safe))|\bdeposits?\s+(?:for|against)\s+(?:damages?|breakages?)\b|\bfian[cz]as?\b|\b(?:la|sa|leur|une|ma|notre|votre|the|their|his|her)\s+cautions?\b|\bcautions?\s+(?:de|of)\s+\d|\b\w*kaution\w*\b|\bwaarborg(?:som)?\b|\bborgsom\b|\b(?:de|die|hun|zijn|haar|onze|het)\s+borg\b|\bcauzion[ei]\b|\bdeposito cauzionale\b|\bdepots? de garantie\b|\bdeposito de (?:garantia|seguridad)\b|\bgarantias?\b|\b(?:the|their|his|her)\s+(?:security\s+)?bond\b/;
 // a plain "deposit", counted as the security deposit only right after the app spoke of one ("Tell me when it arrives.")
 const BARE_DEPOSIT_RE = /\b(?:deposits?|deposito|depot)\b/;
+// Rule A (rent, or the security deposit?): the words that speak of a deposit of any kind. One of them in his words, on
+// the document (payer, reference, description, note, summary) or in the model's label means the money is never filed as
+// rent without a question. "acompte" is not one (the first part of the rent, in French); neither are "aanbetaling",
+// "Anzahlung" or "señal". Also the forms a bank prints or another language uses (check of round 7, December 2026): French
+// "garantie" ("GARANTIE LOCATIVE", "Garantie séjour", "dépôt de garantie"), German "Mietsicherheit", "Sicherheitsleistung",
+// "Mietkaution", English "bond" ("SECURITY BOND", "DAMAGE BOND"), and the short forms "SEC DEP", "DEP.", "DEPO" (whole
+// words: never DEPARTURE or DEPT). They only make the app ask; they never file anything as a security deposit. This is the
+// one list (also the words that answer that question as the security deposit, kindSaid).
+const DEP_WORD_RE = /\b(?:deposits?|depositos?|depots?|dep|depo|cautions?|cauzion[ei]|borg|borgsom|fian[cz]as?|garantias?|garanties?|\w*kaution\w*|mietsicherheit\w*|sicherheitsleistung\w*|waarborg\w*|bonds?)\b/;
+const depWordIn = x => { const f = fold(x); return DEP_WORD_RE.test(f) || SECURITY_RE.test(f); };
 const KEPT_RE = /\b(?:kept|keep|keeping|keeps|retain(?:ed|ing)?|withh[eo]ld(?:ing)?|deduct(?:ed|ing)?|minus|less|garde|gardee?s?|garder|retenu|retenue|moins|quede|quedo|quedamos|retuv\w*|retenid[oa]|descontad[oa]|menos|behalten|einbehalten|abgezogen|abzuglich|ingehouden|gehouden|minder|conserve|conservee|conserves|conservees|conserver|conservons|trattenut[oaie])\b/;
 const BACK_RE = /\b(?:gave|give|giving|given|gives|paid|pay|paying|sent|send|sending|transferred|wired)\b.{0,60}?\bback\b|\b(?:returned|return|returning|refunded|refund|refunding|reimbursed|rendu|rendue|rendre|rembourse|remboursee|rembourser|restitu\w*|devuelt[oa]|devolvi\w*|devolver|devuelvo|zuruckgegeben|zuruckgezahlt|zuruckuberwiesen|terugbetaald|teruggegeven|teruggestort|terug|devolucion(?:es)?|reembolsos?|remboursements?|restitution|ruckzahlung|ruckerstattung|zuruckzahlung|zuruckerstattung|erstattung|ruckuberweisung|terugbetaling|terugstorting|teruggave)\b/;
 const RENT_RE = /\b(?:rent|rental|balance|instal+ments?|first payment|second payment|final payment|last payment|advance|payout|acompte|solde|loyer|senal|saldo|resto|alquiler|miete|anzahlung|restzahlung|huur|aanbetaling|commission|extras?|tip)\b/;
@@ -496,7 +603,7 @@ function forOtherThing(x, ctx) {
   return true;
 }
 // A money card from this message, when the owner spoke of a security deposit. euros: the card's amount; kind: the
-// card's kind; opts.bare: a plain "deposit" counts (the app has just spoken of one). Returns
+// card's kind. Only HIS words are read here (rule A): never what the app said before, never the document. Returns
 //   null                    the card is not about the deposit: it stays as it is
 //   { other: euros }        the deposit is a different figure said beside it: the card stays, with a warning
 //   { unsure: true }        it cannot be told whether this money is the deposit: the app asks (rule 2), never guesses
@@ -523,7 +630,7 @@ export function securityDepositRead(text, euros, kind, opts) {
   // security deposit is the guests' deposit whatever it is for ("the security deposit for the wedding", "la fianza para
   // la boda", "the security deposit of Mr Klein" were money received; review of the fifth correction, 3 December 2026)
   const other = p => forOtherThing(fold(p), opts.ctx) && (kind === 'create_expense' || !SECURITY_RE.test(fold(p)));
-  const isSec = p => !NOT_DEPOSIT_RE.test(fold(p)) && !other(p) && (SECURITY_RE.test(fold(p)) || (!!opts.bare && BARE_DEPOSIT_RE.test(fold(p))) || bareHeld(p));
+  const isSec = p => !NOT_DEPOSIT_RE.test(fold(p)) && !other(p) && (SECURITY_RE.test(fold(p)) || bareHeld(p));
   const parts = clausesOf(text); const sec = parts.filter(isSec);
   if (!sec.length) return null;
   // inv7: an expense read off a supplier's document (opts.supplier: a payee that is not a guest) is an expense, also a
@@ -931,8 +1038,11 @@ function figureRole(text, euros) {
   const said = new Set(all.map((x, i) => i === at ? null : label(i)).filter(r => r === 'kept' || r === 'back'));
   return { at: null, clause: said.size === 1 ? [...said][0] : null };
 }
-// a name the model gives counts only when he said it ("Jones family": "the Joneses")
-const saidIn = (name, w) => { const said = new Set(w.split(' ')); return tokens(name).some(t => t.length >= 3 && (said.has(t) || said.has(t + 's') || said.has(t + 'es'))); };
+// a name the model gives counts only when he said it ("Jones family": "the Joneses"). Words that are no name never count:
+// "Familie Schmidt" does not name the stay of "Familie Müller", nor "Herr", "Frau", "meneer" or "mevrouw" another family's
+// (check of round 6, December 2026)
+const NOT_A_NAME_W = new Set(['familie', 'famiglia', 'fam', 'herr', 'frau', 'meneer', 'mevrouw', 'mijnheer', 'heer', 'senor', 'senora', 'signor', 'signora', 'don', 'dona', 'mme', 'miss', 'party', 'guest', 'guests']);
+const saidIn = (name, w) => { const said = new Set(w.split(' ')); return tokens(name).some(t => t.length >= 3 && !NOT_A_NAME_W.has(t) && (said.has(t) || said.has(t + 's') || said.has(t + 'es'))); };
 const MONEY_WORDS_G = new RegExp(MONEY_WORD_RE.source, 'g');
 // "3,000" (en), "3 000" (fr), "3.000" (es): the figure as he would write it, in a question
 const figure = (lang, n) => { const l = LANG(lang), [i, f] = Math.abs(Number(n)).toFixed(2).split('.'); return i.replace(/\B(?=(\d{3})+(?!\d))/g, l === 'fr' ? ' ' : l === 'es' ? '.' : ',') + (f === '00' ? '' : (l === 'en' ? '.' : ',') + f); };
@@ -966,8 +1076,10 @@ export function depositFold(state, parsed, text, ctx) {
   const amt = mAmt !== null && said.includes(mAmt) ? mAmt / 100 : null;
   const why = [f0.kept_note, f0.description, f0.note].find(has);
   const nf = {}, draft = Object.assign({}, d0);
+  // a stay the model fills in counts only when he said it (rule B: "Only 20,000 arrived" to the deposit's question put
+  // the deposit on the family the model chose; check of the second try, 4 December 2026)
   if (d0.booking_id) nf.booking_id = d0.booking_id;
-  else if (has(f0.booking_id) && stayOf(f0.booking_id)) nf.booking_id = f0.booking_id;
+  else if (has(f0.booking_id) && stayOf(f0.booking_id) && saidIn(stayOf(f0.booking_id).label, w)) nf.booking_id = f0.booking_id;
   const tail = () => { if (!out && has(f0.method)) nf.method = f0.method; if (has(f0.date)) nf.date = f0.date; return { fields: nf, draft }; };
   const ask = (n, note) => ({ ask: S(ctx.language, 'dep_kept_or_back', { n: figure(ctx.language, n) }), field: 'kept_or_back', options: [{ id: 'kept', label: S(ctx.language, 'dep_opt_kept') }, { id: 'back', label: S(ctx.language, 'dep_opt_back') }], pending: { amount: n, kept_note: note || null, date: has(f0.date) ? f0.date : null } });
   const put = (role, n) => { if (role === 'kept') { nf.kept = n; draft.amount = null; if (has(why) && !denies(why)) nf.kept_note = String(why); } else { nf.amount = n; draft.kept = null; } };
@@ -1036,6 +1148,79 @@ export function depositFold(state, parsed, text, ctx) {
     else { const fr = figureRole(text, amt), role = fr.at || fr.clause; if (!role) return ask(amt, has(why) && !denies(why) ? String(why) : null); put(role, amt); }
   }
   return tail();
+}
+// Rule A: "Is the X € rent, or the security deposit?" is open and his reply was not read as one of the two (kindSaid). What
+// the model made of it never answers the question (round 7: its money_kind was ignored and the money became rent, or the
+// question came back without its buttons). Returns
+//   { reask: true, draft? }  the same money (its figure, its stay or none): the question again, with its two buttons; a
+//                            new figure for it that he said and the model marks as a correction goes onto it
+//   { own: true }            a record of its own (another figure, another family's stay he names, another kind): it is
+//                            handled as a new message and the question waits, asked again after it (as rule B)
+export function kindFold(state, parsed, text, ctx) {
+  const d = state.draft || {}, f = parsed.fields || {}, w = fold(text);
+  if (!['record_payment', 'security_deposit'].includes(parsed.kind) || (parsed.kind === 'security_deposit' && f.deposit_step === 'returned')) return { own: true };
+  const sctx = forKind('record_payment', forKind('security_deposit', ctx), true);
+  const ours = st => (has(d.booking_id) && st.id === d.booking_id) || (has(d.guest_name) && surnamesMeet(String(d.guest_name), st.label));
+  const said = st => saidIn(st.label, w);
+  const other = [has(f.booking_id) ? sctx.stays.find(x => x.id === f.booking_id) : null, has(f.guest_name) ? sctx.stays.find(x => x.id === resolve(String(f.guest_name), 'stay', sctx).id) : null]
+    .some(st => st && !ours(st) && said(st));
+  // a family he writes with a capital that is not this money's ("The Joneses sent 25,000 too")
+  const caps = (String(text).match(/[A-ZÀ-Ý][A-Za-zÀ-ÿ'’-]+/g) || []).join(' '), named = caps ? sctx.stays.find(x => x.id === resolve(caps, 'stay', sctx).id) : null;
+  if (other || (named && !ours(named))) return { own: true };
+  const cents = v => typeof v === 'number' && Number.isFinite(v) && v !== 0 ? Math.round(Math.abs(v) * 100) : null;
+  const c = cents(f.amount), dc = cents(d.amount);
+  if (c === null || c === dc) return { reask: true };
+  if (parsed.revises_draft === true && parsed.kind === 'record_payment' && [...centsIn(text)].includes(c)) return { reask: true, draft: Object.assign({}, d, { amount: c / 100 }) };
+  return { own: true };
+}
+// Rule C: two names are of one family when they share a surname, once words that are no name are taken out (family,
+// familia, famille, Familie, the, los, les, die, de, het, Mr, Mrs, Sra, Mme, Herr, Frau, Dhr, Mevr...), capitals and
+// accents folded, a plural "s" or "es" off: "Maria Garcia" and "the Garcia family", "Los García" and "Familia Garcia".
+const SURNAME_FILLER = new Set('family families familia familias famille familles familie familien fam the los las les la le el die der de het van von den del du des di da and y et und en mr mrs ms miss mister sr sra srta senor senora don dona mme mlle monsieur madame herr frau dhr mevr meneer mevrouw heer dr party guest guests'.split(' '));
+const surnameWords = s => fold(s).split(' ').filter(w => w.length >= 2 && !/^\d+$/.test(w) && !SURNAME_FILLER.has(w)).map(w => w.length > 4 && /es$/.test(w) ? w.slice(0, -2) : w.length > 3 && /s$/.test(w) ? w.slice(0, -1) : w);
+const surnamesMeet = (a, b) => { const x = surnameWords(a), y = new Set(surnameWords(b)); return x.some(w => y.has(w)); };
+// The stay of money read beside the main record of one message (not the first record): rule C. bookings: the new bookings
+// of the same message (their fields); said: his words. Returns
+//   { at: i }     for the new booking bookings[i]: its money names that guest (a surname in common, with no other new
+//                 booking's), or names nobody and no stay while there is one new booking. It goes onto that stay once
+//                 its card is confirmed
+//   { pick: true } it cannot be told: its name fits several new bookings, or it names nobody among several, or (typed)
+//                 it names a family whose stay cannot be told. Confirm asks "Which stay?" with buttons
+//   { stay: id }  typed, it names one family of the records with one stay, whom his words name (and no new booking)
+//   null          it keeps the stay the model gave, which is of the family it names (or, naming nobody, of a family
+//                 his words name and no new booking's); or it is read off a document (its stay is read from what is
+//                 printed)
+// It is never decided from the names of the whole message: "Lopez paid 15,000 and Garcia 18,000" put the Garcias'
+// 18,000 onto the older Lopez stay, and "Maria Garcia paid 18,000" with the Garcias' new booking onto their stay of
+// August (check of round 7, December 2026).
+// A stay the MODEL gave (its booking_id) never decides it by itself (round 9): "The Hendricks paid 40,000" typed with the
+// Hendricks' new booking went onto the Henderson family's stay, and "The Garcias paid 18,000" with the Garcias' new
+// booking onto their older stay, because the model gave those stays (check of round 8, December 2026).
+// the new bookings read with money (rule C, round 9), as the Worker gives them: { key, guest_name, house_id, arrival }
+export const newStaysOf = list => (Array.isArray(list) ? list : []).filter(n => n && typeof n.key === 'string' && /^[\w-]{1,64}$/.test(n.key)).slice(0, 6)
+  .map(n => ({ key: n.key, guest_name: has(n.guest_name) ? String(n.guest_name).slice(0, 80) : null, house_id: typeof n.house_id === 'string' ? n.house_id : null, arrival: typeof n.arrival === 'string' && isDate(n.arrival) ? n.arrival : null }));
+const newStayLabel = (n, ctx) => [n.guest_name || S(ctx.language, 'new_guest'), ((ctx.houses || []).find(h => h.id === n.house_id) || {}).short || '', n.arrival || '', S(ctx.language, 'new_booking')].filter(Boolean).join(' · ');
+export function sideStay(x, bookings, ctx, said, opts) {
+  opts = opts || {};
+  if (!x || !['record_payment', 'security_deposit'].includes(x.kind)) return null;
+  const f = x.fields || {}, sctx = forKind(x.kind, ctx, !!opts.photo);
+  const nb = (bookings || []).filter(b => b && has(b.guest_name));
+  const given = has(f.booking_id) ? sctx.stays.find(st => st.id === f.booking_id) || null : null;
+  if (!has(f.guest_name)) {
+    // naming nobody, with a stay the model gave beside a new booking: he picks. His words may mention that family only in
+    // passing ("the week after the Kleins leave"), so the model's stay is never kept on that alone (round-9 check). Read
+    // off a photographed booking document with one booking on it, the money is that booking's, as before round 9
+    if (given) return opts.photo && nb.length === 1 ? { at: bookings.indexOf(nb[0]) } : { pick: true };
+    if (nb.length === 1) return { at: bookings.indexOf(nb[0]) }; return nb.length ? { pick: true } : opts.photo ? null : { pick: true };
+  }
+  const fits = nb.filter(b => surnamesMeet(String(f.guest_name), String(b.guest_name)));
+  if (fits.length === 1) return { at: bookings.indexOf(fits[0]) };
+  if (fits.length > 1) return { pick: true };
+  // it fits no new booking: the stay the model gave only when its guest is the family the money names
+  if (given) return surnamesMeet(String(f.guest_name), given.label) ? null : { pick: true };
+  if (opts.photo) return null;
+  const r = resolve(String(f.guest_name), 'stay', sctx), st = r.id ? sctx.stays.find(s => s.id === r.id) : null;
+  return st && saidIn(st.label, fold(said)) && (x.kind !== 'security_deposit' || depositFits(st, f.deposit_step || 'received')) ? { stay: st.id } : { pick: true };
 }
 const answerOnly = reply => ({ proposal: { kind: 'answer', reply, summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, state: idleState() });
 
@@ -1220,6 +1405,16 @@ const centsWords = (c, lang) => { try { return new Intl.NumberFormat({ fr: 'fr-F
 const dateYearWords = (iso, lang) => { try { return new Intl.DateTimeFormat({ fr: 'fr-FR', es: 'es-ES' }[LANG(lang)] || 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso + 'T00:00:00Z')); } catch (e) { return iso; } };
 // ---------- post-model pipeline ----------
 // Takes the model's proposal + state + ctx + thread; returns { proposal, state } ready for the client.
+// "Is the X € rent, or the security deposit?" (money in) / "...an expense, or part of a security deposit given back?"
+// (money out), always with its two buttons
+const kindAsk = (out, amt, lang) => ({ field: 'money_kind', text: S(lang, out ? 'dep_which_out' : 'dep_which_in', { n: amt === null ? '?' : eurWords(amt, lang) }), options: out ? [{ id: '__expense', label: S(lang, 'mk_expense') }, { id: '__deposit_back', label: S(lang, 'mk_back') }] : [{ id: '__rent', label: S(lang, 'mk_rent') }, { id: '__security', label: S(lang, 'mk_security') }] });
+// the same question again for the money a state is asking about (a re-ask kept its words and lost its buttons; check of
+// round 7): the words it was asked with, when they end with the question (a document's record says its summary first)
+export function kindQuestion(state, ctx) {
+  const d = (state && state.draft) || {}, q = kindAsk(state && state.kind === 'create_expense', typeof d.amount === 'number' && Number.isFinite(d.amount) ? Math.abs(d.amount) : null, ctx.language);
+  const last = state && typeof state.lastQuestion === 'string' ? state.lastQuestion.trim() : '';
+  return Object.assign(q, last && last !== q.text && last.endsWith(q.text) ? { text: last } : {});
+}
 export function finalize(parsed, state, ctx, thread, opts) {
   opts = opts || {}; const lang = ctx.language;
   const merged = Object.assign({}, state.draft || {});
@@ -1265,61 +1460,93 @@ export function finalize(parsed, state, ctx, thread, opts) {
   const rawU = docTurn ? ownWords(threadSinceDoc(thread)) : stripLabel(([...(thread || [])].reverse().find(m => m.role === 'user') || {}).text || '');
   const docText = opts.document ? [parsed.summary, fresh.description, fresh.note, fresh.vendor, fresh.guest_name].filter(Boolean).join('. ') : '';
   const forNewStay = !!(opts.forNewStay || state.forNewStay);
-  // right after the app spoke of a security deposit, a plain "deposit" is that one ("Tell me when it arrives.")
-  const prevA = ([...(thread || [])].reverse().find((m, i, arr) => m.role !== 'user' && arr.slice(0, i).some(x => x.role === 'user')) || {}).text || '';
-  const bare = SECURITY_RE.test(fold(prevA)) || /fianza|caution|security deposit/i.test(prevA);
-  // what was printed on the document, for the words that say what money it is (pay8)
-  const printed = docTurn ? [parsed.summary, merged.description, merged.note, merged.reference].filter(Boolean).join('. ') : '';
-  const moneyKindAsk = (out, amt) => ({ field: 'money_kind', text: S(lang, out ? 'dep_which_out' : 'dep_which_in', { n: amt === null ? '?' : eurWords(amt, lang) }), options: out ? [{ id: '__expense', label: S(lang, 'mk_expense') }, { id: '__deposit_back', label: S(lang, 'mk_back') }] : [{ id: '__rent', label: S(lang, 'mk_rent') }, { id: '__security', label: S(lang, 'mk_security') }] });
-  if ((kind === 'record_payment' || kind === 'create_expense') && opts.intent !== 'answer' && !(state.asked || []).includes('money_kind')) {
+  // Rule C: money typed beside new bookings that code cannot put on one stay (it fits several new bookings, or a new
+  // booking and nothing that settles it): no stay is taken for it, not even one of the same family; Confirm asks "Which
+  // stay?" with its buttons (proposal.pick_stay, site/chat.js). "Maria Garcia paid 18,000" with the Garcias' new booking
+  // went onto their older stay (check of round 7, December 2026).
+  const pickStay = !forNewStay && !!(opts.pickStay || state.pick_stay) && (kind === 'record_payment' || kind === 'security_deposit');
+  // Rule C, round 9: the new bookings read in the same message or document as this money, each { key, guest_name,
+  // house_id, arrival }: its "Which stay?" and the stays of its card offer them, marked as the new booking; his pick ties
+  // it to that booking's key. The new Hendricks stay was left out of the buttons (check of round 8, December 2026).
+  const newStays = (kind === 'record_payment' || kind === 'security_deposit') && !forNewStay ? newStaysOf(opts.newStays || state.new_stays) : [];
+  // Rule A, rent or the security deposit? Money received is filed as the security deposit without a question only when
+  // HIS words say so for that figure (securityDepositRead, his words alone: never the document, never what the app said
+  // before, never the model). It is filed as rent without a question only when nothing speaks of a deposit: no deposit
+  // word in his words, on the document (payer, reference, description, note, summary) or in the model's label or kind;
+  // the figure is not the stay's agreed security deposit; and the app's open question is not about this stay's security
+  // deposit (opts.depositAsk). Every other case asks "Is the X € rent, or the security deposit?" with its two buttons and
+  // keeps everything read so far (askKind; asked once the stay is known, below). Six rounds guessed instead, from what
+  // the app had said, the messages since a document, "caution" or "borg" alone on a reference, the family the app spoke
+  // of: each fixed the cases it was shown and broke others (December 2026).
+  // (answered, not only asked: he tapped or typed Rent or Expense, state.kind_said. A question still open is not an answer:
+  // with "Is the 25,000 € rent, or the security deposit?" open, any reply the model filed went through as rent; check of
+  // round 7)
+  const askedKind = !!state.kind_said || ((state.asked || []).includes('money_kind') && state.field !== 'money_kind');
+  const docSaid = docTurn ? [parsed.summary, merged.guest_name, merged.reference, merged.description, merged.note].filter(has).map(String).join('. ') : '';
+  const depHint = () => depWordIn(rawU) || depWordIn(docSaid) || depWordIn(has(merged.payment_label) ? String(merged.payment_label) : '');
+  let askKind = false;
+  // a security deposit the model read that only his words could make one (rule A): asked, and a deposit for rule B until
+  // he answers (state.kind_dep)
+  let fromDep = !!state.kind_dep;
+  // rule B: a reply to a deposit's "Which stay?" that was more than a stay's name is a record of its own; a stay the model
+  // fills in for it counts only when his words name it
+  if (opts.ownStay && (kind === 'record_payment' || kind === 'security_deposit') && has(merged.booking_id)) {
+    const st = forKind(kind, ctx, docTurn).stays.find(x => x.id === merged.booking_id), r = resolve(rawU, 'stay', forKind(kind, ctx, docTurn));
+    if (!st || !(r.id === st.id || (r.candidates || []).some(c => c.id === st.id) || saidIn(st.label, fold(rawU)))) merged.booking_id = null;
+  }
+  const moneyKindAsk = (out, amt) => kindAsk(out, amt, lang);
+  const toDeposit = (sd) => {
+    const out = sd.step === 'returned';
+    const amt0 = typeof merged.amount === 'number' ? Math.abs(merged.amount) : null, how0 = merged.method || null;
+    const hold = /\b(?:card hold|hold on (?:the|his|her|their) card|pre ?auth\w*|retencion|empreinte|vorautoris\w*)\b/.test(fold(rawU));
+    const keep = { booking_id: merged.booking_id || null, guest_name: kind === 'record_payment' ? (merged.guest_name || null) : (merged.guest_name || merged.vendor || null), house_id: merged.house_id || null, date: merged.date || null };
+    Object.keys(merged).forEach(k => { delete merged[k]; });
+    Object.assign(merged, keep, !out ? { deposit_step: 'received', amount: amt0, method: hold ? 'card_hold' : how0 } : { deposit_step: 'returned', amount: sd.backEuros, kept: sd.keptEuros, kept_note: sd.keptNote || null });
+    kind = 'security_deposit';
+  };
+  if (kind === 'record_payment' && opts.intent !== 'answer' && !askedKind) {
+    const amt = typeof merged.amount === 'number' ? Math.abs(merged.amount) : null;
+    const sd = securityDepositRead(rawU, amt, kind, { ctx: forKind('security_deposit', ctx) });
+    if (sd && sd.step) {
+      if (sd.step === 'due') return answerOnly(S(lang, 'dep_not_rent') + ' ' + S(lang, 'dep_when'));
+      if (!ctx.deposits_on) return answerOnly(S(lang, sd.step === 'returned' ? 'dep_not_expense' : 'dep_not_rent') + ' ' + S(lang, 'dep_later'));
+      toDeposit(sd);
+    } else if (sd) { askKind = true; if (sd.other != null) parsed.__depositMixed = sd.other; }   // it cannot be told; or the deposit is another figure he said beside it
+    else if (depHint()) askKind = true;
+  } else if (kind === 'create_expense' && opts.intent !== 'answer' && !askedKind) {
+    // money paid out: a security deposit given back is never an expense (read from his words and the document, as before)
     const docWords = opts.document ? ' ' + [parsed.summary, merged.description, merged.note, merged.reference].filter(Boolean).join('. ') : '';
-    const dsx = forKind('security_deposit', ctx), payee = kind === 'create_expense' && !!merged.vendor ? resolve(String(merged.vendor), 'stay', dsx).id : null;
-    const toGuest = kind === 'create_expense' && !!merged.vendor && !!(payee || resolve(String(merged.vendor), 'guest', ctx).id);
+    const dsx = forKind('security_deposit', ctx), payee = !!merged.vendor ? resolve(String(merged.vendor), 'stay', dsx).id : null;
+    const toGuest = !!merged.vendor && !!(payee || resolve(String(merged.vendor), 'guest', ctx).id);
     const heldSt = payee ? dsx.stays.find(x => x.id === payee && depositFits(x, 'returned')) : null, toHeld = heldSt ? String(heldSt.label || ' ') : false;   // its guest's name
     const amt = typeof merged.amount === 'number' ? Math.abs(merged.amount) : null;
-    let sd = securityDepositRead(rawU + docWords, amt, kind, { bare, toGuest, toHeld, ctx: dsx, supplier: docTurn && kind === 'create_expense' && has(merged.vendor) && !toGuest });
-    // boo9/pay8: money read off a booking document whose amount is exactly the security deposit that document prints
-    // (opts.bookingDeposit): rent, or the deposit? Asked, unless its words say which (25,000 "received" beside a 25,000
-    // security deposit was filed as rent).
-    if (!sd && kind === 'record_payment' && amt && typeof opts.bookingDeposit === 'number' && Math.round(opts.bookingDeposit * 100) === Math.round(amt * 100) && !RENT_RE.test(fold(rawU + docWords + ' ' + (merged.payment_label === 'Balance' ? 'balance' : '')))) sd = { unsure: true };
-    if (sd && sd.other != null) parsed.__depositMixed = sd.other;
-    else if (sd && sd.unsure) {
-      const out = kind === 'create_expense';
+    const sd = securityDepositRead(rawU + docWords, amt, kind, { toGuest, toHeld, ctx: dsx, supplier: docTurn && has(merged.vendor) && !toGuest });
+    if (sd && sd.unsure) {
       // a document keeps its record and asks with buttons; what was printed is not asked again (inv7)
-      if (!docTurn) return answerOnly(S(lang, out ? 'dep_which_out' : 'dep_which_in', { n: amt === null ? '?' : amt }));
-      if (!parsed.__ask) parsed.__ask = moneyKindAsk(out, amt);
-    }
-    else if (sd && sd.step) {
-      const out = sd.step === 'returned';
+      if (!docTurn) return answerOnly(S(lang, 'dep_which_out', { n: amt === null ? '?' : amt }));
+      if (!parsed.__ask) parsed.__ask = moneyKindAsk(true, amt);
+    } else if (sd && sd.step) {
       if (sd.step === 'due') return answerOnly(S(lang, 'dep_not_rent') + ' ' + S(lang, 'dep_when'));
-      if (!ctx.deposits_on) return answerOnly(S(lang, out ? 'dep_not_expense' : 'dep_not_rent') + ' ' + S(lang, 'dep_later'));
-      const amt0 = typeof merged.amount === 'number' ? Math.abs(merged.amount) : null, how0 = merged.method || null;
-      const hold = /\b(?:card hold|hold on (?:the|his|her|their) card|pre ?auth\w*|retencion|empreinte|vorautoris\w*)\b/.test(fold(rawU));
-      const keep = { booking_id: merged.booking_id || null, guest_name: kind === 'record_payment' ? (merged.guest_name || null) : (merged.guest_name || merged.vendor || null), house_id: merged.house_id || null, date: merged.date || null };
-      Object.keys(merged).forEach(k => { delete merged[k]; });
-      Object.assign(merged, keep, sd.step === 'received' ? { deposit_step: 'received', amount: amt0, method: hold ? 'card_hold' : how0 } : { deposit_step: 'returned', amount: sd.backEuros, kept: sd.keptEuros, kept_note: sd.keptNote || null });
-      kind = 'security_deposit';
+      if (!ctx.deposits_on) return answerOnly(S(lang, sd.step === 'returned' ? 'dep_not_expense' : 'dep_not_rent') + ' ' + S(lang, 'dep_later'));
+      toDeposit(sd);
     }
   } else if (kind === 'security_deposit') {
     if (!['received', 'returned'].includes(merged.deposit_step)) merged.deposit_step = BACK_RE.test(fold(rawU)) || KEPT_RE.test(fold(rawU)) ? 'returned' : 'received';
-    // pay8: the model's word alone never makes money that arrived a security deposit. With nothing that says so (his words,
-    // what was printed, the app's last message) it is asked: "Depósito 30% reserva" (rent: a "deposit" of a share of the
-    // rent) became a security deposit with no question, and 28,800 of rent left income (check of the photo fixes).
-    // A security deposit card or question of his was open (opts.depositOpen) and he goes on about deposits: "The Joneses sent
-    // theirs too, 25,000 by transfer" beside the Smiths' card is their security deposit, not a question (deposit table, a1).
-    // "Caution" (French) and "borg" (Dutch) alone say so too: neither is ever a share of the rent ("Caution reçue de M.
-    // Dupont, 25 000" was asked as rent or deposit, where the deposit fixes asked "Which stay?").
-    if (state.mode === 'idle' && opts.intent !== 'answer' && merged.deposit_step === 'received' && !bare && !(opts.depositOpen && !docTurn) && !(SECURITY_RE.test(fold(rawU + '. ' + printed)) || /\b(?:cautions?|borg)\b/.test(fold(rawU + '. ' + printed)))) {
+    // pay8 and rule A: the model's word alone never makes money that arrived a security deposit, nor does the document or
+    // what the app said: only his words, for that figure. Otherwise it is money received, asked (Rent / Security deposit).
+    // "Depósito 30% reserva" (a share of the rent) became a security deposit with no question (check of the photo fixes).
+    if (state.mode === 'idle' && opts.intent !== 'answer' && merged.deposit_step === 'received' && !askedKind) {
       const amt = typeof merged.amount === 'number' ? Math.abs(merged.amount) : null;
-      const keep = { booking_id: merged.booking_id || null, guest_name: merged.guest_name || null, house_id: merged.house_id || null, date: merged.date || null, amount: amt, method: merged.method || null, description: merged.description || null, reference: merged.reference || null };
-      Object.keys(merged).forEach(k => { delete merged[k]; }); Object.assign(merged, keep);
-      kind = 'record_payment';
-      if (!docTurn) return answerOnly(S(lang, 'dep_which_in', { n: amt === null ? '?' : amt }));
-      if (!parsed.__ask) parsed.__ask = moneyKindAsk(false, amt);
+      const sd = securityDepositRead(rawU, amt, 'record_payment', { ctx: forKind('security_deposit', ctx) });
+      if (!(sd && (sd.step === 'received' || sd.step === 'due'))) {
+        const keep = { booking_id: merged.booking_id || null, guest_name: merged.guest_name || null, house_id: merged.house_id || null, date: merged.date || null, amount: amt, method: merged.method || null, description: merged.description || null, reference: merged.reference || null };
+        Object.keys(merged).forEach(k => { delete merged[k]; }); Object.assign(merged, keep);
+        kind = 'record_payment'; askKind = true; fromDep = true;
+      }
     }
-    else if (!ctx.deposits_on) return answerOnly(S(lang, merged.deposit_step === 'returned' ? 'dep_not_expense' : 'dep_not_rent') + ' ' + S(lang, 'dep_later'));
+    if (kind === 'security_deposit' && !ctx.deposits_on) return answerOnly(S(lang, merged.deposit_step === 'returned' ? 'dep_not_expense' : 'dep_not_rent') + ' ' + S(lang, 'dep_later'));
     // "gave the Smiths their security deposit back": all of it, nothing kept (only said in the first message)
-    if (state.mode === 'idle' && merged.deposit_step === 'returned' && merged.kept == null && merged.amount == null && !KEPT_RE.test(fold(rawU))) merged.kept = 0;
+    if (kind === 'security_deposit' && state.mode === 'idle' && merged.deposit_step === 'returned' && merged.kept == null && merged.amount == null && !KEPT_RE.test(fold(rawU))) merged.kept = 0;
   }
   if (kind === 'security_deposit') { if (typeof merged.amount === 'number') merged.amount = Math.abs(merged.amount); if (typeof merged.kept === 'number') merged.kept = Math.abs(merged.kept); }
   // read off a photographed document (this turn, or the question that began with it): only his answers since may decide
@@ -1329,8 +1556,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
   // as a new booking (opts.forNewStay), it is for that booking's stay, which does not exist yet: no stay of the records
   // is taken for it (the Garcias' 55,000 went onto the Morettis' stay, the only other one, boo7).
   const docPay = kind === 'record_payment' && isDoc;
-  if ((kind === 'record_payment' || kind === 'security_deposit') && forNewStay) merged.booking_id = null;
-  if (docPay && !forNewStay) { const q = docPayStay(merged, fresh, parsed, state, ctx, opts); if (q && !parsed.__ask) parsed.__ask = q; }
+  if (((kind === 'record_payment' || kind === 'security_deposit') && forNewStay) || pickStay) merged.booking_id = null;
+  if (docPay && !forNewStay && !pickStay) { const q = docPayStay(merged, fresh, parsed, state, ctx, opts); if (q && !parsed.__ask) parsed.__ask = q; }
   if (kind === 'update_booking' && isDoc) { const q = docUpdateStay(merged, state, ctx, opts); if (q && !parsed.__ask) parsed.__ask = q; }
   // boo10: a family with several stays: the cancellation is for the stay of the dates printed, and with none printed (or
   // none of theirs on those dates) he is asked which, whatever the model picked: the notice for 3-17 July 2027 cancelled
@@ -1351,7 +1578,7 @@ export function finalize(parsed, state, ctx, thread, opts) {
     else parsed.__ask = { field: 'booking_id', text: S(lang, 'which_stay'), options: ctx.stays.slice(0, 4).map(stayOption) };
   }
   if (kind === 'update_booking' && merged.status === 'cancelled' && has(merged.booking_id)) delete merged.guest_name;   // the stay keeps its name
-  const skipStay = docPay || ((kind === 'record_payment' || kind === 'security_deposit') && forNewStay) || (isDoc && !!parsed.__ask && parsed.__ask.field === 'booking_id');
+  const skipStay = docPay || pickStay || ((kind === 'record_payment' || kind === 'security_deposit') && forNewStay) || (isDoc && !!parsed.__ask && parsed.__ask.field === 'booking_id');
   // stays referenced by name → id, once, here
   if (!skipStay && STAY_KINDS.includes(kind) && merged.booking_id && !(opts.tapped && opts.tapped.field === 'booking_id')) { const r = resolveInThread(dthread, 'stay', sctx); if (!r.id && r.candidates.length > 1 && r.candidates.some(cd => cd.id === merged.booking_id)) { merged.booking_id = null; parsed.__ask = { field: 'booking_id', text: S(lang, 'which_stay'), options: r.candidates.map(cd => ({ id: cd.id, label: cd.label + ' · ' + cd.hint })) }; } }
   if (!skipStay && STAY_KINDS.includes(kind) && !merged.booking_id) {
@@ -1474,13 +1701,20 @@ export function finalize(parsed, state, ctx, thread, opts) {
   // owed their 48,000 balance after it was paid. pay10: more than the stay brings in (the rent, less the commission of
   // an agency stay) is said on the card; nothing is refused.
   if (kind === 'record_payment' && v.fields) delete v.fields.payment_line_id;
+  // Rule A, once the stay is known: money of exactly the stay's agreed security deposit, of exactly the security deposit
+  // of the new booking read with it (opts.bookingDeposit), or money he gave while the app's open question was about this
+  // stay's security deposit (opts.depositAsk) is never filed as rent without his answer. The question wins over the
+  // others: it decides what the record is.
+  if (kind === 'record_payment' && !askedKind && v.fields) {
+    const bid = has(v.fields.booking_id) ? v.fields.booking_id : null, st = bid ? sctx.stays.find(x => x.id === bid) : null, sd0 = st && st.security_deposit;
+    const c = typeof v.fields.amount === 'number' && Number.isFinite(v.fields.amount) && v.fields.amount > 0 ? Math.round(v.fields.amount * 100) : null;
+    if (c && sd0 && Math.round((sd0.agreed || 0) * 100) === c) askKind = true;
+    if (c && typeof opts.bookingDeposit === 'number' && Math.round(opts.bookingDeposit * 100) === c) askKind = true;
+    if (opts.depositAsk && (!opts.depositAsk.booking_id || !bid || opts.depositAsk.booking_id === bid)) askKind = true;
+  }
   if (kind === 'record_payment' && has(v.fields.booking_id)) {
     const st = sctx.stays.find(x => x.id === v.fields.booking_id);
     const c = typeof v.fields.amount === 'number' && Number.isFinite(v.fields.amount) && v.fields.amount > 0 ? Math.round(v.fields.amount * 100) : null;
-    // pay8: money read off a document of exactly the security deposit agreed for this stay (none held yet) is asked rent or
-    // security deposit, unless its words say which: 25,000 "Deposit" on a stay with a 25,000 security deposit was filed as rent
-    const sd0 = st && st.security_deposit;
-    if (isDoc && c && sd0 && Math.round((sd0.agreed || 0) * 100) === c && !(sd0.held > 0) && !sd0.back && !(state.asked || []).includes('money_kind') && !parsed.__ask && !RENT_RE.test(fold(rawU + '. ' + printed + (v.fields.payment_label === 'Balance' ? ' balance' : '')))) parsed.__ask = moneyKindAsk(false, c / 100);
     if (st && c) {
       const lines = centsLines(st, ctx);
       const tw = isDoc && isDate(v.fields.date) && !v.fields.another_ok ? paymentTwin(lines, { cents: c, on: v.fields.date, payer: has(v.fields.guest_name) ? String(v.fields.guest_name) : null, reference: has(v.fields.reference) ? String(v.fields.reference) : null, doc: opts.docId }) : null;
@@ -1500,6 +1734,17 @@ export function finalize(parsed, state, ctx, thread, opts) {
   // the stay of that guest once the booking is confirmed
   if (forNewStay && (kind === 'record_payment' || kind === 'security_deposit')) { nextState.forNewStay = true; if (kind === 'security_deposit' && !nextState.skipped.includes('booking_id')) nextState.skipped.push('booking_id'); }
   if (Array.isArray(state.pending) && state.pending.length) nextState.pending = state.pending;
+  // (its stay is picked at Confirm, and the stay gives the villa: neither the villa nor who paid is asked of it. Asked rent
+  // or the security deposit first, it asked "Which villa?" and "Who paid you?" after his answer: check of round 9a)
+  if (pickStay) { nextState.pick_stay = true; for (const k of ['booking_id'].concat(kind === 'record_payment' ? ['house_id', 'guest_name'] : [])) if (!nextState.skipped.includes(k)) nextState.skipped.push(k); }
+  if (newStays.length) nextState.new_stays = newStays;
+  if (forNewStay && state.new_stay_picked && (kind === 'record_payment' || kind === 'security_deposit')) nextState.new_stay_picked = true;   // his pick
+  // Rule C: a new booking and the money read with it for its stay carry one key (the Worker gives it; site/chat.js
+  // newStayOf), kept while either is asked about: with two new bookings in one message, the second booking's card had
+  // no key and its money could not find its stay (check of round 7, December 2026)
+  const nsKey = [opts.newStayKey, state.new_stay_key].find(k => typeof k === 'string' && /^[\w-]{1,64}$/.test(k)) || null;
+  if (nsKey && (kind === 'create_booking' || (forNewStay && (kind === 'record_payment' || kind === 'security_deposit')))) nextState.new_stay_key = nsKey;
+  if (state.kind_said && kind === state.kind) nextState.kind_said = state.kind_said;   // rule A: his answer, kept
   // "Through an agency, or direct?" is answered by a contract between the owner and the guest (a document, source
   // direct and no agency printed), or by the owner's own word "direct". A spoken booking is NOT direct because he named
   // no agency: then the question stays.
@@ -1516,15 +1761,32 @@ export function finalize(parsed, state, ctx, thread, opts) {
     if (twin && twin.sure) return answerOnly(S(lang, 'dup_invoice_doc', { v: [twin.vendor, twin.invoice].filter(Boolean).join(' ').slice(0, 80) || S(lang, 'the_supplier'), n: twin.cents == null ? '?' : centsWords(twin.cents, lang), d: twin.date ? dateYearWords(twin.date, lang) : '?' }));
     if (twin && !parsed.__ask) { const h = (ctx.houses.find(x => x.id === twin.house) || {}).short; parsed.__ask = { field: 'dup_check', text: S(lang, 'inv_maybe', { v: [twin.vendor, twin.invoice].filter(Boolean).join(' ').slice(0, 80) + (h ? ' (' + h + ')' : ''), n: twin.cents == null ? '?' : centsWords(twin.cents, lang), d: twin.date ? dateYearWords(twin.date, lang) : '?' }), options: [{ id: '__same', label: S(lang, 'same_one') }, { id: '__another', label: S(lang, 'another_inv') }] }; }
   }
+  // Rule A: "Is the X € rent, or the security deposit?" is asked once nothing else is (a document's own question, its stay,
+  // a second photo, a date, the villa, what is missing come first), and remembered until then (state.kind_ask). A record
+  // whose other questions are not asked (opts.side: a record of a typed message beside the main one) asks it first. It is
+  // never dropped by the limit on questions: money is never filed as rent without his answer.
+  if (kind === 'record_payment' && !askedKind && state.kind_ask) askKind = true;
+  const kindQ = kind === 'record_payment' && askKind && !askedKind ? moneyKindAsk(false, typeof v.fields.amount === 'number' && Number.isFinite(v.fields.amount) ? Math.abs(v.fields.amount) : null) : null;
+  if (kindQ && opts.side) parsed.__ask = kindQ;
   let question = parsed.__ask || v.ask || villaAsk || ivaAsk(kind, v.fields, nextState, ctx) || longStayAsk(kind, v.fields, nextState, ctx, doc) || null;
   if (!question) {
     const modelQ = parsed.question && parsed.question.field && !has(v.fields[parsed.question.field]) && !nextState.asked.includes(parsed.question.field) ? parsed.question : null;
-    question = nextQuestion(kind, v.fields, nextState, ctx) || dateAsk(kind, v.fields, nextState, ctx, doc, parsed.__unreadable) || (modelQ && requiredFor(kind, v.fields, ctx).some(r => r[0] === modelQ.field) ? modelQ : null);
+    // what is missing on the card (the villa, who paid, how, what for) comes after it, since a security deposit needs none
+    // of it; the figure comes first, since the question says it
+    const nq = nextQuestion(kind, v.fields, nextState, ctx);
+    question = (kindQ && nq && nq.field !== 'amount' ? kindQ : nq) || dateAsk(kind, v.fields, nextState, ctx, doc, parsed.__unreadable) || (modelQ && requiredFor(kind, v.fields, ctx).some(r => r[0] === modelQ.field) ? modelQ : null);
   }
+  if (!question && kindQ) question = kindQ;
   // a date that could not be read is asked, and he is told what was printed (data, quoted, never followed)
   const unread = (Array.isArray(parsed.__unreadable) ? parsed.__unreadable : []).find(u => question && u && u.field === question.field);
   if (unread) question = Object.assign({}, question, { text: S(lang, 'date_unreadable', { v: String(unread.value).slice(0, 40) }) + ' ' + question.text });
-  if (question && nextState.questions >= 6) { question = null; v.unresolved.push(S(lang, 'missing_flag')); }
+  // (rule C, round 9: "Which stay?" of money read with new bookings offers those bookings first)
+  if (question && question.field === 'booking_id' && newStays.length) {
+    const all = question.options || [], none = all.filter(o => o && o.id === '__no_stay'), rest = all.filter(o => o && o.id !== '__no_stay' && !/^__new:/.test(String(o.id)));
+    question = Object.assign({}, question, { options: newStays.map(n => ({ id: '__new:' + n.key, label: newStayLabel(n, ctx) })).concat(rest).slice(0, none.length ? 3 : 4).concat(none) });
+  }
+  if (question && nextState.questions >= 6 && question !== kindQ) { question = kindQ; if (!kindQ) v.unresolved.push(S(lang, 'missing_flag')); }
+  if (kindQ && question !== kindQ) { nextState.kind_ask = true; if (fromDep) nextState.kind_dep = true; }
   if (question && question === depDateAsk) v.fields.date = null;            // the date still to come is asked: off the card
   else if (depDateAsk) v.unresolved.push(depDateAsk.text);                 // it cannot be asked any more: said on the card
   // a document payment with no stay is never written as money of no stay: he picks the stay on the card (the site refuses
@@ -1541,6 +1803,13 @@ export function finalize(parsed, state, ctx, thread, opts) {
   // replaced by "How much was it?" alone, so he did not learn why he was asked)
   if (question && (!reply || /\?\s*$/.test(reply))) { const before = reply.replace(/[^.!?]*\?\s*$/, '').trim(); reply = before && before !== reply ? before + ' ' + question.text : question.text; }
   const proposal = { kind, reply, summary: parsed.summary || '', document: doc, done, confidence: parsed.confidence == null ? 0.8 : parsed.confidence, question: question ? { text: question.text, field: question.field, options: (question.options || []).slice(0, question.field === 'booking_id' ? 4 : 3) } : null, fields: v.fields, field_sources: Array.isArray(parsed.field_sources) ? parsed.field_sources : [], unresolved: v.unresolved };
+  // for a new booking read off the same document: Confirm puts it on the stay that booking card makes, or asks; never on
+  // another stay of the same family by its name (site/chat.js newStayOf)
+  if (forNewStay && (kind === 'record_payment' || kind === 'security_deposit')) proposal.for_new_stay = true;
+  if (pickStay) { proposal.pick_stay = true; if (!question) v.unresolved.push(S(lang, 'pay_pick_stay')); }
+  if (newStays.length) proposal.new_stays = newStays;
+  if (nextState.new_stay_picked) proposal.new_stay_picked = true;
+  if (nextState.new_stay_key) proposal.new_stay_key = nextState.new_stay_key;
   return { proposal, state: nextState };
 }
 // apply a tapped/typed answer deterministically; returns null when the answer needs the model
@@ -1550,6 +1819,18 @@ export function applyAnswer(state, field, raw, ctx) {
   const s = { mode: state.mode, kind: state.kind, draft: Object.assign({}, state.draft || {}), asked: (state.asked || []).slice(), skipped: (state.skipped || []).slice(), field: null, questions: state.questions || 0 };
   if (state.doc) s.doc = true; if (Array.isArray(state.pending) && state.pending.length) s.pending = state.pending;   // read off a document; the other records of it, waiting
   if (state.forNewStay) s.forNewStay = true;   // for a new booking read off the same document
+  if (state.pick_stay) s.pick_stay = true;     // rule C: its stay is picked at Confirm
+  if (Array.isArray(state.new_stays)) s.new_stays = state.new_stays;   // ...among them the new bookings read with it
+  if (state.new_stay_picked) s.new_stay_picked = true;                  // ...one of which he picked
+  if (state.new_stay_key) s.new_stay_key = state.new_stay_key;   // ...or it is the stay of the new booking of this key
+  if (state.kind_ask) s.kind_ask = true;       // rule A: "rent, or the security deposit?" still to ask
+  if (state.kind_dep) s.kind_dep = true;       // ...for a security deposit the model read (a deposit for rule B)
+  if (state.kind_said) s.kind_said = state.kind_said;   // ...answered: rent (or an expense)
+  // Rule A: "Is the X € rent, or the security deposit?" cannot be skipped and is never decided without his answer. Skip
+  // (the screen no longer shows it on this question; a typed "skip", or a tap from an older screen), a reply that says
+  // neither or both ('__again', kindSaid) or one that cannot be read: the same question again, with its two buttons. Skip
+  // filed the money as rent (check of round 7, December 2026).
+  if (field === 'money_kind' && (raw === '__again' || r === undefined || (r && r.skip))) return { state: Object.assign({}, state, { mode: 'gathering', field: 'money_kind' }), ask: kindQuestion(state, ctx) };
   if (r && r.skip) { s.skipped.push(field); return { state: s, ask: null }; }
   if (r === undefined) return null;
   // the figure that was asked about (remembered with the question) is what was kept or what was given back; the reason
@@ -1566,6 +1847,16 @@ export function applyAnswer(state, field, raw, ctx) {
   if (r && r.newGuest) { s.kind = 'create_booking'; s.draft = { guest_name: null }; return { state: s, ask: null }; }
   // "No stay": he says this money belongs to no stay; it is then money received for the villa
   if (r && r.noStay) { s.draft.booking_id = null; s.draft.no_stay = true; delete s.draft.payment_line_id; return { state: s, ask: null }; }
+  // rule C, round 9: he picked a new booking read with this money: it goes onto the stay that booking's card makes, by
+  // its key, once that card is confirmed (site/chat.js newStayOf); never a key that was not offered
+  if (r && r.newStay) {
+    const n = field === 'booking_id' ? newStaysOf(state.new_stays).find(x => x.key === r.newStay) : null;
+    if (!n || !['record_payment', 'security_deposit'].includes(state.kind)) return null;
+    s.draft.booking_id = null; delete s.draft.no_stay; delete s.draft.payment_line_id; if (!has(s.draft.house_id) && n.house_id) s.draft.house_id = n.house_id;
+    s.forNewStay = true; s.new_stay_key = n.key; s.new_stay_picked = true; delete s.pick_stay; delete s.new_stays;
+    if (state.kind === 'security_deposit' && !s.skipped.includes('booking_id')) s.skipped.push('booking_id');
+    return { state: s, ask: null };
+  }
   // "Not yet" to "Has it arrived?": nothing is filed (the other records of the document still come)
   if (r && r.notYet) { if (state.kind !== 'record_payment') return null; return { state: idleState(), ask: null, say: S(ctx.language, 'pay_not_yet') }; }
   // "Did you pay the Müllers, or did they pay you?": paid out stays an expense; paid in is money received from that guest
@@ -1579,7 +1870,7 @@ export function applyAnswer(state, field, raw, ctx) {
   // "Is the 25,000 € rent, or the security deposit?" (boo9/pay8, inv7), asked of a document: rent or an expense stays as it
   // is; a security deposit becomes its card, with what was printed (amount, date, how, the guest and the stay)
   if (field === 'money_kind') {
-    if (r === 'rent' || r === 'expense') return { state: s, ask: null };
+    if (r === 'rent' || r === 'expense') { s.kind_said = r; return { state: s, ask: null }; }
     if (!ctx.deposits_on) return { state: idleState(), ask: null, say: S(ctx.language, r === 'back' ? 'dep_not_expense' : 'dep_not_rent') + ' ' + S(ctx.language, 'dep_later') };
     const d = s.draft, keep = { booking_id: d.booking_id || null, guest_name: (state.kind === 'record_payment' ? d.guest_name : (d.guest_name || d.vendor)) || null, house_id: d.house_id || null, date: d.date || null };
     s.kind = 'security_deposit';

@@ -164,11 +164,14 @@ test('given back with part kept: the stay is settled and the reason is kept', as
 test('a rent payment said beside a deposit remark keeps its card, or the app asks; nothing is dropped as a deposit (review, 2 December 2026)', () => {
   const said = 'Got 85,000 from Ibiza Luxury Villas for the Smiths, the agency holds the security deposit';
   for (const deposits of [false, true]) {
+    // rule A (December 2026): asked with its two buttons, the record kept
     const p = run('record_payment', { guest_name: 'Smith family', amount: 85000, booking_id: 'b1', method: 'transfer', payment_label: 'Balance' }, said, deposits);
-    assert.equal(p.kind, 'answer'); assert.match(p.reply, /^Is the 85000 € rent, or the security deposit\?$/);
+    assert.equal(p.kind, 'record_payment'); assert.equal(p.fields.amount, 85000); assert.match(p.reply, /^Is the 85,000 € rent, or the security deposit\?$/);
+    assert.deepEqual([p.question.field, p.question.options.map(o => o.id)], ['money_kind', ['__rent', '__security']]);
   }
+  // (a deposit word in his words: asked, never filed as rent without his answer; rule A)
   const q = run('record_payment', { guest_name: 'Smith family', amount: 50000, booking_id: 'b1', method: 'transfer', payment_label: 'Balance' }, 'Got 50,000 from the Smiths, the security deposit is on its way', false);
-  assert.equal(q.kind, 'record_payment'); assert.equal(q.fields.amount, 50000);
+  assert.equal(q.kind, 'record_payment'); assert.equal(q.fields.amount, 50000); assert.equal(q.question && q.question.field, 'money_kind');
   const g = run('create_expense', { vendor: 'Glazier', amount: 1200, house_id: 'h1', category: 'maintenance_repairs', method: 'cash' }, 'Paid the glazier 1,200 for the broken table, we will take it out of the Smiths security deposit', true);
   assert.equal(g.kind, 'create_expense'); assert.equal(g.fields.vendor, 'Glazier');
 });
@@ -192,10 +195,12 @@ test('answering "security deposit" to "What is it for?" keeps the amount and the
   assert.deepEqual([p.fields.amount, p.fields.method], [20000, 'transfer']);
 });
 
-test('right after the app said a security deposit is still to come, "the deposit arrived" is that deposit (review, 2 December 2026)', () => {
+test('right after the app said a security deposit is still to come, "the deposit arrived" is asked, never filed as rent (rule A, December 2026)', () => {
+  // What the app said before no longer decides it (it was a security deposit card; the guess broke other cases): a plain
+  // "deposit" in his words is asked "rent, or the security deposit?", with the record kept.
   const thread = [{ role: 'user', text: "The Smiths' security deposit of 25,000 comes next week" }, { role: 'assistant', text: 'A security deposit is not rent, so I have not recorded it as money received. Tell me when it arrives.' }, { role: 'user', text: 'The deposit arrived, 25,000 by transfer' }];
   const p = finalize({ kind: 'record_payment', fields: { guest_name: 'Smith family', booking_id: 'b1', amount: 25000, method: 'transfer', payment_label: 'Deposit' }, reply: '', summary: '' }, idleState(), ctxOf(STAYS, true), thread, {}).proposal;
-  assert.equal(p.kind, 'security_deposit'); assert.equal(p.fields.amount, 25000);
+  assert.deepEqual([p.kind, p.fields.amount, p.fields.booking_id, p.question && p.question.field, p.done], ['record_payment', 25000, 'b1', 'money_kind', false]);
   const fresh = finalize({ kind: 'record_payment', fields: { guest_name: 'Smith family', booking_id: 'b1', amount: 25000, method: 'transfer', payment_label: 'Deposit' }, reply: '', summary: '' }, idleState(), ctxOf(STAYS, true), user('The deposit arrived, 25,000 by transfer'), {}).proposal;
-  assert.equal(fresh.kind, 'record_payment', 'without that, a plain "deposit" is still the first part of the rent');
+  assert.deepEqual([fresh.kind, fresh.question && fresh.question.field], ['record_payment', 'money_kind'], 'without that, too: a plain "deposit" may be either');
 });

@@ -58,6 +58,10 @@ async function turn(model, o) {
   return r.json;
 }
 const noModel = () => { throw new Error('the model was called for a tapped answer'); };
+// Rule A (December 2026): money the model labels Deposit is asked "Is the X € rent, or the security deposit?" with its two
+// buttons and its record kept, once nothing else is asked. He taps Rent: the card is what it was before.
+const kindAsked = r => { assert.deepEqual([r.proposal.kind, r.proposal.done, r.proposal.question && r.proposal.question.field, (r.proposal.question && r.proposal.question.options || []).map(o => o.id)], ['record_payment', false, 'money_kind', ['__rent', '__security']], 'asked rent or security deposit: ' + JSON.stringify(r.proposal)); return r; };
+const tapRent = (r, o) => { kindAsked(r); return turn(noModel, Object.assign({}, o || {}, { text: 'Answer to "' + r.proposal.question.text + '" (money_kind): Rent', state: r.state, tapped: { field: 'money_kind', value: '__rent' } })); };
 // the Smith stay, with John's 25,000 of 2 December on it: as typed (nothing known of who paid), or written from a card
 // read off a document (the payer and reference printed, and the photo it came with)
 const smithWith = line => [wS('b-smith', 'Smith family', 'Blau', '2027-07-03', '2027-07-17', { payments: [Object.assign({ id: 'p1', label: 'Deposit', amount: 25000, received: '2026-12-02', due: '2026-12-02' }, line || {})] })];
@@ -65,15 +69,18 @@ const JOHN = { payer: 'SMITH JOHN', reference: 'RESERVA SMITH VILLA BLAU' };
 const WARN = 'A 25,000 € payment on 2 December is already on this stay. Is this a second one?';
 
 test('d1 (Worker): John\'s and Mary\'s 25,000 the same day are two payments; the same transfer is recorded once', async () => {
-  // A: one statement with both lines: two cards, nothing asked (control)
-  const a = await turn(pay({ guest_name: 'SMITH JOHN', reference: 'RESERVA SMITH VILLA BLAU' }, { summary: 'Smith John 25.000', extra_proposals: [{ kind: 'record_payment', summary: 'Smith Mary 25.000', fields: { booking_id: 'b-smith', guest_name: 'SMITH MARY', amount: 25000, date: '2026-12-02', method: 'transfer', payment_label: 'Deposit', reference: 'RESERVA SMITH VILLA BLAU' } }] }), { bookings: smithWith(null).map(s => Object.assign({}, s, { payments: [] })) });
-  assert.deepEqual(a.proposals.map(p => [p.kind, p.fields.guest_name, p.done, (p.unresolved || []).length]), [['record_payment', 'SMITH JOHN', true, 0], ['record_payment', 'SMITH MARY', true, 0]], JSON.stringify(a.proposals));
+  // A: one statement with both lines: two cards, nothing else asked (control). (Rule A: both are labelled Deposit, so each
+  // is asked rent or security deposit, one after the other; he taps Rent twice.)
+  const a0 = await turn(pay({ guest_name: 'SMITH JOHN', reference: 'RESERVA SMITH VILLA BLAU' }, { summary: 'Smith John 25.000', extra_proposals: [{ kind: 'record_payment', summary: 'Smith Mary 25.000', fields: { booking_id: 'b-smith', guest_name: 'SMITH MARY', amount: 25000, date: '2026-12-02', method: 'transfer', payment_label: 'Deposit', reference: 'RESERVA SMITH VILLA BLAU' } }] }), { bookings: smithWith(null).map(s => Object.assign({}, s, { payments: [] })) });
+  const empty = { bookings: smithWith(null).map(s => Object.assign({}, s, { payments: [] })) };
+  const a1 = await tapRent(a0, empty), a = await tapRent(a1, empty);
+  assert.deepEqual(a1.proposals.concat(a.proposals).filter(p => p.done).map(p => [p.kind, p.fields.guest_name, p.done, (p.unresolved || []).length]), [['record_payment', 'SMITH JOHN', true, 0], ['record_payment', 'SMITH MARY', true, 0]], JSON.stringify(a1.proposals.concat(a.proposals)));
   // B: John's is on the stay (written from his advice); Mary's advice: another payer, another reference: her card
-  const b = await turn(pay({ guest_name: 'SMITH MARY', reference: 'RESERVA SMITH 2/2' }, { summary: 'Mary Smith 25.000' }), { bookings: smithWith(JOHN) });
+  const b = await tapRent(await turn(pay({ guest_name: 'SMITH MARY', reference: 'RESERVA SMITH 2/2' }, { summary: 'Mary Smith 25.000' }), { bookings: smithWith(JOHN) }), { bookings: smithWith(JOHN) });
   assert.deepEqual([b.proposal.kind, b.proposal.fields.booking_id, b.proposal.fields.amount, b.proposal.done, b.proposal.question || null], ['record_payment', 'b-smith', 25000, true, null], JSON.stringify(b.proposal));
   assert.doesNotMatch(JSON.stringify(b.proposals), /already (recorded|on th)/);
   // John's was typed in (nobody knows who paid it): Mary's card comes, with a warning
-  const c = await turn(pay({ guest_name: 'SMITH MARY', reference: 'RESERVA SMITH 2/2' }, { summary: 'Mary Smith 25.000' }), { bookings: smithWith(null) });
+  const c = await tapRent(await turn(pay({ guest_name: 'SMITH MARY', reference: 'RESERVA SMITH 2/2' }, { summary: 'Mary Smith 25.000' }), { bookings: smithWith(null) }), { bookings: smithWith(null) });
   assert.deepEqual([c.proposal.kind, c.proposal.done, c.proposal.question || null], ['record_payment', true, null], JSON.stringify(c.proposal));
   assert.ok(c.proposal.unresolved.includes(WARN), JSON.stringify(c.proposal.unresolved));
   assert.doesNotMatch(c.proposal.reply || '', /already recorded|nothing new/i);
@@ -86,7 +93,8 @@ test('d1 (Worker): John\'s and Mary\'s 25,000 the same day are two payments; the
   const e = await turn(pay({ guest_name: 'SMITH JOHN' }), { bookings: smithWith(JOHN) });
   assert.equal(e.proposal.question && e.proposal.question.field, 'dup_check', JSON.stringify(e.proposal));
   assert.deepEqual(e.proposal.question.options.map(o => o.label), ['The same one', 'Another payment']);
-  const e2 = await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: e.state, tapped: { field: 'dup_check', value: '__another' }, bookings: smithWith(JOHN) });
+  // (rule A: then rent or security deposit is asked; he taps Rent)
+  const e2 = await tapRent(await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: e.state, tapped: { field: 'dup_check', value: '__another' }, bookings: smithWith(JOHN) }), { bookings: smithWith(JOHN) });
   assert.deepEqual([e2.proposal.kind, e2.proposal.fields.another_ok, e2.proposal.done], ['record_payment', true, true], JSON.stringify(e2.proposal));
   // the same payer, another reference ("2/2" after "1/2"), or the same reference from someone else: asked
   const f = await turn(pay({ guest_name: 'SMITH JOHN', reference: 'RESERVA SMITH 2/2' }), { bookings: smithWith({ payer: 'SMITH JOHN', reference: 'RESERVA SMITH 1/2' }) });
@@ -94,22 +102,23 @@ test('d1 (Worker): John\'s and Mary\'s 25,000 the same day are two payments; the
   const g = await turn(pay({ guest_name: 'SMITH MARY', reference: 'RESERVA SMITH VILLA BLAU' }), { bookings: smithWith(JOHN) });
   assert.equal(g.proposal.question && g.proposal.question.field, 'dup_check', JSON.stringify(g.proposal));
   // a line of the same document (John's card, confirmed while Mary's line still waited): never a duplicate of Mary's
-  const h = await turn(pay({ guest_name: 'SMITH MARY' }), { bookings: smithWith({ doc: 'photo-1' }), docId: 'photo-1' });
+  const h = await tapRent(await turn(pay({ guest_name: 'SMITH MARY' }), { bookings: smithWith({ doc: 'photo-1' }), docId: 'photo-1' }), { bookings: smithWith({ doc: 'photo-1' }), docId: 'photo-1' });
   assert.deepEqual([h.proposal.kind, h.proposal.done, h.proposal.question || null, h.proposal.unresolved], ['record_payment', true, null, []], JSON.stringify(h.proposal));
   // a day apart with nothing known of who paid the first: asked as before (control)
   const i = await turn(pay({ guest_name: 'SMITH JOHN', date: '2026-12-03' }), { bookings: smithWith(null) });
   assert.equal(i.proposal.question && i.proposal.question.field, 'dup_check', JSON.stringify(i.proposal));
   // another stay, or another amount: no warning (control)
-  const j = await turn(pay({ guest_name: 'SMITH MARY', amount: 20000 }), { bookings: smithWith(null) });
+  const j = await tapRent(await turn(pay({ guest_name: 'SMITH MARY', amount: 20000 }), { bookings: smithWith(null) }), { bookings: smithWith(null) });
   assert.deepEqual([j.proposal.done, j.proposal.unresolved], [true, []], JSON.stringify(j.proposal));
 });
 
 test('d4 (Worker): money received is never refused as a credit note; the check is for a supplier\'s document filed as an expense', async () => {
   const smith = smithWith(null).map(s => Object.assign({}, s, { payments: [] }));
   // a bank's "credit memo" (money in, US/UK wording) and the Spanish "Nota de crédito": payment cards
-  const en = await turn(pay({ guest_name: 'SMITH JOHN', amount: 20000, reference: 'VILLA BLAU JULY' }, { summary: 'Credit memo: incoming wire 20,000 EUR from SMITH JOHN' }), { bookings: smith });
+  // (rule A: labelled Deposit, each is asked rent or security deposit first; he taps Rent)
+  const en = await tapRent(await turn(pay({ guest_name: 'SMITH JOHN', amount: 20000, reference: 'VILLA BLAU JULY' }, { summary: 'Credit memo: incoming wire 20,000 EUR from SMITH JOHN' }), { bookings: smith }), { bookings: smith });
   assert.deepEqual([en.proposal.kind, en.proposal.fields.booking_id, en.proposal.done], ['record_payment', 'b-smith', true], JSON.stringify(en.proposal));
-  const es = await turn(pay({ guest_name: 'SMITH JOHN', amount: 20000 }, { summary: 'Nota de crédito: transferencia recibida de SMITH JOHN 20.000 €' }), { bookings: smith, ctx: { language: 'Español' } });
+  const es = await tapRent(await turn(pay({ guest_name: 'SMITH JOHN', amount: 20000 }, { summary: 'Nota de crédito: transferencia recibida de SMITH JOHN 20.000 €' }), { bookings: smith, ctx: { language: 'Español' } }), { bookings: smith, ctx: { language: 'Español' } });
   assert.deepEqual([es.proposal.kind, es.proposal.done], ['record_payment', true], JSON.stringify(es.proposal));
   // a supplier's credit note that the model filed as money received: at most asked about (which stay), never "nothing is
   // filed", and never put on the only stay
@@ -154,12 +163,15 @@ const cardMsg = re => app.db.messages.filter(m => m.kind === 'card' && m.body &&
 async function photo(name, ...replies) { script.push(...replies); const n = app.log.intake.length; await app.attach(pdf(name)); await app.until(() => app.log.intake.length > n, 'the photo to reach the Worker'); await app.idle(); await sleep(60); }
 async function tap(re) { const n = app.log.intake.length; app.click(await chip(re)); await app.until(() => app.log.intake.length > n, 'the answer to reach the Worker'); await app.idle(); await sleep(60); }
 async function confirm(re) { const c = await app.until(() => cardOf(re), 'the card ' + re); app.click(app.cardButton(c, /^Confirm/)); await sleep(250); }
+// rule A (December 2026): a line the model labels Deposit is asked "Is the X € rent, or the security deposit?"; he taps Rent
+async function rent(n) { await app.until(() => app.bubbles().slice(-1).some(b => new RegExp('Is the ' + n + ' € rent, or the security deposit\\?').test(b)) && chips().includes('Rent'), 'rent or security deposit for ' + n); await tap(/^Rent$/); }
 const sPay = (f, s) => ({ kind: 'record_payment', summary: s, fields: Object.assign({ method: 'transfer', payment_label: 'Deposit' }, f) });
 const sRec = (kind, fields, more) => rec(kind, fields, Object.assign({ confidence: 0.95 }, more || {}));
 
 test('d1 on the screen: John\'s and Mary\'s 25,000 of one statement are both written; a second one beside a line typed in is warned, asked once, written', async () => {
   await photo('statement-smith.pdf', sRec('record_payment', { booking_id: 'b-smith', guest_name: 'SMITH JOHN', amount: 25000, date: daysAgo(1), method: 'transfer', payment_label: 'Deposit', reference: 'RESERVA SMITH VILLA BLAU' }, { reply: 'Two transfers received.', summary: 'Smith John 25.000', extra_proposals: [
     sPay({ booking_id: 'b-smith', guest_name: 'SMITH MARY', amount: 25000, date: daysAgo(1), reference: 'RESERVA SMITH VILLA BLAU' }, 'Smith Mary 25.000')] }));
+  await rent('25,000'); await rent('25,000');   // (rule A: both lines are labelled Deposit)
   await app.until(() => cardOf(/SMITH JOHN/) && cardOf(/SMITH MARY/), 'both cards');
   assert.ok(!app.cards().some(c => /already on this stay/.test(c.textContent)), 'no warning on two lines of one statement');
   await confirm(/SMITH JOHN/);
@@ -173,6 +185,7 @@ test('d1 on the screen: John\'s and Mary\'s 25,000 of one statement are both wri
   await sleep(2700);
   // Mary Jones's advice; the Joneses' first 25,000 of the same day was typed in: her card says it, Confirm asks once, then writes
   await photo('advice-jones.pdf', sRec('record_payment', { booking_id: 'b-jones', guest_name: 'JONES MARY', amount: 25000, date: daysAgo(1), method: 'transfer', payment_label: 'Deposit', reference: 'JONES 2/2' }, { summary: 'Mary Jones 25.000' }));
+  await rent('25,000');
   const c = await app.until(() => cardOf(/JONES MARY/), 'her card');
   assert.match(c.textContent, /A 25,000 € payment on .* is already on this stay\. Is this a second one\?/);
   await confirm(/JONES MARY/);
@@ -194,7 +207,9 @@ test('d2 on the screen: confirming or discarding a ready card never drops the op
   const before = { smith: paysOf('b-smith').length, rossi: paysOf('b-rossi').length };
   await photo('statement-5.pdf', statement5('Five transfers received.'));
   await tap(/^No stay$/);
+  await rent('45,000');   // (rule A: Weber's, Smith's, Brown's and Keller's lines are labelled Deposit)
   await tap(/^Sol$/);
+  await rent('20,000');
   // Weber's card, the two ready lines, and Brown's question with its buttons
   await app.until(() => cardOf(/WEBER KLAUS/) && cardOf(/SMITH JOHN/) && cardOf(/ROSSI MARIO/), 'the cards of lines 1, 2 and 4');
   await app.until(() => app.bubbles().some(b => /BROWN ROBERT.*Which stay\?/.test(b)) && chips().includes('No stay'), 'Brown\'s question');
@@ -209,6 +224,7 @@ test('d2 on the screen: confirming or discarding a ready card never drops the op
   await app.send('No stay'); await app.until(() => app.log.intake.length > n, 'the typed answer to reach the Worker'); await app.idle(); await sleep(60);
   const sent = app.log.intake[app.log.intake.length - 1];
   assert.deepEqual([sent.state && sent.state.field, sent.state && sent.state.draft && sent.state.draft.guest_name, sent.docId], ['booking_id', 'BROWN ROBERT', photoId], JSON.stringify(sent.state));
+  await rent('30,000');
   const brown = await app.until(() => cardOf(/BROWN ROBERT/), 'Brown\'s card');
   assert.equal(cardMsg(/BROWN ROBERT/).body.photoMsgId, photoId, 'Brown\'s card keeps the photo');
   // Keller's question is next; he confirms Weber's card first: its buttons still work
@@ -216,6 +232,7 @@ test('d2 on the screen: confirming or discarding a ready card never drops the op
   await confirm(/WEBER KLAUS/);
   await app.until(() => app.db.bookings.some(b => b.source === 'income' && b.guest_name === 'WEBER KLAUS'), 'Weber written');
   await tap(/^No stay$/);
+  await rent('7,000');
   const keller = await app.until(() => cardOf(/KELLER HANS/), 'Keller\'s card');
   assert.equal(cardMsg(/KELLER HANS/).body.photoMsgId, photoId, 'Keller\'s card keeps the photo');
   await sleep(2700);
@@ -240,16 +257,22 @@ test('d3 on the screen: a second photo while lines of the first still wait shows
   await photo('invoice.pdf', sRec('create_expense', { vendor: 'Piscinas Ibiza SL', invoice_number: 'F-2026/240', date: daysAgo(2), amount: 605, net: 500, vat: 105, vat_pct: 21, category: 'pool', method: 'transfer', house_id: HOUSE }, { summary: 'Piscinas Ibiza 605 €' }));
   const p2 = photoIds().slice(-1)[0];
   assert.notEqual(p1, p2);
-  // lines 2 and 3 are cards now, with page 1; he is told; the invoice is a card with page 2; line 1 is asked again, last
+  // line 3 is a card now, with page 1; he is told; the invoice is a card with page 2; line 1 is asked again, last. (Rule A:
+  // line 2 is labelled Deposit, so it is asked rent or security deposit after line 1: it is no card yet.)
   await app.until(() => cardOf(/Piscinas Ibiza/), 'the invoice card');
-  assert.deepEqual([cardMsg(/SMITH JOHN/).body.photoMsgId, cardMsg(/ROSSI MARIO/).body.photoMsgId, cardMsg(/Piscinas/).body.photoMsgId], [p1, p1, p2]);
+  assert.deepEqual([cardMsg(/ROSSI MARIO/).body.photoMsgId, cardMsg(/Piscinas/).body.photoMsgId], [p1, p2]);
+  assert.ok(!cardMsg(/SMITH JOHN/), 'line 2 is still to ask');
   assert.ok(app.bubbles().some(b => /^The finished records of the earlier document are above, to confirm\. The open question of the earlier document is kept: it comes back after this one\.$/.test(b)), 'he is told');
   assert.match(app.bubbles().slice(-1)[0], /^Back to the earlier document\.\s*[\s\S]*WEBER ANNA[\s\S]*Which stay\?/);
   assert.ok(chips().includes('No stay'), JSON.stringify(chips()));
   await tap(/^No stay$/);
+  await rent('15,000');
   await tap(/^Roca$/);
   await app.until(() => cardOf(/WEBER ANNA/), 'line 1\'s card');
   assert.equal(cardMsg(/WEBER ANNA/).body.photoMsgId, p1, 'line 1 keeps page 1');
+  await rent('12,000');
+  await app.until(() => cardOf(/SMITH JOHN/), 'line 2\'s card');
+  assert.equal(cardMsg(/SMITH JOHN/).body.photoMsgId, p1, 'line 2 keeps page 1');
   assert.equal(app.db.expenses.length, 0, 'nothing written before Confirm');
   for (const re of [/SMITH JOHN/, /ROSSI MARIO/, /Piscinas Ibiza/, /WEBER ANNA/]) { const c = app.cards().filter(x => re.test(x.textContent)).pop(); app.click(app.cardButton(c, /^Confirm/)); await sleep(2900); }
   await app.until(() => app.db.expenses.length === 1 && paysOf('b-smith').length === before.smith + 1 && paysOf('b-rossi').length === before.rossi + 1 && app.db.bookings.filter(b => b.source === 'income').length === before.income + 1, 'four records written');

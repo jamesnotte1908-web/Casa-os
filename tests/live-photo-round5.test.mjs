@@ -60,6 +60,10 @@ const noModel = () => { throw new Error('the model was called for a tapped answe
 // a stay with one 25,000 line received on 2 December, written from a document (its payer and reference kept)
 const stayWith = (id, guest, line) => [wS(id, guest, 'Blau', '2027-07-03', '2027-07-17', { payments: [Object.assign({ id: 'p1', label: 'Deposit', amount: 25000, received: '2026-12-02', due: '2026-12-02' }, line)] })];
 const pay = (f, more) => rec('record_payment', Object.assign({ amount: 25000, date: '2026-12-02', method: 'transfer', payment_label: 'Deposit' }, f), more);
+// Rule A (December 2026): money the model labels Deposit is asked "Is the X € rent, or the security deposit?" with its two
+// buttons and its record kept, once nothing else is asked. He taps Rent: the card is what it was before.
+const kindAsked = r => { assert.deepEqual([r.proposal.kind, r.proposal.done, r.proposal.question && r.proposal.question.field, (r.proposal.question && r.proposal.question.options || []).map(o => o.id)], ['record_payment', false, 'money_kind', ['__rent', '__security']], 'asked rent or security deposit: ' + JSON.stringify(r.proposal)); return r; };
+const tapRent = (r, o) => { kindAsked(r); return turn(noModel, Object.assign({}, o || {}, { text: 'Answer to "' + r.proposal.question.text + '" (money_kind): Rent', state: r.state, tapped: { field: 'money_kind', value: '__rent' } })); };
 const asked = r => [r.proposal.kind, r.proposal.question && r.proposal.question.field, (r.proposal.question && r.proposal.question.options || []).map(o => o.label)];
 
 test('e1 (Worker): one transfer photographed from two documents is asked, whatever the spelling of the payer; two people are two payments', async () => {
@@ -80,12 +84,13 @@ test('e1 (Worker): one transfer photographed from two documents is asked, whatev
     const r = await turn(pay({ booking_id: 'b-g', guest_name: c.p2, reference: c.r2, date: c.d2 }), { bookings: stays, ctx: c.lang ? { language: c.lang } : {} });
     assert.deepEqual(asked(r), ['record_payment', 'dup_check', c.lang ? ['La même', 'Un autre paiement'] : ['The same one', 'Another payment']], c.p2 + ': ' + JSON.stringify(r.proposal));
     assert.ok(!r.proposals.some(p => p.done && p.kind === 'record_payment'), 'no card before he answers: ' + JSON.stringify(r.proposals));
-    // "Another payment": its card
-    const another = await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: r.state, tapped: { field: 'dup_check', value: '__another' }, bookings: stays });
+    // "Another payment": its card (rule A: after rent or security deposit is asked; he taps Rent)
+    const another = await tapRent(await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: r.state, tapped: { field: 'dup_check', value: '__another' }, bookings: stays }), { bookings: stays });
     assert.deepEqual([another.proposal.kind, another.proposal.fields.amount, another.proposal.fields.another_ok, another.proposal.done], ['record_payment', 25000, true, true], JSON.stringify(another.proposal));
   }
   // John's 25,000 is on the stay; Mary's advice with another reference: her card, nothing asked (control)
-  const mary = await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH MARY', reference: 'RESERVA SMITH 2/2' }), { bookings: stayWith('b-smith', 'Smith family', { payer: 'SMITH JOHN', reference: 'RESERVA SMITH VILLA BLAU' }) });
+  const maryStays = stayWith('b-smith', 'Smith family', { payer: 'SMITH JOHN', reference: 'RESERVA SMITH VILLA BLAU' });
+  const mary = await tapRent(await turn(pay({ booking_id: 'b-smith', guest_name: 'SMITH MARY', reference: 'RESERVA SMITH 2/2' }), { bookings: maryStays }), { bookings: maryStays });
   assert.deepEqual([mary.proposal.kind, mary.proposal.done, mary.proposal.question || null, mary.proposal.unresolved], ['record_payment', true, null, []], JSON.stringify(mary.proposal));
   // the same, at Confirm: the line of one document against the other's (assistant/payments.js paymentTwin, used by site/chat.js)
   const lines = [{ id: 'p1', amount: 2500000, received: '2026-12-02', payer: 'Hans-Peter Müller', reference: 'Villa Blau Anzahlung', doc: 'photo-1' }];
@@ -100,7 +105,7 @@ test('e2 (Worker): a second transfer of the same amount, payer and concept on th
   assert.deepEqual(asked(r), ['record_payment', 'dup_check', ['The same one', 'Another payment']], JSON.stringify(r.proposals));
   assert.equal(r.proposal.question.text, 'The stay of Smith family already has 25,000 € received on 2 December, from the same payer with the same reference. Is this that payment, or another one?');
   assert.doesNotMatch(JSON.stringify(r.proposals), /already recorded|nothing new to file/i);
-  const another = await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: r.state, tapped: { field: 'dup_check', value: '__another' }, bookings: stays });
+  const another = await tapRent(await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): Another payment', state: r.state, tapped: { field: 'dup_check', value: '__another' }, bookings: stays }), { bookings: stays });
   assert.deepEqual([another.proposal.kind, another.proposal.fields.booking_id, another.proposal.fields.amount, another.proposal.fields.another_ok, another.proposal.done], ['record_payment', 'b-smith', 25000, true, true], JSON.stringify(another.proposal));
   const same = await turn(noModel, { text: 'Answer to "Is this that payment, or another one?" (dup_check): The same one', state: r.state, tapped: { field: 'dup_check', value: '__same' }, bookings: stays });
   assert.deepEqual([same.proposals.map(x => x.kind), same.proposal.reply], [['answer'], 'Then nothing new is filed.'], JSON.stringify(same.proposals));
@@ -135,6 +140,8 @@ const income = re => app.db.bookings.filter(b => !b.deleted_at && b.source === '
 async function photo(name, ...replies) { script.push(...replies); const n = app.log.intake.length; await app.attach(pdf(name)); await app.until(() => app.log.intake.length > n, 'the photo to reach the Worker'); await app.idle(); await sleep(60); }
 async function tap(re) { const n = app.log.intake.length; app.click(await chip(re)); await app.until(() => app.log.intake.length > n, 'the answer to reach the Worker'); await app.idle(); await sleep(60); }
 async function confirmCard(c) { app.click(app.cardButton(c, /^Confirm/)); await sleep(300); }
+// rule A (December 2026): a line the model labels Deposit is asked "Is the X € rent, or the security deposit?"; he taps Rent
+async function rent(n) { await app.until(() => app.bubbles().slice(-1).some(b => new RegExp('Is the ' + n + ' € rent, or the security deposit\\?').test(b)) && chips().includes('Rent'), 'rent or security deposit for ' + n); await tap(/^Rent$/); }
 async function pill(label) { app.click(await app.until(() => app.byText('.pills .pill', new RegExp('^' + label + '$')), 'the ' + label + ' chat')); await app.idle(); await sleep(150); }
 const sPay = (f, s) => ({ kind: 'record_payment', summary: s, fields: Object.assign({ method: 'transfer', payment_label: 'Deposit' }, f) });
 const sRec = (kind, fields, more) => rec(kind, fields, Object.assign({ confidence: 0.95 }, more || {}));
@@ -152,6 +159,7 @@ test('e4 on the screen: a Discard in All villas keeps the Roca chat\'s open ques
   await pill('Roca');
   await app.until(() => chips().includes('No stay'), 'Weber\'s question still has its buttons');
   await tap(/^No stay$/);
+  await rent('45,000'); await rent('20,000');   // (rule A: Weber's and Smith's lines are labelled Deposit)
   await app.until(() => cardOf(/WEBER KLAUS/) && cardOf(/SMITH JOHN/) && cardOf(/ROSSI MARIO/), 'Weber\'s card and the two waiting lines');
   assert.equal(app.db.expenses.length, 0, 'nothing written');
 });
@@ -165,14 +173,17 @@ test('e3 on the screen: the same page photographed again while its first line is
   await photo('statement-blurry.pdf', statement());
   await app.until(() => app.bubbles().some(b => /KELLER ANNA.*Which stay\?/.test(b)), 'the question of line 1');
   await photo('statement-sharp.pdf', statement());
-  for (let i = 0; i < 6 && chips().length; i++) { if (chips().includes('No stay')) await tap(/^No stay$/); else if (chips().includes('Sol')) await tap(/^Sol$/); else break; }
+  // (rule A: Keller's and Smith's lines are labelled Deposit: each is asked rent or security deposit; he taps Rent)
+  for (let i = 0; i < 10 && chips().length; i++) { if (chips().includes('No stay')) await tap(/^No stay$/); else if (chips().includes('Rent')) await tap(/^Rent$/); else if (chips().includes('Sol')) await tap(/^Sol$/); else break; }
   // the line put aside is the same as the newer photo's: not asked again, and he is told
   assert.ok(!app.bubbles().some(b => /Back to the earlier document/.test(b)), JSON.stringify(app.bubbles().slice(-3)));
-  assert.ok(app.bubbles().some(b => /^Also on the newer photo, so not asked again: KELLER ANNA €45\.000\.$/.test(b)), JSON.stringify(app.bubbles().slice(-3)));
+  // (rule A: Smith's line, labelled Deposit, was still to ask too: it is put aside with Keller's, and not asked again)
+  assert.ok(app.bubbles().some(b => /^Also on the newer photo, so not asked again: SMITH JOHN €21\.000, KELLER ANNA €45\.000\.$/.test(b)), JSON.stringify(app.bubbles().slice(-3)));
   assert.equal(cardsOf(/KELLER ANNA/).length, 1, 'one card for Keller\'s line');
-  // the newer photo's Smith and Rossi cards say that a card of the earlier photo is the same (the earlier ones do not)
+  assert.equal(cardsOf(/SMITH JOHN/).filter(c => /21000/.test(c.textContent)).length, 1, 'one card for Smith\'s line');
+  // the newer photo's Rossi card says that a card of the earlier photo is the same (the earlier one does not)
   const NOTE = /A card from an earlier photo has the same amount, day and name\. If it is the same one, confirm only one of them\./;
-  for (const re of [/SMITH JOHN/, /ROSSI MARIO/]) { const cs = cardsOf(re).filter(c => /21000|59000/.test(c.textContent)); assert.equal(cs.length, 2, String(re)); assert.ok(!NOTE.test(cs[0].textContent) && NOTE.test(cs[1].textContent), cs.map(c => c.textContent).join(' | ')); }
+  for (const re of [/ROSSI MARIO/]) { const cs = cardsOf(re).filter(c => /21000|59000/.test(c.textContent)); assert.equal(cs.length, 2, String(re)); assert.ok(!NOTE.test(cs[0].textContent) && NOTE.test(cs[1].textContent), cs.map(c => c.textContent).join(' | ')); }
   for (const c of app.cards().filter(x => /KELLER ANNA|SMITH JOHN|ROSSI MARIO/.test(x.textContent) && /21000|59000|45000/.test(x.textContent))) { if (app.cardButton(c, /^Confirm/)) await confirmCard(c); }
   await app.until(() => income(/KELLER ANNA/).length === 1 && paysOf('b-smith').length === before.smith + 1 && paysOf('b-rossi').length === before.rossi + 1, 'Keller, Smith and Rossi written once');
   await sleep(300);
@@ -180,7 +191,7 @@ test('e3 on the screen: the same page photographed again while its first line is
   assert.deepEqual([paysOf('b-smith').length, paysOf('b-rossi').length], [before.smith + 1, before.rossi + 1], 'the second Smith and Rossi cards are asked at Confirm, not written');
   // a line of no stay read off another document that is the same money: asked once at Confirm, written only at the second tap
   await photo('advice-keller.pdf', sRec('record_payment', { guest_name: 'Anna Keller', amount: 45000, date: daysAgo(1), method: 'transfer', payment_label: 'Deposit', reference: 'Anzahlung Ibiza Villa' }, { summary: 'Anna Keller 45.000' }));
-  for (let i = 0; i < 4 && chips().length; i++) { if (chips().includes('No stay')) await tap(/^No stay$/); else if (chips().includes('Sol')) await tap(/^Sol$/); else break; }
+  for (let i = 0; i < 6 && chips().length; i++) { if (chips().includes('No stay')) await tap(/^No stay$/); else if (chips().includes('Rent')) await tap(/^Rent$/); else if (chips().includes('Sol')) await tap(/^Sol$/); else break; }
   const k2 = await app.until(() => cardOf(/Anna Keller/), 'the card of the advice');
   await confirmCard(k2);
   await app.until(() => app.bubbles().some(b => /^Money of no stay is already recorded: €45\.000 from KELLER ANNA, received on .*If this is another payment, tap Confirm again\. Nothing was written yet\.$/.test(b)), 'asked once');
@@ -193,9 +204,12 @@ test('e3 on the screen: the same page photographed again while its first line is
 test('e1 on the screen: the same transfer on two cards from two documents, spelled two ways: Confirm asks before the second is written', async () => {
   await pill('All villas');
   await photo('guest-confirmation.pdf', sRec('record_payment', { booking_id: 'b-muller', guest_name: 'Hans-Peter Müller', amount: 25000, date: daysAgo(1), method: 'transfer', payment_label: 'Deposit', reference: 'Villa Sol Anzahlung' }, { summary: 'Hans-Peter Müller 25.000' }));
+  await rent('25,000');   // (rule A: labelled Deposit: asked rent or security deposit; he taps Rent before the next photo)
+  await app.until(() => cardOf(/Hans-Peter Müller/), 'the first card');
   await photo('bank-statement.pdf', sRec('record_payment', { booking_id: 'b-muller', guest_name: 'MUELLER HANS PETER', amount: 25000, date: daysAgo(1), method: 'transfer', payment_label: 'Deposit', reference: 'TRANSF SEPA VILLA SOL ANZAHLUNG' }, { summary: 'MUELLER HANS PETER 25.000' }));
-  // the bank's spelling is not the name on the stay: "Which stay?", and he taps it
-  if (chips().some(x => /^Müller family · /.test(x))) await tap(/^Müller family · /);
+  // the bank's spelling is not the name on the stay: "Which stay?", and he taps it (rule A: both are labelled Deposit, so
+  // each is asked rent or security deposit; he taps Rent)
+  for (let i = 0; i < 6 && chips().length; i++) { if (chips().some(x => /^Müller family · /.test(x))) await tap(/^Müller family · /); else if (chips().includes('Rent')) await tap(/^Rent$/); else break; }
   const a =await app.until(() => cardOf(/Hans-Peter Müller/), 'the first card');
   const b = await app.until(() => cardOf(/MUELLER HANS PETER/), 'the second card');
   await confirmCard(a);

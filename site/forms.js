@@ -1,20 +1,20 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?vbzp75xsp3';
-import { DefaultTasksSettings } from './ops.js?vbzp75xsp3';
+import { html } from './h.js?vi38wixqar';
+import { DefaultTasksSettings } from './ops.js?vi38wixqar';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vbzp75xsp3';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vbzp75xsp3';
-import { t, getLang, setLang } from './i18n.js?vbzp75xsp3';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vbzp75xsp3';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today } from './lib.js?vi38wixqar';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vi38wixqar';
+import { t, getLang, setLang } from './i18n.js?vi38wixqar';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vi38wixqar';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?vbzp75xsp3';
-import * as db from './db.js?vbzp75xsp3';
-import { DepositSection } from './deposit-ui.js?vbzp75xsp3';
-import { depositsOn } from './deposits.js?vbzp75xsp3';
+import { applyTheme } from './theme.js?vi38wixqar';
+import * as db from './db.js?vi38wixqar';
+import { DepositSection } from './deposit-ui.js?vi38wixqar';
+import { depositsOn } from './deposits.js?vi38wixqar';
 // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
 import { markLineReceived } from './assistant/payments.js';
-import { runningVersion } from './update.js?vbzp75xsp3';
-import { shrinkImage } from './ai.js?vbzp75xsp3';
+import { runningVersion } from './update.js?vi38wixqar';
+import { shrinkImage } from './ai.js?vi38wixqar';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 

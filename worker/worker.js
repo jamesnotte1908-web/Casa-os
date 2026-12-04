@@ -11,7 +11,7 @@
 //   SUPABASE_URL · SUPABASE_ANON_KEY (Secret) · ALLOWED_ORIGINS (Text, comma separated, no spaces)
 //   GEMINI_PRICE_IN · GEMINI_PRICE_OUT (Text, optional: US dollars per million tokens, used for the monthly cap; default 0.30 and 2.50)
 // Binding (wrangler.jsonc): AI_LIMITER, the burst limit per person.
-import { CATEGORIES, OPS_STATUS, SOURCES, PREF_KEYS, KINDS, RECORD_KINDS, fold, LANG, S, buildContext, resolve, resolveInThread, stripLabel, idleState, interpret, has, contactAnswer, finalize, applyAnswer, summarize, detectContact, forKind, depositFold, requiredFor, namesOther } from '../site/assistant-core.js';
+import { CATEGORIES, OPS_STATUS, SOURCES, PREF_KEYS, KINDS, RECORD_KINDS, fold, LANG, S, buildContext, resolve, resolveInThread, stripLabel, idleState, interpret, has, contactAnswer, finalize, applyAnswer, summarize, detectContact, forKind, depositFold, requiredFor, namesOther, kindFold, kindQuestion, sideStay, noSavedClaim } from '../site/assistant-core.js';
 import { stripFences, parseLoose, normalise } from './src/normalise.js';
 import { lineSource } from '../site/assistant/payments.js';
 import { handleChat } from './src/chat.js';
@@ -519,8 +519,14 @@ function settleQueue(proposal, nextState, extra, waiting) {
   np.reply = [said, before, np.question.text].filter(Boolean).join(' ');
   np.from_queue = true;
   const nst = Object.assign({}, next.state || { mode: 'gathering', kind: np.kind, draft: np.fields, asked: [q.field], skipped: [], field: q.field, questions: 1, doc: true }, { lastQuestion: np.question.text });
-  delete nst.pending; if (later.length > 1) nst.pending = later.slice(1);
-  return { proposal: np, state: nst, extra: (RECORD_KINDS.includes(proposal.kind) ? [proposal] : []).concat(ready) };
+  delete nst.pending; delete nst.card; if (later.length > 1) nst.pending = later.slice(1);
+  // the card shown while the next record is asked about stays the open card (state.card, its card marked open_card): a
+  // correction of it replaces it, and the question is asked again after it. "The rent is 65,000, not 60,000", typed while
+  // the Garcias' 25,000 was asked "rent, or the security deposit?", became a second booking beside the waiting one and the
+  // 25,000 was lost (check of round 6, December 2026).
+  const main = RECORD_KINDS.includes(proposal.kind) ? Object.assign({}, proposal, { open_card: true }) : null;
+  if (main && st && st.mode === 'confirming') nst.card = { kind: main.kind, draft: main.fields, asked: Array.isArray(st.asked) ? st.asked : [], skipped: Array.isArray(st.skipped) ? st.skipped : [], doc: !!st.doc };
+  return { proposal: np, state: nst, extra: (main ? [main] : []).concat(ready) };
 }
 async function handleIntake(env, req, user, ectx, body, early) {
   // legacy protocol adapter: the pre-rebuild site sends a pre-shaped "context" + draft/answerField; rebuild raw + state from it
@@ -582,6 +588,16 @@ async function handleIntake(env, req, user, ectx, body, early) {
     return ({ proposal: out.proposal, proposals: [out.proposal].concat(out.extra), state: out.state, usage: Object.assign({ model: 'merge', input: 0, output: 0 }, usage || {}, { latency_ms: Date.now() - started }), core: CORE_ID });
   };
   const answerOnly = reply => respond({ kind: 'answer', reply, summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, state.mode === 'idle' ? idleState() : state);
+  // a record asked again keeps what it was: read off a document, for a new booking's stay (and its key), or its stay
+  // still to be picked at Confirm
+  const askedAgain = (p, st) => Object.assign(p, st.doc ? { document: true } : {}, st.forNewStay ? { for_new_stay: true } : {}, st.pick_stay ? { pick_stay: true } : {}, typeof st.new_stay_key === 'string' ? { new_stay_key: st.new_stay_key } : {}, Array.isArray(st.new_stays) && st.new_stays.length ? { new_stays: st.new_stays } : {}, st.new_stay_picked ? { new_stay_picked: true } : {}, st.revising ? { revises_open_card: true } : {});
+  // Rule A: "Is the X € rent, or the security deposit?" asked again, with its two buttons, everything read so far kept
+  // (the records waiting with it, the card shown beside it). draft: the money corrected ("no, it was 20,000").
+  const kindReask = (usage0, say, draft) => {
+    const st = Object.assign({}, state, draft ? { draft } : {}, { mode: 'gathering' }), q = kindQuestion(st, ctx);
+    Object.assign(st, { field: 'money_kind', lastQuestion: q.text, asked: (state.asked || []).filter(f => f !== 'money_kind').concat(['money_kind']) });
+    return respond(askedAgain({ kind: state.kind, reply: [say, q.text].filter(Boolean).join(' '), summary: summarize(state.kind, st.draft, ctx), done: false, confidence: 0.9, question: q, fields: st.draft, field_sources: [], unresolved: [] }, st), st, usage0);
+  };
 
   // 1. deterministic paths — ONLY a tapped chip, or a short typed value that parses for the open field. Everything else is the model's call.
   const tapped = body.tapped || null;
@@ -591,7 +607,7 @@ async function handleIntake(env, req, user, ectx, body, early) {
     if (ap) {
       // "Not yet" to "Has it arrived?": a sentence, nothing filed; the other records of the document still come
       if (ap.say) return respond({ kind: 'answer', reply: ap.say, summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, idleState());
-      if (ap.ask) { const st = Object.assign({}, ap.state, { field: ap.ask.field, lastQuestion: ap.ask.text }); return respond({ kind: state.kind, reply: ap.ask.text, summary: summarize(state.kind, st.draft, ctx), done: false, confidence: 0.9, question: ap.ask, fields: st.draft, field_sources: [], unresolved: [] }, st); }
+      if (ap.ask) { const st = Object.assign({}, ap.state, { field: ap.ask.field, lastQuestion: ap.ask.text }); return respond(askedAgain({ kind: state.kind, reply: ap.ask.text, summary: summarize(state.kind, st.draft, ctx), done: false, confidence: 0.9, question: ap.ask, fields: st.draft, field_sources: [], unresolved: [] }, st), st); }
       const fin = finalize({ kind: ap.state.kind, reply: '', fields: {}, field_sources: [] }, ap.state, ctx, thread, { docId });
       if (!fin.proposal.summary) fin.proposal.summary = summarize(fin.proposal.kind, fin.proposal.fields, ctx);
       fin.proposal.field_sources = Object.keys(fin.proposal.fields).filter(k => fin.proposal.fields[k] != null).map(k => ({ field: k, source: 'explicit' }));
@@ -622,6 +638,44 @@ async function handleIntake(env, req, user, ectx, body, early) {
     }
   }
   if (intent.intent === 'discard') return respond({ kind: 'answer', reply: LANG(lang) === 'fr' ? 'D’accord, j’abandonne.' : LANG(lang) === 'es' ? 'Vale, lo dejo.' : 'OK — dropped it.', summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, idleState());
+  // Rule A: the app's open question was about a stay's security deposit (its "Which stay?", "How much arrived?", "Why was
+  // part of it kept?", or "rent, or the security deposit?"): money he gives now for that stay (or for a stay not yet
+  // known) is asked rent or security deposit, never filed as rent.
+  // A security deposit the model read that rule A asks "rent, or the security deposit?" (state.kind_dep: a slip printing
+  // SECURITY DEPOSIT, FIANZA, CAUTION...) is a security deposit for these questions until he answers. (Money the model read
+  // as a payment labelled Deposit is not: his typed answer to its "Which stay?" goes to the model as before.)
+  const depMoney = state.kind === 'security_deposit' || (state.kind === 'record_payment' && !!state.kind_dep);
+  const depositAsk = state.mode === 'gathering' && state.field && state.draft && (depMoney || state.field === 'money_kind') ? { booking_id: state.draft.booking_id || null } : null;
+  // Rule B: a typed reply to a deposit's "Which stay?" that is more than a stay's name (interpret) is a new message,
+  // processed as any other, and the deposit's "Which stay?" is asked again after it. A stay the model fills in for it that
+  // his words do not name is not taken (ownStay). "The Smiths, 24,985 arrived — the bank took 15" became a finished rent
+  // card on the Smiths' stay and the deposit was lost (December 2026).
+  let ownStay = false;
+  // The same for a security deposit the model read that is still to be asked rent or security deposit: a photographed
+  // "SECURITY DEPOSIT" slip of no stay, and his typed "The Rossis paid their balance, 50,000" took its place and the slip
+  // was lost (check of round 6).
+  if (!tapped && intent.newMessage && state.mode === 'gathering' && depMoney && state.field === 'booking_id' && state.draft) {
+    const K = state.kind;
+    const st0 = Object.assign({}, state, { field: null, pending: undefined, dep_pending: undefined, revising: undefined, asked: (state.asked || []).filter(f => f !== 'booking_id') });
+    const lastAt = thread.map(m => m.role).lastIndexOf('user'), before = lastAt >= 0 ? thread.slice(0, lastAt) : thread;
+    let again = finalize({ kind: K, reply: '', fields: {}, field_sources: [] }, st0, ctx, before, { docId });
+    if (!(again.proposal.kind === K && !again.proposal.done && again.proposal.question && again.proposal.question.field === 'booking_id')) {
+      // (never a deposit put on a stay he did not tap: the question as it was asked)
+      const opt = K === 'security_deposit' ? (requiredFor(K, state.draft, ctx).find(r => r[0] === 'booking_id') || [null, null, () => []])[2]() : (ctx.stays || []).slice(0, 3).map(s => ({ id: s.id, label: s.label + ' · ' + s.house }));
+      const q = { field: 'booking_id', text: S(lang, 'which_stay'), options: opt };
+      again = { proposal: { kind: K, reply: q.text, summary: '', done: false, confidence: 0.9, question: q, fields: Object.assign({}, state.draft, { booking_id: null }), field_sources: [], unresolved: [] }, state: Object.assign({}, st0, { mode: 'gathering', field: 'booking_id', asked: st0.asked.concat(['booking_id']), lastQuestion: q.text }) };
+    }
+    if (!again.proposal.summary) again.proposal.summary = summarize(K, again.proposal.fields, ctx);
+    if (state.doc) again.state.doc = true;
+    delete again.state.pending;
+    state = Object.assign(idleState(), { pending: [{ proposal: again.proposal, state: again.state }].concat(Array.isArray(state.pending) ? state.pending : []) });
+    ownStay = true;
+  }
+  // Rule A: his typed reply to "Is the X € rent, or the security deposit?" that code could not read as one of the two
+  // (interpret: kindSaid). The model's reading never decides it: the same question again, or (a record of his own, money
+  // of another family or another figure) its own record and the question after it (kindFold). "Yes, the security
+  // deposit" went through as rent (check of round 7, December 2026).
+  const kindOpen = !tapped && intent.intent === 'model' && !!intent.kindOpen && state.mode === 'gathering' && state.field === 'money_kind' && !!state.draft;
   // 2. model call
   // Fix 17: the photo belongs to the LAST user message (the photo message). It used to be attached to the first of the last twelve.
   let photoAt = -1; for (let i = thread.length - 1; i >= 0; i--) if (thread[i].role !== 'assistant') { photoAt = i; break; }
@@ -629,6 +683,7 @@ async function handleIntake(env, req, user, ectx, body, early) {
   const contents = thread.map((m, i) => { const parts = [{ text: m.text || (hasPhoto && i === photoAt ? '(photo)' : '') }]; if (hasPhoto && i === photoAt) parts.unshift({ inlineData: { mimeType: body.image.mime || 'image/jpeg', data: body.image.data } }); return { role: m.role === 'assistant' ? 'model' : 'user', parts }; });
   if (hasPhoto && photoAt < 0) contents.push({ role: 'user', parts: [{ inlineData: { mimeType: body.image.mime || 'image/jpeg', data: body.image.data } }, { text: '(photo)' }] });
   if (state.mode !== 'idle' && state.draft) contents.push({ role: 'user', parts: [{ text: '[STATE] ' + (state.mode === 'gathering' ? 'You asked "' + (state.lastQuestion || state.field) + '" (field ' + state.field + ') for a ' + state.kind + '. ' : 'A ' + state.kind + ' card is open for confirmation. ') + 'Draft so far: ' + JSON.stringify(state.draft) + '. Decide what the last message IS: (a) the answer to that question → return the complete ' + state.kind + ' with that field filled; (b) small talk or a greeting → kind chat, one friendly line, do not touch the draft; (c) a question about his data → kind answer; (d) a correction to the draft → the complete draft with the change and revises_draft=true; (e) a completely new record, also of the same kind (a second expense, another booking) → that new record alone with revises_draft=false, the open card stays as it is. Never treat a greeting, a question or chit-chat as a field value. If the last message is not about this draft, ignore the draft completely — do not mention it, do not remind him of it.' }] });
+  if (state.mode === 'gathering' && state.card && state.card.kind && state.card.draft) contents.push({ role: 'user', parts: [{ text: '[STATE] A ' + state.card.kind + ' card read with it is also open for confirmation. Its draft: ' + JSON.stringify(state.card.draft) + '. A correction to THAT card → the complete ' + state.card.kind + ' with the change and revises_draft=true.' }] });
   if (body.__pinField) contents.push({ role: 'user', parts: [{ text: '[STATE] The last message is the value for the field "' + body.__pinField + '". Put it there (tidied), keep everything else.' }] });
   const instructions = systemPrompt(ctx) + '\n\nAlways call the file_record tool exactly once with the complete proposal. Omit null/unknown fields. Omit "question" when nothing required is missing.';
   const out = await claude(env, { system: instructions, contents, maxTokens: body.image && body.image.data ? 3000 : 2200 });
@@ -651,6 +706,8 @@ async function handleIntake(env, req, user, ectx, body, early) {
     const saved1 = await saveAsMemory(sentence, cand);
     if (saved1 && saved1.length) return respond({ kind: 'answer', reply: (LANG(lang) === 'fr' ? 'Noté : ' : LANG(lang) === 'es' ? 'Anotado: ' : 'Got it — remembered: ') + sentence, summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [], memories: saved1.filter(r => r.text) }, idleState(), usage);
   }
+  // (a question about his data is answered, and the question is asked again after it; small talk, the question again)
+  if (kindOpen && ['answer', 'chat', 'unclear'].includes(parsed.kind)) return kindReask(usage, parsed.kind === 'answer' && isQuestion ? noSavedClaim(String(parsed.reply || '').trim(), lang, state.kind) : '');
   if (['answer', 'chat', 'unclear'].includes(parsed.kind)) return respond({ kind: parsed.kind === 'chat' ? 'answer' : parsed.kind, reply: (parsed.reply && parsed.reply.trim()) || (parsed.summary && parsed.summary.trim()) || (parsed.kind === 'unclear' ? 'I only help with the villas — bookings, expenses, invoices and jobs.' : S(lang, 'small_idle')), summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, state, usage);
   if (parsed.kind === 'send_message') {
     // deterministic: content must have been given; address from record
@@ -671,9 +728,19 @@ async function handleIntake(env, req, user, ectx, body, early) {
     // became the reason; review of the fourth correction, 3 December 2026)
     if (fd && fd.own) {
       const st0 = Object.assign({}, state, { field: null, pending: Array.isArray(state.pending) ? state.pending : undefined, dep_pending: undefined, asked: (state.asked || []).filter(f => f !== state.field && f !== 'kept_or_back' && has(state.draft && state.draft[f])) });
-      const again = state.revising && state.field === 'kept_or_back' ? null : finalize({ kind: state.kind, reply: '', fields: {}, field_sources: [] }, st0, ctx, thread, {});
+      // (asked again from the messages before this one: "The Rossis paid their balance" put the open deposit on the
+      // Rossis' stay, and the deposit was lost with no question; check of the merged change, 3 December 2026)
+      const lastAt = thread.map(m => m.role).lastIndexOf('user'), before = lastAt >= 0 ? thread.slice(0, lastAt) : thread;
+      const again = state.revising && state.field === 'kept_or_back' ? null : finalize({ kind: state.kind, reply: '', fields: {}, field_sources: [] }, st0, ctx, before, {});
       if (again && !again.proposal.done && again.proposal.question) {
-        const own = finalize(parsed, idleState(), ctx, thread, { intent: 'new', document: hasPhoto }).proposal;
+        const ownF = finalize(parsed, idleState(), ctx, thread, { intent: 'new', document: hasPhoto, docId, depositAsk, side: true }), own = ownF.proposal;
+        // money of his own asked "rent, or the security deposit?" (rule A): that question first, the deposit's after it
+        if (own.question && own.question.field === 'money_kind' && ownF.state && ownF.state.mode === 'gathering') {
+          if (!own.summary || own.kind === 'record_payment') own.summary = summarize(own.kind, own.fields, ctx);
+          if (!again.proposal.summary) again.proposal.summary = summarize(again.proposal.kind, again.proposal.fields, ctx);
+          const ast = Object.assign({}, again.state); delete ast.pending;
+          return respond(own, Object.assign({}, ownF.state, { pending: [{ proposal: again.proposal, state: ast }].concat(Array.isArray(state.pending) ? state.pending : []) }), usage);
+        }
         if (own.kind === 'answer') again.proposal.reply = [own.reply, again.proposal.reply].filter(Boolean).join(' ');
         if (!again.proposal.summary) again.proposal.summary = summarize(again.proposal.kind, again.proposal.fields, ctx);
         if (state.revising) again.state.revising = true;
@@ -689,9 +756,10 @@ async function handleIntake(env, req, user, ectx, body, early) {
     // "Is the 3000 € what was kept, or what was given back?" is asked on a field of its own with its two buttons, and the
     // figure and the reason are remembered for the answer (it was asked with the open field left on "Why was part of it
     // kept?", so the answer became the reason; review of the third correction, 3 December 2026)
+    // ("How much arrived?" with the card's figure and his: the stay he named goes onto the draft with it)
     if (fd && fd.ask) {
       const q = fd.field ? { field: fd.field, text: fd.ask, options: fd.options || [] } : null;
-      const st = !q ? state : Object.assign({}, state, { mode: 'gathering', field: q.field, lastQuestion: q.text, asked: (state.asked || []).filter(f => f !== q.field).concat([q.field]), questions: (state.questions || 0) + 1, pending: Array.isArray(state.pending) && state.pending.length ? state.pending : fd.pending, dep_pending: fd.pending, revising: state.mode === 'confirming' || !!state.revising });
+      const st = !q ? state : Object.assign({}, state, fd.draft ? { draft: fd.draft } : {}, { mode: 'gathering', field: q.field, lastQuestion: q.text, asked: (state.asked || []).filter(f => f !== q.field).concat([q.field]), questions: (state.questions || 0) + 1, pending: Array.isArray(state.pending) && state.pending.length ? state.pending : fd.pending, dep_pending: fd.pending, revising: state.mode === 'confirming' || !!state.revising });
       return respond({ kind: 'answer', reply: fd.ask, summary: '', done: true, confidence: 1, question: q, fields: {}, field_sources: [], unresolved: [] }, st, usage);
     }
     // a fold of a waiting card corrects that card: it keeps the card's own draft (it used to start clean, so the card was
@@ -710,6 +778,30 @@ async function handleIntake(env, req, user, ectx, body, early) {
     const pf = parsed.fields || {}, sd = forKind('security_deposit', ctx);
     if ((!has(pf.booking_id) || pf.booking_id === state.draft.booking_id) && (!has(pf.deposit_step) || pf.deposit_step === state.draft.deposit_step) && (!has(pf.guest_name) || resolve(String(pf.guest_name), 'stay', sd).id === state.draft.booking_id) && !namesOther(lastText, ctx, state.draft.booking_id)) parsed = Object.assign({}, parsed, { revises_draft: true });
   }
+  // Rule A: a document's record is asked a question ("rent, or the security deposit?") while the card read with it waits
+  // (state.card, settleQueue), and he corrects THAT card: the corrected card replaces the waiting one, and the record's
+  // question is asked again after it (asked from the messages before this one; "rent, or the security deposit?" is never
+  // dropped). It started clean: the record and its question were lost, and the corrected booking was asked "Through an
+  // agency, or direct?" beside the old card (check of round 6, December 2026).
+  // A record of another kind he gives while "rent, or the security deposit?" is open (an expense, a booking) is its own
+  // record, and the question is asked again after it: the money asked about was lost without a word.
+  const fixesCard = !tapped && intent.intent !== 'new' && state.mode === 'gathering' && state.field && state.draft && state.card && state.card.kind && state.card.draft && typeof state.card.draft === 'object' && RECORD_KINDS.includes(parsed.kind) && parsed.kind === state.card.kind && parsed.kind !== state.kind && parsed.revises_draft === true;
+  // (money he gives while the question is open: the same money with nothing that decides it, the question again; money of
+  // another family or another figure, its own record, rule B)
+  const kf = kindOpen && !fixesCard && RECORD_KINDS.includes(parsed.kind) ? kindFold(state, parsed, lastText, ctx) : null;
+  if (kf && kf.reask) return kindReask(usage, '', kf.draft);
+  const ownRecord = !fixesCard && (kf ? !!kf.own : !tapped && intent.intent === 'model' && state.mode === 'gathering' && state.field === 'money_kind' && state.draft && RECORD_KINDS.includes(parsed.kind) && parsed.kind !== state.kind && !['record_payment', 'security_deposit'].includes(parsed.kind));
+  if (ownRecord && kf && ['record_payment', 'security_deposit'].includes(parsed.kind)) ownStay = true;
+  if (fixesCard || ownRecord) {
+    const c = state.card, lastAt = thread.map(m => m.role).lastIndexOf('user'), before = lastAt >= 0 ? thread.slice(0, lastAt) : thread;
+    const st0 = Object.assign({}, state, { field: null, pending: undefined, card: undefined, dep_pending: undefined, revising: undefined, asked: (state.asked || []).filter(f => f !== state.field) }, state.field === 'money_kind' ? { kind_ask: true } : {});
+    const again = finalize({ kind: state.kind, reply: '', fields: {}, field_sources: [] }, st0, ctx, before, { docId });
+    if (!again.proposal.summary || again.proposal.kind === 'record_payment') again.proposal.summary = summarize(again.proposal.kind, again.proposal.fields, ctx);
+    const ast = again.state ? Object.assign({}, again.state) : null; if (ast) delete ast.pending;
+    const item = again.proposal.kind === 'answer' ? [] : [{ proposal: again.proposal, state: again.proposal.done ? null : ast }];
+    const queue = item.concat(Array.isArray(state.pending) ? state.pending : []);
+    state = fixesCard ? Object.assign({ mode: 'confirming', kind: c.kind, draft: c.draft, asked: Array.isArray(c.asked) ? c.asked : [], skipped: Array.isArray(c.skipped) ? c.skipped : [], field: null, questions: 0 }, state.doc || c.doc ? { doc: true } : {}, { pending: queue }) : Object.assign(idleState(), { pending: queue });
+  }
   // Fixes 1 and 12: while a finished card waits (mode confirming), a new record is merged into it ONLY when the model says
   // it corrects that card. Anything else starts clean, so a second expense can never overwrite the first one's card.
   const cardOpen = state.mode === 'confirming' && !!state.draft;
@@ -719,16 +811,15 @@ async function handleIntake(env, req, user, ectx, body, early) {
   const filled = f => state.field === 'kept_or_back' ? ['amount', 'kept'].some(k => has(f && f[k])) : has(f && f[state.field]);
   if (intent.intent === 'model' && state.mode === 'gathering' && parsed.kind === state.kind && state.field && !filled(parsed.fields) && !(state.draft && has(state.draft[state.field])) && !(requiredFor(state.kind, state.draft, ctx).some(r => r[0] === state.field) && !requiredFor(state.kind, Object.assign({}, state.draft, Object.fromEntries(Object.entries(parsed.fields || {}).filter(([, v]) => has(v)))), ctx).some(r => r[0] === state.field))) {
     // the model did not fill the open field from this reply → ask the same question again (never silently move on)
-    const reask = state.field === 'house_id' ? { field: 'house_id', text: S(lang, 'unknown_villa', { v: lastText.slice(0, 40) }), options: ctx.houses.map(h => ({ id: h.id, label: h.short || h.label })) } : state.field === 'kept_or_back' ? { field: state.field, text: state.lastQuestion, options: [{ id: 'kept', label: S(lang, 'dep_opt_kept') }, { id: 'back', label: S(lang, 'dep_opt_back') }] } : { field: state.field, text: state.lastQuestion || S(lang, 'which_villa'), options: [] };
+    // (rule A: "rent, or the security deposit?" again with its two buttons; it came back with none)
+    const reask = state.field === 'house_id' ? { field: 'house_id', text: S(lang, 'unknown_villa', { v: lastText.slice(0, 40) }), options: ctx.houses.map(h => ({ id: h.id, label: h.short || h.label })) } : state.field === 'money_kind' ? kindQuestion(state, ctx) : state.field === 'kept_or_back' ? { field: state.field, text: state.lastQuestion, options: [{ id: 'kept', label: S(lang, 'dep_opt_kept') }, { id: 'back', label: S(lang, 'dep_opt_back') }] } : { field: state.field, text: state.lastQuestion || S(lang, 'which_villa'), options: [] };
     const st2 = Object.assign({}, state, { asked: (state.asked || []).filter(f => f !== state.field) });
     const f2 = finalize({ kind: state.kind, reply: '', fields: {}, field_sources: [] }, Object.assign({}, st2, { asked: st2.asked.concat([]) }), ctx, thread, { docId });
     f2.proposal.question = reask; f2.proposal.reply = reask.text; f2.proposal.done = false; f2.state.field = reask.field; f2.state.mode = 'gathering'; if (!f2.state.asked.includes(reask.field)) f2.state.asked.push(reask.field);
     if (state.pending) f2.state.pending = state.pending; if (state.dep_pending) f2.state.dep_pending = state.dep_pending; if (state.revising) f2.state.revising = true;
     return respond(f2.proposal, f2.state, usage);
   }
-  // depositOpen: a security deposit card or question was open when he spoke (a spoken deposit beside it needs no "rent, or
-  // the security deposit?")
-  const fin = finalize(parsed, startState, ctx, thread, { intent: intent.intent, tapped, document: hasPhoto, docId, depositOpen: state.kind === 'security_deposit' && !!state.draft });
+  const fin = finalize(parsed, startState, ctx, thread, { intent: intent.intent, tapped, document: hasPhoto, docId, depositAsk, ownStay });
   if (!fin.proposal.summary) fin.proposal.summary = summarize(fin.proposal.kind, fin.proposal.fields, ctx);
   // the site replaces the waiting card only when this is true: the model marks a correction of it, or the card continues
   // a correction of it made through questions
@@ -739,28 +830,56 @@ async function handleIntake(env, req, user, ectx, body, early) {
   // A record read off a document keeps its question: it waits, and is asked once the record before it is answered. They
   // were all forced done, so an invoice with no villa was written as Shared and a date nobody read became today; and when
   // the main record asked a question the screen dropped them (review, 3 December 2026). A spoken extra stays as it was.
-  const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
   // a payment of the same guest as a new booking read off the same message or document: for that booking's stay, which
   // does not exist yet. No stay of the records is taken for it, also not one the model gave (the Hendricks' 40,000 went
   // onto the Henderson stay, the Garcias' onto the Morettis', review of 3 December 2026).
-  const forNew = x => (x.kind === 'record_payment' || x.kind === 'security_deposit') && fin.proposal.kind === 'create_booking' && !!fin.proposal.fields.guest_name && (!x.fields.guest_name || same(x.fields.guest_name, fin.proposal.fields.guest_name) || String(fin.proposal.fields.guest_name).toLowerCase().includes(String(x.fields.guest_name).trim().toLowerCase()));
-  const extras = (Array.isArray(parsed.extra_proposals) ? parsed.extra_proposals : []).filter(x => x && x.kind && x.fields).map(x => {
-    const fresh = forNew(x);
-    const f2 = finalize(Object.assign({ reply: '', field_sources: [] }, x, fresh ? { fields: Object.assign({}, x.fields, { booking_id: null }) } : {}), idleState(), ctx, thread, { intent: 'new', document: hasPhoto, docId, forNewStay: fresh, bookingDeposit: fresh && typeof fin.proposal.fields.deposit === 'number' ? fin.proposal.fields.deposit : undefined }); const p2 = f2.proposal; let st2 = f2.state;
+  // Rule C: only money that names that booking's guest, or names nobody and no stay of the records. A record carrying a
+  // stay of the records (its booking_id) is that stay's money: "the Smiths paid their balance, 50,000" typed with the
+  // Rossis' new booking went onto the Rossis' stay (check of round 6, December 2026).
+  // Rule C, round 8: each new booking of the message (the main record and those beside it) has its key, and money beside
+  // it goes onto ONE new booking's stay: the one whose guest it names (surnames, folded: "Maria Garcia" is the Garcia
+  // family's) or, naming nobody, the only new booking (sideStay in the core). Money that fits several, or none and no stay
+  // his words name, is never put on a stay by the names of the whole message: Confirm asks "Which stay?" (pick_stay). "Two
+  // new bookings: the Lopez family ... paid 15,000; and the Garcia family ... paid 18,000" put the Garcias' 18,000 onto
+  // the older Lopez stay; "Maria Garcia paid 18,000" with the Garcias' new booking onto their stay of August (check of
+  // round 7, December 2026).
+  const newKey = () => (globalThis.crypto && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+  const rawX = (Array.isArray(parsed.extra_proposals) ? parsed.extra_proposals : []).filter(x => x && x.kind && x.fields);
+  const newBks = [];
+  if (fin.proposal.kind === 'create_booking') {
+    const k0 = typeof fin.proposal.new_stay_key === 'string' ? fin.proposal.new_stay_key : rawX.length && !fin.proposal.revises_open_card ? newKey() : null;
+    if (k0) { fin.proposal.new_stay_key = k0; if (fin.state && fin.state.mode === 'gathering') fin.state.new_stay_key = k0; }
+    newBks.push({ fields: fin.proposal.fields, key: k0 });
+  }
+  rawX.forEach(x => { if (x.kind === 'create_booking') newBks.push({ fields: x.fields, key: newKey(), x }); });
+  // (rule C, round 9: money of the message that is not tied to one of them offers them by their key, marked as the new
+  // booking, in its "Which stay?" and on its card)
+  const newStays = newBks.filter(b => b.key).map(b => ({ key: b.key, guest_name: b.fields.guest_name || null, house_id: b.fields.house_id || null, arrival: b.fields.arrival || null }));
+  const extras = rawX.map(x => {
+    const money = x.kind === 'record_payment' || x.kind === 'security_deposit';
+    const side = money && newBks.length ? sideStay(x, newBks.map(b => b.fields), ctx, lastText, { photo: hasPhoto }) : null;
+    const at = side && side.at != null ? newBks[side.at] : null, fresh = !!at, pick = !!(side && side.pick), own = newBks.find(b => b.x === x);
+    const fields = fresh ? Object.assign({}, x.fields, { booking_id: null }, has(x.fields.guest_name) ? {} : { guest_name: at.fields.guest_name }) : side && side.stay ? Object.assign({}, x.fields, { booking_id: side.stay }) : x.fields;
+    const f2 = finalize(Object.assign({ reply: '', field_sources: [] }, x, { fields }), idleState(), ctx, thread, { intent: 'new', document: hasPhoto, docId, forNewStay: fresh, pickStay: pick, newStayKey: fresh ? at.key || undefined : own ? own.key : undefined, newStays: money && !fresh ? newStays : undefined, bookingDeposit: fresh && typeof at.fields.deposit === 'number' ? at.fields.deposit : undefined, depositAsk, ownStay, side: !hasPhoto || fresh }); const p2 = f2.proposal; let st2 = f2.state;
     const main = fin.proposal;
     // Money "received" read off an invoice he paid (a supplier's document) is not money received. It was a finished card
     // that code put on the only stay there was (review, 3 December 2026). He is told what was read; nothing is filed.
     if (hasPhoto && p2.kind === 'record_payment' && main.kind === 'create_expense' && !has(x.fields.booking_id)) return { proposal: { kind: 'answer', reply: S(lang, 'doc_pay_on_invoice', { s: summarize('record_payment', p2.fields, ctx) }), summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, state: null };
-    // A payment read off the same document as a new booking is for that guest and that villa: nothing to ask. Its stay
-    // does not exist yet, so it carries the guest's name; the site puts it onto the stay once the booking is confirmed.
+    // A payment for a new booking of the same message is for that guest and that villa: nothing to ask. Its stay does not
+    // exist yet, so it carries the guest's name and the booking's key; the site puts it onto the stay once that booking is
+    // confirmed.
     let tied = false;
-    if (p2.kind === 'record_payment' && !p2.fields.booking_id && main.kind === 'create_booking' && main.fields.guest_name) {
-      if (fresh) {
-        p2.fields.guest_name = main.fields.guest_name; if (!p2.fields.house_id && main.fields.house_id) p2.fields.house_id = main.fields.house_id; p2.reply = ''; p2.unresolved = []; tied = true;
-      }
+    if (p2.kind === 'record_payment' && !p2.fields.booking_id && fresh) {
+      p2.fields.guest_name = at.fields.guest_name; if (!p2.fields.house_id && at.fields.house_id) p2.fields.house_id = at.fields.house_id; p2.reply = ''; p2.unresolved = []; tied = true;
     }
     // a tied payment has nothing to ask, except whether it is rent or the security deposit printed on the booking (boo9)
-    if (!hasPhoto || (tied && !(p2.question && p2.question.field === 'money_kind')) || !p2.question) { p2.done = true; p2.question = null; st2 = null; }
+    // (rule A: "rent, or the security deposit?" is asked of a typed record too, after the record before it)
+    const kindAsk = !!(p2.question && p2.question.field === 'money_kind');
+    if ((!hasPhoto && !kindAsk) || (tied && !kindAsk) || !p2.question) { p2.done = true; p2.question = null; st2 = null; }
+    // typed money beside a new booking that is not settled (no stay of the records, not tied to one new booking): Confirm
+    // asks "Which stay?" (it took a stay by the names of the whole message)
+    if (money && newBks.length && !hasPhoto && p2.done && (p2.kind === 'record_payment' || p2.kind === 'security_deposit') && !has(p2.fields.booking_id) && !p2.fields.no_stay && !p2.for_new_stay && !p2.pick_stay) { p2.pick_stay = true; p2.unresolved = (p2.unresolved || []).concat([S(lang, 'pay_pick_stay')]); }
+    if (own && own.key) p2.new_stay_key = own.key;
     if (!p2.summary || p2.kind === 'record_payment') p2.summary = summarize(p2.kind, p2.fields, ctx); return { proposal: p2, state: st2 }; });
   // an extra that became a sentence (a security deposit, before the database can follow one) is said, not shown as a card
   for (let i = extras.length - 1; i >= 0; i--) if (extras[i].proposal.kind === 'answer') { const r = extras[i].proposal.reply; if (r && !String(fin.proposal.reply || '').includes(r)) fin.proposal.reply = sayBeforeQuestion(fin.proposal, r); extras.splice(i, 1); }
@@ -786,7 +905,7 @@ export default {
     const h = cors(env, req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     const url = new URL(req.url);
-    if (url.pathname === '/health') return json({ ok: true, v: 64, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
+    if (url.pathname === '/health') return json({ ok: true, v: 65, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
     if (req.method !== 'POST') return json({ error: 'Use POST' }, 405, h);
     if (!['/ai/chat', '/ai/intake', '/ai/transcribe'].includes(url.pathname)) return json({ error: 'Not found' }, 404, h);
     // fix 16: refuse other websites before anything else happens

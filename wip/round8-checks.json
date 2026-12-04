@@ -1,0 +1,95 @@
+{
+ "what": "Independent check of wip/ask-first-r8.patch against live (c11dffd code).",
+ "fix": {
+  "patch": "/tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix11/r8.patch",
+  "items": [
+   {
+    "id": "1",
+    "done": true,
+    "what": "When he types an answer to \"Is the X \u20ac rent, or the security deposit?\", code reads it from his words in en/es/fr/de/nl (kindSaid in site/assistant-core.js, called by interpret) and the model is not called. Examples that read as security deposit: \"Yes, the security deposit\", \"Their security deposit, yes\", \"the deposit\", \"Security deposit, not rent\", \"Es la fianza\", \"C'est la caution\", \"Das ist die Kaution\", \"Dat is de borg\". Examples that read as rent: \"Rent\", \"it's the rent\", \"el alquiler\", \"le loyer\", \"die Miete\", \"de huur\", \"the balance\". The root cause is fixed: finalize counted a question that was asked but not answered as answered (askedKind). Now only his answer counts (state.kind_said). If the reply says both, neither, gives a figure, or makes a remark, the same question comes back with both buttons. This covers the deterministic path, the Worker's kindReask, and the generic reask, which used to send options []. The model's reading never decides it. A message that is clearly new (another family's money, a different figure, another kind of record) becomes its own record via kindFold and ownRecord, and the question comes back after it. A figure he corrects (\"it was 20,000\") is asked again with the new amount.",
+    "test": "tests/deposit-scenarios.test.mjs rows r8-1 (49 Worker rows, en/es/fr/de/nl); tests/deposit-scenarios-screen.test.mjs rows r8-1 screen (13 rows). All of them fail on ask-first.patch alone and pass now."
+   },
+   {
+    "id": "2",
+    "done": true,
+    "what": "Skip never decides the answer. The app has no existing pattern for a question that cannot be skipped, so the Skip button is no longer shown on money_kind questions (site/chat.js). A typed skip (skip, saltar, passer, \u00fcberspringen, overslaan) or a tapped skip from an older screen asks the same question again with both buttons (applyAnswer early return). Before, skip filed the money as rent.",
+    "test": "tests/deposit-scenarios.test.mjs rows r8-2 (10 rows, typed and tapped, en/es/fr/de/nl); tests/deposit-scenarios-screen.test.mjs rows r8-2 screen (3 rows: no Skip shown, and typed skip asks again with nothing written). All fail before and pass now."
+   },
+   {
+    "id": "3",
+    "done": true,
+    "what": "There is one deposit word list, DEP_WORD_RE, and kindSaid uses it too. It now includes garantie(s), Mietsicherheit*, Sicherheitsleistung*, bond(s), dep and depo, all as whole words. That covers GARANTIE LOCATIVE, Garantie s\u00e9jour, d\u00e9p\u00f4t de garantie, MIETSICHERHEIT, SICHERHEITSLEISTUNG, Mietkaution, SECURITY BOND, DAMAGE BOND, bond, SEC DEP, DEP. and DEPO. DEPARTURE and DEPT do not match. These words only make the app ask: none of them files anything as a security deposit.",
+    "test": "tests/deposit-scenarios.test.mjs rows r8-3 (5 rows, one per language, each over several printed references; the English row also checks that DEPARTURE and DEPT are not asked). All fail before and pass now."
+   },
+   {
+    "id": "4",
+    "done": true,
+    "what": "Two new bookings in one typed message. In worker handleIntake, each new booking (the main one and any beside it) gets its own key, new_stay_key. sideStay in the core puts each money record on the one new booking whose guest it names, carrying that booking's key; finalize and applyAnswer keep the key while either record is still being asked about. Money is never finalized against the names of the whole message. A typed money record is forced done only when it is settled by its booking_id or tied to exactly one new booking. Otherwise it gets pick_stay, and at Confirm site/chat.js shows the toast \"Which stay is this for?\" and opens the card's stay buttons. The site now uses the Worker's keys, so the second booking's card and its money share a key and Confirm waits for that booking and then uses the stay it made. Seen, not changed: when the first booking is asked \"Through an agency, or direct?\", the money waits until that is answered, then comes with its key. Because of this the round-7 script t7 row C3c, which reads only the first reply, still shows broken, as it did on the baseline.",
+    "test": "tests/deposit-scenarios.test.mjs rows r8-4 (12 rows: en/es/fr/de/nl naming by family and by surname, money that names nobody gets pick_stay, money that waits behind the agency question is keyed). tests/deposit-scenarios-screen.test.mjs rows r8-4 screen (3 rows: en and es with each family's money on its own new stay, and a discarded Garcia booking leaves its 18,000 unwritten). All fail before and pass now."
+   },
+   {
+    "id": "5",
+    "done": true,
+    "what": "Names are matched by surname (surnamesMeet/surnameWords): case and accents are folded, a plural s or es is dropped, and filler words are ignored (family, familia, famille, Familie, the, los, las, les, la, le, die, de, het, Mr, Mrs, Ms, Sr, Sra, Mme, Herr, Frau, Dhr, Mevr...). Money that fits exactly one new booking goes onto that new stay once its card is confirmed. Money that fits several new bookings (\"GARCIA LOPEZ MARIA\" with new Garcia and Lopez bookings), or names nobody while there are several, is asked \"Which stay?\" at Confirm. The family's older stay never takes it. Money that names a family in the records, which his words also name, goes onto that family's stay.",
+    "test": "tests/deposit-scenarios.test.mjs rows r8-5 (8 rows: Maria Garcia, Mrs Garc\u00eda, Los Garcia, Mme Garcia, Frau Garcia, Mevr. Garcia, GARCIA LOPEZ MARIA with one new booking and with two). tests/deposit-scenarios-screen.test.mjs rows r8-5 screen (3 rows, including a tap on the stay buttons after Confirm asks). All fail before and pass now."
+   },
+   {
+    "id": "a",
+    "done": true,
+    "what": "Rule B: a stay's name plus a polite filler word in es/fr/de/nl (\"Smith, bitte\", \"los Smith, por favor\", \"les Smith, s'il vous pla\u00eet\", \"de Smiths, graag\", \"danke\", \"gracias\") now answers a deposit's \"Which stay?\" without calling the model (NAME_FILLER extended).",
+    "test": "tests/deposit-scenarios.test.mjs rows r8-a (6 rows). All fail before and pass now."
+   },
+   {
+    "id": "b",
+    "done": true,
+    "what": "Money tied to a new booking now shows that new stay under \"Goes to\" (or \"Stay\" for a security deposit) once the booking card is confirmed. Before, it showed \"Not set\". This is display only (stayShown, then fieldRows' newStay); Confirm still decides through newStayOf.",
+    "test": "tests/deposit-scenarios-screen.test.mjs rows r8-5 screen \"Maria Garcia\" and \"Sra. Garc\u00eda\" check that \"Goes to Garcia family\" is on the money card before Confirm."
+   }
+  ],
+  "changed_rows": [],
+  "full_suite": "npm test: 2104 tests, 2100 pass, 0 fail, 4 to-do (the same 4 to-do rows as before). New rows: 80 in tests/deposit-scenarios.test.mjs, all failing on ask-first.patch alone (0/80 pass before) and 80/80 passing now; 22 in tests/deposit-scenarios-screen.test.mjs, 0/22 passing before and 22/22 now. The 10 older screen rows pass in both trees. No existing row's expectation changed. npm run smoke:layout: all layout checks passed. npx wrangler deploy --dry-run --outdir .../fix11/dist: built (1740.63 KiB). Worker /health is still v 64. npm run stamp was run after the site changes. Round-7 scripts with ROOT set to the worktree: t1 48/48 hold (baseline 30/48), t2 5/5 (baseline 3), t4 22/22 (baseline 11), t6 screen rule C 6/6 (baseline 2/6), t7 3/4 (baseline 3/4). The t7 row still broken is C3c: the money waits in the queue behind \\\"Through an agency, or direct?\\\" and the script reads only the first reply. A follow-up run that answers Direct shows the Lopez 15,000 and Weber 18,000 each tied to its own booking's key, and row r8-4 \\\"waits behind the agency question\\\" covers it. t3 2/2, t5 16/32 and t8 hold are unchanged from the baseline. r8.patch holds the whole change since HEAD (28 files, no node_modules or tests/stack/.state), and git apply --check passes on a clean git archive HEAD copy. PROGRESS.md is updated. Scratch files: .../fix11/r8.partial.patch and r8.progress.txt."
+ },
+ "check": {
+  "applies": true,
+  "verdict": "fix_needed",
+  "blocking": [
+   {
+    "kind": "regression_from_live",
+    "input": "Typed: 'New booking: the Hendricks family at Sol, direct, rent 92,000. The Hendricks paid 40,000 by transfer.' The model returns create_booking for the Hendricks family plus record_payment {guest_name 'Hendricks family', 40,000, booking_id = the Henderson family's stay b-hend}. This is the real model mistake from the 3 December review. An upcoming Henderson stay exists at Sol.",
+    "happened": "The patched Worker keeps the model's booking_id. sideStay returns null for any booking_id of an existing stay, and the old forNew step that cleared booking_id is gone. The owner gets a finished card 'Money received 40000 EUR from Hendricks family ... Goes to Henderson family \u00b7 3 Apr' with no question. Confirm writes the 40,000 onto the HENDERSON family's stay, which belongs to another family, and the new Hendricks stay gets nothing.",
+    "on_live": "LIVE's forNew clears the model's booking_id because the names are equal. After the booking card is confirmed, the 40,000 goes onto the new Hendricks stay, which is right.",
+    "should": "Rule C: money is never put on another family's stay. Money that names the new booking's guest goes onto that new stay after its card is confirmed, or Confirm asks 'Which stay?'. The model's booking_id alone never decides it. The Worker's own comment still says 'No stay of the records is taken for it, also not one the model gave (the Hendricks' 40,000 went onto the Henderson stay...)'.",
+    "where": "site/assistant-core.js sideStay, first line ('if (has(f.booking_id) && sctx.stays.some(st => st.id === f.booking_id)) return null;'), and worker/worker.js handleIntake extras: when side is null, fields keep x.fields.booking_id, the extra is forced done for a typed message, and pick_stay is skipped because booking_id is set.",
+    "script": "ROW=6 DUMP=1 ROOT=<tree> node /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix11/check/mine/m45b-bookingid.mjs (outputs in check/run2/m45b.wt.6.txt and m45b.live.6.txt)"
+   },
+   {
+    "kind": "regression_from_live",
+    "input": "Typed new booking of a family that has an older stay of the same family. The money names that family and the model gives the booking_id of the OLD stay. es: 'Nueva reserva: la familia Garc\u00eda en Sol, directa, alquiler 60.000. Los Garc\u00eda pagaron 18.000 por transferencia.' fr: 'Nouvelle r\u00e9servation : la famille Garcia \u00e0 Sol ... Les Garcia ont pay\u00e9 18 000 par virement.' de: 'Neue Buchung: Familie Garcia in Sol ... Die Garcias haben 18.000 \u00fcberwiesen.' en: 'New booking: the Garcia family at Sol, direct, rent 60,000. The Garcias paid 18,000 by transfer.' In every case the model returns record_payment {guest_name = the family, 18,000, booking_id b-old}. The older Garcia stay b-old left 90 days ago.",
+    "happened": "The owner gets a finished card 'Goes to Garcia family \u00b7 26 Aug' (the OLD stay) with no question. Confirm writes the 18,000 onto the August stay and the new stay gets nothing. This happens in all of en/es/fr/de.",
+    "on_live": "LIVE clears the model's booking_id (forNew). es/fr/de: the 18,000 goes onto the NEW Garcia stay after its card, which is right. en: a loose income record with no stay, which is wrong but not the old stay.",
+    "should": "Item 5 and rule C: an older stay of the same family never takes money that came with a new booking without his word. The money goes onto the new stay after its card is confirmed, or Confirm asks 'Which stay?'.",
+    "where": "site/assistant-core.js sideStay (a booking_id of any existing stay settles the stay) and worker/worker.js handleIntake extras (fields keep the model booking_id; typed extra forced done)",
+    "script": "ROW=0,2,3,4 ROOT=<tree> node /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix11/check/mine/m45b-bookingid.mjs (also ROW=11 of check/mine/m45-screen.mjs)"
+   }
+  ],
+  "open_on_live_too": [
+   "Typed 'New booking: the Garcia family at Sol ... Maria Garcia paid 18,000' with the model's booking_id = the old Garcia stay: WT and LIVE both file it on the old Garcia stay (m45b-bookingid.mjs ROW=1)",
+   "Two new bookings typed ('the Lopez family at Sol, they paid 15,000; and the Garcia family at Roca, they paid 18,000') with the model giving the Garcias' 18,000 booking_id = the OLD Lopez stay: WT and LIVE both write it onto the old Lopez stay (m45b ROW=5)",
+   "Photo 'The name printed is not the name on that stay. Which stay?' answered by typing something that is not a stay name ('ok', 'the new one', 'The Hendricks, their new booking', 'Los Hendricks, la reserva nueva'): the question disappears (no buttons, state still gathering) and nothing is written, on WT and LIVE alike (mine/hk-plain.mjs)",
+   "Photo 'Which stay?' answered with the 'No stay' button: the card says 'Goes to: No stay - income for the villa', but Confirm writes the money onto the stay whose guest name equals the payer, on WT and LIVE alike (mine/hk-ns.mjs TAPNS=1)",
+   "Photographed new booking plus money where the money's question is answered first, then he types 'The rent is 65,000, not 60,000': the correction becomes a second booking card ('Through an agency, or direct?'), the first card can be confirmed at 60,000, and the money waits on 'Confirm the booking first'. LIVE does the same with its own boo9 question (mine/a5x-correct-after-answer.mjs boo9). On WT the same now also happens for a photographed security deposit (a5s), because rule A asks there first",
+   "A typed message whose words name the Joneses or the Rossis ('That's the Joneses' security deposit, 25,000', and the es/de/nl versions) while the model files the security deposit on the Smiths' stay: a finished Smiths deposit card, on WT and LIVE alike (mine/m1c-fresh-other.mjs, 10/10 on both)",
+   "Typed 'paid the bond' is filed as a security deposit by the existing SECURITY_RE (his own words), on WT and LIVE alike (1st run, mine/m3-dep-words.mjs)",
+   "k3-A2 (one statement photographed twice): too much money is brought in on both, 185,000 on WT and 205,000 on LIVE, where 125,000 is right; b3-Q2 'four lines reach a card' is broken on both"
+  ],
+  "minor": [
+   "bk-07 photo: a photographed new Hendricks booking whose 40,000 carries the model's Henderson booking_id is now asked 'The name printed is not the name on that stay. Which stay?', but the buttons (Henderson, Kennedy, Moretti, No stay) leave out the new Hendricks stay. Typing 'Hendricks' or 'Hendricks family' puts it on the new stay. LIVE filed it on the new stay with no question (mine/hk-lost.mjs)",
+   "Typed '20,000 security deposit, 5,000 rent' (es 'Fianza 20.000 y 5.000 de alquiler', de 'Kaution 20.000, Miete 5.000') in answer to the Smiths' 25,000 question gives a 20,000 security deposit card from his words AND the 25,000 question again. If he confirmed both and then answered Rent, 45,000 would be recorded for 25,000 received. Each needs his Confirm; the app cannot split a payment (fr and nl only ask again)",
+   "\"C'est l'acompte\" is asked again instead of being read as rent: the elided l' is not treated as filler (1st run)",
+   "Dutch 'Er is een borg binnengekomen' is now asked Rent / Security first; LIVE took it as a security deposit (1st run)",
+   "Rule-A questions that rules A-C require now change these proofs, with nothing lost once answered: mr-worker-held H2, mr-worker-money M1/M8, mr-worker-needless N, mr-screen-duplicate D1, bk-01, bk-05, bk-06, w1s3, a3s/x2s fr/nl, a1s/x3s, and 69 autotap jobs. Followed through with Rent or Security deposit tapped, all hold: d1-follow, bk06-follow, mr-follow, a5d-answered, run2/auto 12/12, auto-out2 32/32",
+   "With Skip removed from the Rent / Security question, a5-D's 'after Skip' step cannot run. With the question answered instead, it holds"
+  ],
+  "checked": "I resumed from check.findings.json. Its steps (1 suite: 2104 tests, 0 fail; items 1, 2, 3 and a with my own rows) were not redone.\n\n**Setup**\n- New worktree at the same path. r8.patch applied with git apply --3way, cleanly.\n- The LIVE copy at check/live matches HEAD's code; only wip/ differs.\n\n**Item 4 and 5 rows** (mine/m45-screen.mjs, rerun in check/run2)\n- WT 14/15, LIVE 3/15.\n- Item 5 holds in en/es/fr/de/nl and for a bank-style payer name: the money goes on the new Garcia stay after the booking card, and 'Goes to' shows that stay.\n- Three new bookings in one message, and two in es: each sum lands on its own new stay, whichever booking card is confirmed first.\n- 'GARCIA LOPEZ MARIA', and money that names nobody beside two new bookings: Confirm asks 'Which stay?' and his tap decides.\n- The broken row (11) led to the model-booking_id attack.\n\n**Model booking_id attack** (mine/m45b-bookingid.mjs)\n- Two blocking regressions, listed above. Typed money beside a new booking now trusts the model's booking_id: the Henderson stay of another family, or the family's older stay.\n- The photo variants and the security-deposit variant hold.\n\n**Discarded booking card** (mine/m45c-discard.mjs)\n- WT 3/3 refuse with 'Pick the stay first'. LIVE 0/3.\n\n**Typed replies to the Rent / Security question** (mine/m1b-kind-other.mjs, 88 rows, en/es/fr/de/nl)\n- Replies naming another family: the Smiths' question is asked again.\n- A bare figure: asked again, never filed.\n- Mixed replies: see minor.\n- The one wrong outcome, the model filing on the Smiths when he named the Joneses, is the same on LIVE (m1c).\n\n**Step 3: proof outputs**\n- out-wt/out-live and scr-wt/scr-live from the 1st run were reused (same path, same patch): 73 and 93 jobs differ.\n- These were followed through on WT and LIVE: bk-01, bk-05, bk-06, bk-07, mr-*, d1, w1s3, a5-D, a3s/x2s (autotap), a5s and the autotap reruns.\n- Everything left is a rule-A question or equal on LIVE, except bk-07 (minor). The a5s difference is pre-existing behaviour, shown on LIVE with the boo9 variant.\n\n**Step 5: changed_rows**\n- [] holds for round 8. Against HEAD plus wip/ask-first.patch, the only removed line closes the extended stays fixture in deposit-scenarios-screen; everything else is an added row.\n- node --test of deposit-scenarios and deposit-scenarios-screen: 1162/1162 pass.\n\n**Files**\n- Findings: /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix11/check.findings.json\n- My scripts: /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix11/check/mine\n- Outputs: /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/fix11/check/run2\n\nThe worktree is reset to clean HEAD e21f8af."
+ }
+}

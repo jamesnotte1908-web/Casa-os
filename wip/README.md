@@ -7,3 +7,4 @@ Still open, from the check of the merged change (`round5-checks.json`, key merge
 Not live, parked: the new assistant's photo reading (`documents-2.patch`, `documents-3-partial.patch`, checks in `round2-checks.json`).
 
 - `last4.patch` (against bafff66): fixes for the 4 blocking items of the merged check, all tests pass; its independent check was cut off by a container restart and is being run again.
+- `last4-again.patch` and `round6-checks.json`: the second try at the last four items. Its check found 8 new blocking cases, all in telling a rent payment from a security deposit. Next step: a simpler rule. When his own words do not settle it and anything says deposit, or the figure equals the agreed deposit, ask Rent / Security deposit with two buttons. Proof scripts: `proof-scripts-round6.tgz`.

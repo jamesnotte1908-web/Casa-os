@@ -1,14 +1,14 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vttepmb3m5';
+import { html } from './h.js?vpm1l2owuw';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary } from './lib.js?vttepmb3m5';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vttepmb3m5';
-import { clashesFor, ClashSheet } from './forms.js?vttepmb3m5';
-import * as db from './db.js?vttepmb3m5';
-import * as ai from './ai.js?vttepmb3m5';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vttepmb3m5';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vttepmb3m5';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vttepmb3m5';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vpm1l2owuw';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vpm1l2owuw';
+import { clashesFor, ClashSheet } from './forms.js?vpm1l2owuw';
+import * as db from './db.js?vpm1l2owuw';
+import * as ai from './ai.js?vpm1l2owuw';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vpm1l2owuw';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vpm1l2owuw';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vpm1l2owuw';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
@@ -18,8 +18,10 @@ function plainErr(e) { const m = String(e && e.message || e); if (/bookings_chec
 const MAX_Q = 6;
 const fmtClock = s => String(Math.floor(s / 60)).padStart(1, '0') + ':' + String(s % 60).padStart(2, '0');
 
-// a stay as the Worker reads it: its rent, commission and lines of money in euros (the Worker turns them back into cents)
-const moneyOf = b => ({ rent: (b.rent_cents || 0) / 100, commission: (b.commission_cents || 0) / 100, payments: (b.payments || []).map(p => Object.assign({ id: p.id, label: p.label, amount: (p.amount || 0) / 100, received: p.received || null, due: p.due || null }, lineSource(p))) });
+// a stay as the Worker reads it: its rent, commission, what the guests are charged for extras (the extras written on it and
+// its services not cancelled) and lines of money in euros (the Worker turns them back into cents). The extras are part of
+// what the stay still owes (migration 040's rule, James 5 December 2026).
+const moneyOf = (b, services) => ({ rent: (b.rent_cents || 0) / 100, commission: (b.commission_cents || 0) / 100, extras: stayMoney(b, services).extrasPrice / 100, payments: (b.payments || []).map(p => Object.assign({ id: p.id, label: p.label, amount: (p.amount || 0) / 100, received: p.received || null, due: p.due || null }, lineSource(p))) });
 function context(S) {
   const yearAgo = addDays(today(), -365);
   return {
@@ -36,10 +38,10 @@ function context(S) {
     deposits_on: depositsOn(S.bookings),
     // the stays to come, and any stay still holding a security deposit (one that left, or was cancelled): it can be given
     // back. Each with its status: the Worker took every stay sent as confirmed.
-    bookings: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && ((b.status !== 'cancelled' && b.departure >= today()) || depositOf(b).state === 'held')).map(b => ({ id: b.id, status: b.status || 'confirmed', ...('deposit_received_on' in b ? { deposit_cents: b.deposit_cents || 0, deposit_received_on: b.deposit_received_on || null, deposit_received_cents: b.deposit_received_cents == null ? null : b.deposit_received_cents, deposit_returned_on: b.deposit_returned_on || null } : {}), guest: b.guest_name, house: (S.houses.find(h => h.id === b.house_id) || {}).short_name, villa: (S.houses.find(h => h.id === b.house_id) || {}).short_name, arrival: b.arrival, departure: b.departure, check_in: b.check_in_time || '15:00', check_out: b.check_out_time || '11:00', friend: b.friend, ops_status: opsStatusOf(b, today()), source: b.source_channel || 'direct', ...moneyOf(b) })),
+    bookings: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && ((b.status !== 'cancelled' && b.departure >= today()) || depositOf(b).state === 'held')).map(b => ({ id: b.id, status: b.status || 'confirmed', ...('deposit_received_on' in b ? { deposit_cents: b.deposit_cents || 0, deposit_received_on: b.deposit_received_on || null, deposit_received_cents: b.deposit_received_cents == null ? null : b.deposit_received_cents, deposit_returned_on: b.deposit_returned_on || null } : {}), guest: b.guest_name, house: (S.houses.find(h => h.id === b.house_id) || {}).short_name, villa: (S.houses.find(h => h.id === b.house_id) || {}).short_name, arrival: b.arrival, departure: b.departure, check_in: b.check_in_time || '15:00', check_out: b.check_out_time || '11:00', friend: b.friend, ops_status: opsStatusOf(b, today()), source: b.source_channel || 'direct', ...moneyOf(b, S.guest_services) })),
     // the stays that left in the last year (not cancelled; the most recent first, at most 80), short, with their money:
     // money received may be for one of them (an agency pays out after check-out). Only a payment card may use them.
-    left_stays: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && b.departure < today() && b.departure >= yearAgo).sort((a, b) => a.departure < b.departure ? 1 : a.departure > b.departure ? -1 : 0).slice(0, 80).map(b => ({ id: b.id, status: b.status || 'completed', guest: b.guest_name, house: (S.houses.find(h => h.id === b.house_id) || {}).short_name, arrival: b.arrival, departure: b.departure, friend: !!b.friend, source: b.source_channel || 'direct', ...moneyOf(b) })),
+    left_stays: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && b.departure < today() && b.departure >= yearAgo).sort((a, b) => a.departure < b.departure ? 1 : a.departure > b.departure ? -1 : 0).slice(0, 80).map(b => ({ id: b.id, status: b.status || 'completed', guest: b.guest_name, house: (S.houses.find(h => h.id === b.house_id) || {}).short_name, arrival: b.arrival, departure: b.departure, friend: !!b.friend, source: b.source_channel || 'direct', ...moneyOf(b, S.guest_services) })),
     // every stay in the records, past ones included (not cancelled; the latest arrival first, at most 500), short: a booking
     // read off a document is compared with them, so one already in the records is not filed again (boo2)
     all_stays: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled').sort((a, b) => a.arrival < b.arrival ? 1 : a.arrival > b.arrival ? -1 : 0).slice(0, 500).map(b => ({ id: b.id, guest: b.guest_name, house: (S.houses.find(h => h.id === b.house_id) || {}).short_name, arrival: b.arrival, departure: b.departure, status: b.status })),
@@ -47,7 +49,7 @@ function context(S) {
     ops: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && b.departure >= today()).slice(0, 12).map(b => { const bd = stayBundle(S, b); const tv = turnoverFor(S, b); return { booking_id: b.id, guest: b.guest_name, checkin_pending: bd.checkin.filter(x => x.status !== 'completed').map(x => x.title), checkout_pending: bd.checkout.filter(x => x.status !== 'completed').map(x => x.title), problems: bd.tasks.filter(x => x.status === 'problem').map(x => x.title), services: bd.services.map(s => ({ id: s.id, name: s.name, date: s.date, time: s.time, status: s.status })), events: bd.events.map(e => ({ id: e.id, name: e.name, date: e.date, time: e.start_time })), open_requests: bd.requests.filter(r => r.status !== 'completed').map(r => ({ id: r.id, text: r.text, status: r.status })), turnover_hours: tv && tv.hours !== null ? tv.hours : null }; }),
     // the expenses of the last 120 days with their invoice numbers: an invoice photographed twice is found (inv4)
     expenses: S.expenses.filter(e => !e.deleted_at && (e.date || '') >= addDays(today(), -120)).sort((a, b) => (a.date || '') < (b.date || '') ? 1 : (a.date || '') > (b.date || '') ? -1 : 0).slice(0, 150).map(e => ({ id: e.id, vendor: e.vendor, amount: e.gross_cents / 100, date: e.date, invoice: e.invoice_number || null, house: (S.houses.find(h => h.id === e.house_id) || {}).short_name || null })),
-    money_summary: moneySummary(S.bookings, S.expenses, S.houses, today())
+    money_summary: moneySummary(S.bookings, S.expenses, S.houses, today(), S.guest_services)
   };
 }
 

@@ -17,8 +17,8 @@
 --   2. TODAY's "Income booked" also counts money received that belongs to no stay (the "Money received" rows the old
 --      chat files as an income row). Accounts has always counted them; Today did not. On live there were 2 such rows
 --      on 29 November 2026, so Today's figure for a month that contains one goes up by its amount.
--- Not changed by this file: the "Still owed" card on Accounts still lists unticked payment lines. The assistant's
--- "still owed" is the balance of every confirmed stay. See decision 2 in docs/ASSISTANT-V2.md section 7.
+-- The "Still owed" card on Accounts, the browser sums and the old assistant use this same rule (site/assistant/totals.js,
+-- decided by James on 5 December 2026). See decision 2 in docs/ASSISTANT-V2.md section 7.
 
 -- Money per stay, used by get_totals, get_owed and the assistant's stay search.
 create or replace function public.casa_stay_money(p_workspace uuid)

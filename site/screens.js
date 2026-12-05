@@ -1,13 +1,13 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?vttepmb3m5';
+import { html } from './h.js?vpm1l2owuw';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures } from './lib.js?vttepmb3m5';
-import { Chips, KpiRows, DateField, fitText } from './ui.js?vttepmb3m5';
-import { clashesFor, statusWord } from './forms.js?vttepmb3m5';
-import * as db from './db.js?vttepmb3m5';
-import { turnoverFor, stayBundle } from './ops.js?vttepmb3m5';
-import { t, tr } from './i18n.js?vttepmb3m5';
-import { DepositsCard, DepositAlerts } from './deposit-ui.js?vttepmb3m5';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?vpm1l2owuw';
+import { Chips, KpiRows, DateField, fitText } from './ui.js?vpm1l2owuw';
+import { clashesFor, statusWord } from './forms.js?vpm1l2owuw';
+import * as db from './db.js?vpm1l2owuw';
+import { turnoverFor, stayBundle } from './ops.js?vpm1l2owuw';
+import { t, tr } from './i18n.js?vpm1l2owuw';
+import { DepositsCard, DepositAlerts } from './deposit-ui.js?vpm1l2owuw';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 
 const live = list => list.filter(x => !x.deleted_at);
@@ -16,7 +16,9 @@ const houseOf = (S, id) => S.houses.find(h => h.id === id);
 
 // Phase 2: the money figures come from get_totals() in the database, the same function the assistant reads, so the
 // screen and the assistant cannot disagree. Until migration 040 has run (schema below 40) the sums made in the browser
-// are shown, exactly as before. "local" is { revenue, comm, exp, received } as the browser adds them up.
+// are shown. "local" is { revenue, comm, exp, received } as the browser adds them up (lib.js moneyFigures), by the same
+// rules as get_totals(), so these four do not change on the day 040 runs (tests/owed-040.test.mjs). Net does: the
+// database adds the extras to it (header of 040_totals.sql, point 1).
 const totalsSeen = new Map(); // the last answer per period and villa, so a screen never flashes other numbers while it asks again
 function useTotals(S, from, to, house, local) {
   const on = (S.schema || 0) >= 40;
@@ -58,11 +60,10 @@ export function Today({ S, open, setTab, toast }) {
   // nobody in: the departure of the next confirmed stay ("Next arrival 5 Dec · Petrov family" stood beside "Nothing booked")
   const dep = leaving.concat(inStay).sort((a, b) => a.departure < b.departure ? -1 : 1)[0] || bk.filter(b => b.status === 'confirmed' && b.arrival > T).sort((a, b) => a.departure < b.departure ? -1 : 1)[0];
   const r = periodRange('this_month', T);
-  const rev = bk.filter(b => INCOME_STATUS.includes(b.status) && !b.friend && b.arrival >= r.from && b.arrival <= r.to);
-  const revenue = rev.reduce((n, b) => n + b.rent_cents, 0), comm = rev.reduce((n, b) => n + b.commission_cents, 0);
-  const exp = live(S.expenses).filter(e => scopeH(S, e) && e.date >= r.from && e.date <= r.to).reduce((n, e) => n + e.gross_cents, 0);
   const hsT = S.activeHouse === 'all' ? null : S.activeHouse;
-  const receivedT = live(S.bookings).filter(b => b.status !== 'cancelled' && (!hsT || b.house_id === hsT)).reduce((n, b) => n + (b.payments || []).filter(p => p.received && p.received >= r.from && p.received <= r.to).reduce((m, p) => m + (p.amount || 0), 0), 0);
+  // The same figures as Accounts and the database (lib.js moneyFigures, the rules of migration 040). Today left out the
+  // money received that belongs to no stay, which Accounts counts in "Income booked" (fault 30, James 5 December 2026).
+  const { revenue, comm, exp, received: receivedT } = moneyFigures(S.bookings, S.expenses, r.from, r.to, hsT);
   const k = useTotals(S, r.from, r.to, hsT, { revenue, comm, exp, received: receivedT });
   const tasks = live(S.tasks).filter(t => scopeH(S, t) && t.status === 'open' && t.due && t.due <= T).sort((a, b) => a.due < b.due ? -1 : 1);
   const review = live(S.expenses).filter(e => scopeH(S, e) && e.needs_review).length;
@@ -120,7 +121,9 @@ function villaMonth(S, houseId, month) {
   const monthBk = bk.filter(b => b.arrival < after && b.departure > first).sort((a, b) => a.arrival < b.arrival ? -1 : 1);
   let occ = 0;
   for (let i = 0; i < daysIn; i++) { const iso = addDays(first, i); if (monthBk.some(b => ['option', 'confirmed', 'in_stay', 'completed'].includes(b.status) && b.arrival <= iso && b.departure > iso)) occ++; }
-  const rev = monthBk.filter(b => INCOME_STATUS.includes(b.status) && !b.friend && b.arrival >= first).reduce((n, b) => n + b.rent_cents, 0);
+  // "Income booked" of this villa for this month, as on Today and Accounts (moneyFigures): money received that belongs to
+  // no stay, on its day, is in it (fault 30); it takes no night and is not listed as a stay
+  const rev = moneyFigures(S.bookings, [], first, monthEnd(y, mo), houseId).revenue;
   return { y, mo, first, after, daysIn, bk, monthBk, occ, rev };
 }
 // the look of a stay in its villa's colour: the same shades as its days on the grid
@@ -332,16 +335,19 @@ export function Accounts({ S, open, toast, initialFilter }) {
   const filter = filterSel === 'review' || Object.keys(byCat).includes(filterSel) ? filterSel : 'all';
   useEffect(() => { if (filter !== filterSel) setFilter(filter); }, [filter, filterSel]);
   const shown = ex.filter(e => filter === 'all' ? true : filter === 'review' ? e.needs_review : e.category === filter).sort((a, b) => a.date < b.date ? 1 : -1);
-  const allBk = live(S.bookings).filter(b => INCOME_STATUS.includes(b.status) && !b.friend && inR(b.arrival));
-  // One figure per villa, and the longest bar is the largest of THESE figures. The bars used to be measured against booked
-  // rent only, so money received on an option (booked rent 0) drew a bar thousands of times wider than the screen.
-  const incomeOf = h => allBk.filter(b => b.house_id === h.id).reduce((n, b) => n + b.rent_cents, 0) + live(S.bookings).filter(b => b.house_id === h.id && b.status !== 'cancelled').reduce((n, b) => n + (b.payments || []).filter(p => p.received && p.received >= r.from && p.received <= r.to && (b.friend || !INCOME_STATUS.includes(b.status))).reduce((m, p) => m + (p.amount || 0), 0), 0);
+  // One figure per villa: its "Income booked", so the villas add up to "Income booked" above (fault 29, James 5 December
+  // 2026). Money received on an option was added to its villa here and nowhere in "Income booked"; it is in "Money
+  // received", and the strip above names it. The longest bar is the largest of THESE figures.
+  const incomeOf = h => moneyFigures(S.bookings, [], r.from, r.to, h.id).revenue;
   const maxH = Math.max(1, ...S.houses.map(incomeOf));
   // A stay whose agency is no longer in the list counts with the direct bookings, in ONE line. Right after an agency
   // was removed there were two lines called "Direct bookings", until the phone had heard back from the database.
   const agOf = b => S.agencies.some(a => a.id === b.agency_id) ? b.agency_id : null;
   const agIds = [...new Set(bk.map(agOf))];
-  const due = []; live(S.bookings).filter(b => (!hs || b.house_id === hs) && b.status !== 'cancelled').forEach(b => (b.payments || []).forEach(p => { if (!p.received) due.push({ b, p }); }));
+  // "Still owed": the stays behind it, biggest first, each with its payment lines not yet received (lib.js owedStays: the
+  // rule of the database's get_owed, whatever the period chosen). It used to list the unticked payment lines only, so a
+  // confirmed stay with no lines and nothing received owed nothing, and an option's unpaid deposit was owed (fault 31).
+  const owed = owedStays(S.bookings, S.guest_services, hs);
   const review = live(S.expenses).filter(e => e.needs_review && (!hs || e.house_id === hs));
   return html`
     <${Chips} options=${[{ value: 'this_month', label: 'This month' }, { value: 'year', label: 'This year' }, { value: 'all', label: 'All time' }]} value=${period} onChange=${setPeriod} />
@@ -363,8 +369,8 @@ export function Accounts({ S, open, toast, initialFilter }) {
     <section class="card"><h2 class="eyebrow">${t('Money received')}</h2>
       ${(() => { const rows = []; live(S.bookings).filter(b => b.status !== 'cancelled' && (!hs || b.house_id === hs)).forEach(b => (b.payments || []).forEach(p => { if (p.received && p.received >= r.from && p.received <= r.to) rows.push({ b, p }); })); rows.sort((x, y) => x.p.received < y.p.received ? 1 : -1); return rows.length ? rows.map(({ b, p }) => html`<div class="row" key=${p.id} style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><div class="grow"><div class="t">${b.guest_name} · ${p.label}</div><div class="m">${(houseOf(S, b.house_id) || {}).short_name} · ${fmtDay(p.received)}${p.method ? ' · ' + p.method : ''}</div></div><span class="amt" style="color:#2E4F3E;">+${fmt(p.amount)}</span></div>`) : html`<p class="muted" style="margin:0;">${t('Nothing received in this period.')}</p>`; })()}
     </section>
-    <section class="card"><h2 class="eyebrow">Still owed</h2>
-      ${due.length ? due.map(({ b, p }) => html`<div class="row" key=${p.id} style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><div class="grow"><div class="t">${p.label} · ${b.guest_name}</div><div class="m">${(houseOf(S, b.house_id) || {}).short_name} · due ${p.due ? fmtDay(p.due) : 'no date'}${p.due && p.due < T ? ' · overdue' : ''}</div></div><span class=${'amt' + (p.due && p.due < T ? ' bad' : '')}>${fmt(p.amount)}</span></div>`) : html`<p class="muted" style="margin:0;">Nothing outstanding.</p>`}
+    <section class="card owed"><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;"><h2 class="eyebrow">Still owed</h2>${owed.total ? html`<span class="amt owed-total">${fmt(owed.total)}</span>` : null}</div>
+      ${owed.stays.length ? owed.stays.map(({ booking: b, owed: left, received: got, lines }) => { const late = lines.some(p => p.due && p.due < T); return html`<div class="row" key=${b.id} style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><div class="grow"><div class="t">${b.guest_name}</div><div class="m">${(houseOf(S, b.house_id) || {}).short_name} · ${fmtDay(b.arrival)} – ${fmtDay(b.departure)}${got ? ' · ' + fmt(got) + ' received' : ''}</div>${lines.map((p, i) => html`<div class="m" key=${p.id || i}>${p.label} ${fmt(p.amount)} · due ${p.due ? fmtDay(p.due) : 'no date'}${p.due && p.due < T ? ' · overdue' : ''}</div>`)}</div><span class=${'amt' + (late ? ' bad' : '')}>${fmt(left)}</span></div>`; }) : html`<p class="muted" style="margin:0;">Nothing outstanding.</p>`}
     </section>
     <${DepositsCard} S=${S} open=${open} />
     <section class="card"><h2 class="eyebrow">Needs review</h2>

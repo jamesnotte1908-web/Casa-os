@@ -28,7 +28,10 @@ const openFromAccounts = async name => {
   await h.tap(/^Edit this booking$/);
   await app.until(() => h.title() === 'Edit this booking', 'the form');
 };
-const nights = text => text.match(/\d+ of \d+ nights booked\s*\S+ in stays that start this month/)[0];
+const nights = text => text.match(/\d+ of \d+ nights booked/)[0];
+// the month's "Income booked" under the nights: money received that belongs to no stay is in it, on its day, as on Today
+// and Accounts (James, 5 December 2026, fault 30)
+const booked = text => text.match(/nights booked\s*(\S+) in stays that start this month/)[1];
 const onCalendar = async () => { await h.nav('Calendar'); await app.until(() => /nights booked/.test(app.$('.main').textContent), 'the calendar'); return app.$('.main').textContent.replace(/\s+/g, ' '); };
 
 test('correcting the amount changes the amount, booked and received, and it stays off the calendar', async () => {
@@ -48,6 +51,8 @@ test('correcting the amount changes the amount, booked and received, and it stay
   assert.match(accounts, /Payment received · Payment[^+]*\+€650/, 'Accounts shows 650 received');
   const after = await onCalendar();
   assert.equal(nights(after), nights(before), 'no night is booked by it');
+  const euros = s => Number(s.replace(/[€.]/g, '').replace(',', '.'));
+  assert.equal(euros(booked(after)) - euros(booked(before)), 150, 'the month\'s income booked follows the corrected amount, as on Today and Accounts');
   assert.doesNotMatch(after, /Payment received/, 'and it is not listed as a stay');
 });
 

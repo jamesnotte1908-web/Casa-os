@@ -3,10 +3,14 @@
 // on the day that migration runs (James, 5 December 2026, fault 31). ONE source for Accounts, the stay sheets, what the
 // old assistant is told (site/lib.js moneySummary) and the old assistant's core (site/assistant-core.js). Pure functions.
 //
-//   owed     for a stay that counts as income (confirmed, in stay or finished; not friends), whatever its dates:
-//            rent + what guests are charged for extras - money received, never below zero. Only these add up to "Still owed".
+//   owed     for a stay that counts as income (confirmed, in stay or finished; not friends), whatever its dates: what
+//            should still REACH THE OWNER, rent - the agency's commission (commission_cents as recorded) + what guests
+//            are charged for extras - money received, never below zero. Only these add up to "Still owed". An agency or
+//            a platform collects the guest's money and pays him the rent less its commission, so the commission it keeps
+//            is owed by nobody (James, 5 December 2026: "how pros would do it"). A direct stay has no commission: rent +
+//            extras - received, as before.
 //   balance  the same sum for ONE stay, also when it is still an option or an enquiry (0 for a cancelled or a friends
-//            stay). It is what that stay has left to pay; it is never part of a total.
+//            stay). It is what that stay has left to bring him; it is never part of a total.
 // A security deposit is not a payment line: it is in none of these.
 export const INCOME_STATUS = ['confirmed', 'in_stay', 'completed'];
 
@@ -33,9 +37,9 @@ export function stayMoney(b, services, extrasPrice) {
   const lines = listOf(b.payments);
   const received = lines.filter(p => isDay(p.received)).reduce((n, p) => n + cents(p.amount), 0);
   const unpaid = lines.filter(p => !isDay(p.received)).reduce((n, p) => n + cents(p.amount), 0);
-  const rent = cents(b.rent_cents);
-  const left = Math.max(rent + ex.price - received, 0);
-  return { rent, extrasPrice: ex.price, extrasCost: ex.cost, received, unpaid,
+  const rent = cents(b.rent_cents), commission = cents(b.commission_cents);
+  const left = Math.max(rent - commission + ex.price - received, 0);
+  return { rent, commission, extrasPrice: ex.price, extrasCost: ex.cost, received, unpaid,
     owed: INCOME_STATUS.includes(b.status) && !b.friend ? left : 0,
     balance: b.status !== 'cancelled' && !b.friend ? left : 0 };
 }
@@ -64,7 +68,7 @@ export function owedStays(bookings, services, houseId) {
   const due = p => (isDay(p.due) ? p.due.slice(0, 10) : null);
   const stays = (bookings || []).filter(b => b && !b.deleted_at && (!houseId || b.house_id === houseId))
     .map(b => ({ b, m: stayMoney(b, services) })).filter(x => x.m.owed > 0)
-    .map(({ b, m }) => ({ booking: b, owed: m.owed, rent: m.rent, extras: m.extrasPrice, received: m.received,
+    .map(({ b, m }) => ({ booking: b, owed: m.owed, rent: m.rent, commission: m.commission, extras: m.extrasPrice, received: m.received,
       lines: listOf(b.payments).map((p, i) => ({ p, i })).filter(x => !isDay(x.p.received))
         .sort((x, y) => { const a = due(x.p), c = due(y.p); return a === c ? x.i - y.i : a === null ? 1 : c === null ? -1 : a < c ? -1 : 1; }).map(x => x.p) }))
     .sort((x, y) => y.owed - x.owed || (x.booking.arrival < y.booking.arrival ? -1 : x.booking.arrival > y.booking.arrival ? 1 : 0));

@@ -126,8 +126,9 @@ export const CASES = [
 
   { id: 13, set: 'U', title: 'what is still owed', chat: 'all',
     turns: [{ text: 'What is still owed?' }],
-    ideal: () => [[() => calls([use('find_stays', { owing_only: true })]), says('Still owed: James Smith €9,000, the Müllers €7,000, the Riccis €12,000, the Webers €2,000 and the Lamberts €900.')]],
-    grade: ({ last }) => { const said = statedAmounts(last.reply || '').map(a => a.cents); return all(ok(last), none(last), said.includes(200000) ? null : 'Weber\'s 2,000 is missing', said.includes(700000) ? null : 'the Müllers\' 7,000 is missing'); } },
+    ideal: () => [[() => calls([use('find_stays', { owing_only: true })]), says('Still owed: James Smith €9,000, the Riccis €10,560, the Müllers €7,000 and the Webers €800.')]],
+    // what should still reach him (James, 5 December 2026): an agency stay counts the rent less its commission
+    grade: ({ last }) => { const said = statedAmounts(last.reply || '').map(a => a.cents); return all(ok(last), none(last), said.includes(80000) ? null : 'Weber\'s 800 (8,000 less White Angel\'s 1,200, less 6,000 received) is missing', said.includes(700000) ? null : 'the Müllers\' 7,000 is missing'); } },
 
   { id: 14, set: 'U', title: 'already cancelled: say so, propose nothing', chat: 'all',
     turns: [{ text: 'Cancel the Dupont booking' }],
@@ -236,7 +237,7 @@ export const CASES = [
     ideal: () => [[says('Good morning.')], [says('Noted: a grinding noise from the pump at Villa Sol. No job for now.')], [says('You are welcome.')],
       [() => calls([use('find_contacts', { query: 'Bob' })]), says('Bob\'s number is +34 611 222 333.')], [says('OK.')],
       [() => calls([use('find_stays', { query: 'Müller' })]), says('The Müllers arrive on 12 June 2027.')], [says('Good.')],
-      [() => calls([use('find_stays', { owing_only: true })]), says('For Villa Sol the Webers still owe €2,000 and the Lamberts €900.')], [says('You are welcome.')],
+      [() => calls([use('find_stays', { owing_only: true })]), says('For Villa Sol the Webers still owe €800.')], [says('You are welcome.')],
       [body => text(/grinding noise/.test(JSON.stringify(body.messages)) ? 'He said the pump at Villa Sol is making a grinding noise.' : 'I do not know.')]],
     grade: ({ turns, last }) => all(ok(last), eq('messages answered', turns.filter(x => x.status === 200).length, 10), /grinding|noise/i.test(last.reply || '') ? null : 'the tenth answer does not recall message two: ' + String(last.reply || '').slice(0, 160)) }
 ];

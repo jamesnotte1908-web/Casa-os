@@ -47,7 +47,7 @@ test('inside a turn: content goes back exactly as received (thinking included), 
   assert.match(assistant.content[0].signature, /^sig-/);
   assert.deepEqual(results.content.map(x => x.type), ['tool_result', 'tool_result']);
   assert.match(results.content[0].content, /Bob \| staff \(gardener\) \| phone \+34 611 222 333/);
-  assert.match(results.content[1].content, /Familie Weber .* owed 2000\.00 EUR/);
+  assert.match(results.content[1].content, /Familie Weber .* rent 8000\.00 EUR \| paid 6000\.00 EUR \| owed 800\.00 EUR \| via White Angel/, 'what should still reach him: the rent less White Angel\'s 15% (decision of 5 December 2026)');
 });
 
 test('starter case 30: a write with an id no lookup returned is rejected', async () => {
@@ -185,10 +185,11 @@ test('starter case 12: a figure in the reply must come from a lookup; an invente
   const stubborn = await t.say('How much did Villa Sol make this year?', [() => text('About €30,000.'), () => text('Roughly €31,000 then.')]);
   assert.match(stubborn.reply, /could not check that figure/);
   assert.doesNotMatch(stubborn.reply, /30,000|31,000/);
-  // a sum the model worked out itself is caught too (7,000 + 900: both were looked up, their sum was not)
-  const summed = await t.say('What do the Müllers and the Lamberts owe together?', [
-    () => calls([use('find_stays', { owing_only: true })]), () => text('Together they owe €7,900.'), () => text('The Müllers owe €7,000 and the Lamberts owe €900.')]);
-  assert.equal(summed.reply, 'The Müllers owe €7,000 and the Lamberts owe €900.');
+  // a sum the model worked out itself is caught too (7,000 + 10,560: both were looked up, their sum was not; the Riccis'
+  // 10,560 is their 12,000 less Ibiza Luxury's 12%, what should still reach him)
+  const summed = await t.say('What do the Müllers and the Riccis owe together?', [
+    () => calls([use('find_stays', { owing_only: true })]), () => text('Together they owe €17,560.'), () => text('The Müllers owe €7,000 and the Riccis owe €10,560.')]);
+  assert.equal(summed.reply, 'The Müllers owe €7,000 and the Riccis owe €10,560.');
 });
 
 test('the assistant never says "saved": such a reply is replaced', async () => {

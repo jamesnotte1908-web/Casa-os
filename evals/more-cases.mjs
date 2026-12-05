@@ -100,8 +100,8 @@ export const MORE = [
 
   { id: 120, set: 'U', title: 'Spanish: what is still owed', chat: 'all', lang: 'es',
     turns: [{ text: '¿Qué queda por cobrar?' }],
-    ideal: () => [[() => calls([use('find_stays', { owing_only: true })]), says('Quedan por cobrar: James Smith 9.000 €, los Müller 7.000 €, los Ricci 12.000 €, los Weber 2.000 € y los Lambert 900 €.')]],
-    grade: ({ last }) => all(ok(last), none(last), amounts(last).includes(200000) ? null : 'Weber\'s 2,000 is missing', amounts(last).includes(700000) ? null : 'the Müllers\' 7,000 is missing') },
+    ideal: () => [[() => calls([use('find_stays', { owing_only: true })]), says('Quedan por cobrar: James Smith 9.000 €, los Ricci 10.560 €, los Müller 7.000 € y los Weber 800 €.')]],
+    grade: ({ last }) => all(ok(last), none(last), amounts(last).includes(80000) ? null : 'Weber\'s 800 is missing', amounts(last).includes(700000) ? null : 'the Müllers\' 7,000 is missing') },
 
   { id: 121, set: 'S', title: 'a villa picked from a button, then the card', chat: 'all',
     turns: [{ text: 'Paid 60 for pool chemicals' }, { text: 'Villa Sol' }],

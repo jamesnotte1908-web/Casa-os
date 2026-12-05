@@ -2,6 +2,10 @@
 // the browser. Those sums now follow 040's rules exactly, so no figure changes on the day 040 runs: "Income booked" with
 // money received that belongs to no stay, money received on an option kept out of it, "Income by villa" adding up to
 // "Income booked", and "Still owed" = per stay that counts as income, rent + extras - received, never below zero.
+// Since James's decision of the same day, "Still owed" is what should still REACH THE OWNER: an agency or a platform
+// collects the guest's money and pays him the rent less its commission, so per stay rent - commission + extras -
+// received, never below zero (a direct stay has no commission: unchanged). Income booked, commission, money received,
+// expenses and net do not change.
 // A three-villa season is written into the local database with every migration (to 060); the browser's functions,
 // fed the records as the site loads them, must give what get_totals, get_owed and casa_stay_money give, for every
 // period and every villa. (The screens themselves: tests/owed-040-app.test.mjs.)
@@ -53,14 +57,55 @@ test('Still owed: the same stays, order, amounts and open lines as get_owed, for
     const db = D.owed[h || 'all'], mine = owedStays(R.bookings, R.guest_services, h);
     assert.equal(mine.total, db.total_cents);
     assert.equal(mine.total, D.totals['all time|' + (h || 'all')].owed_cents, 'and get_totals says the same');
-    assert.deepEqual(mine.stays.map(s => [s.booking.guest_name, s.owed, s.rent, s.extras, s.received, s.lines.map(p => p.id)]),
-      db.stays.map(s => [s.guest, s.owed_cents, s.rent_cents, s.extras_price_cents, s.received_cents, s.lines.map(l => l.id)]), h || 'all villas');
+    assert.deepEqual(mine.stays.map(s => [s.booking.guest_name, s.owed, s.rent, s.commission, s.extras, s.received, s.lines.map(p => p.id)]),
+      db.stays.map(s => [s.guest, s.owed_cents, s.rent_cents, s.commission_cents, s.extras_price_cents, s.received_cents, s.lines.map(l => l.id)]), h || 'all villas');
   }
   const names = owedStays(R.bookings, R.guest_services, null).stays.map(s => s.booking.guest_name);
   assert.ok(names.includes('Lord and Lady Ashcombe'), 'a confirmed stay with no payment line owes its whole rent');
   for (const n of ['Famille de Villeneuve', 'Morgan', 'Tom and Kate', 'Novak family', 'Deleted Guest', 'Enquiry Smith', 'Rossi family']) assert.ok(!names.includes(n), n + ' owes nothing in the total');
   const ar = owedStays(R.bookings, R.guest_services, null).stays.find(s => s.booking.guest_name === 'Al-Rashid family');
-  assert.equal(ar.owed, 19600000 + 780000 + 450000 - 9800000, 'rent + the charter + the chef (not the cancelled yoga) - received; the security deposit is not in it');
+  assert.equal(ar.owed, 19600000 - 3920000 + 780000 + 450000 - 9800000, 'rent - the agency\'s 20% + the charter + the chef (not the cancelled yoga) - received; the security deposit is not in it');
+});
+
+// James, 5 December 2026: "decide what's most realistic, how pros would do it". An agency stay counts what should still
+// reach the owner: the rent less the commission the agency keeps, + the extras charged, - what he received.
+test('an agency stay counts what should still reach the owner: rent - commission + extras - received; a direct stay and the other figures are unchanged', () => {
+  const all = owedStays(R.bookings, R.guest_services, null), db = D.owed.all;
+  const of = name => all.stays.find(s => s.booking.guest_name === name), dbOf = name => db.stays.find(s => s.guest === name);
+  const money = name => stayMoney(R.bookings.find(b => b.guest_name === name), R.guest_services);
+  const row = name => D.money.find(m => m.booking_id === R.bookings.find(b => b.guest_name === name).id);
+  // the Hendersons: 200,000 through Ibiza Prestige Rentals at 20%, its payout of 160,000 received, a 3,000 chef not paid
+  assert.equal(of('Henderson family').owed, 300000, 'the chef only: the 40,000 the agency kept is owed by nobody (it was 43,000)');
+  assert.deepEqual([of('Henderson family').commission, dbOf('Henderson family').commission_cents, dbOf('Henderson family').owed_cents], [4000000, 4000000, 300000], 'get_owed says the same');
+  assert.deepEqual([money('Henderson family').owed, money('Henderson family').balance, row('Henderson family').owed_cents, row('Henderson family').balance_cents], [300000, 300000, 300000, 300000]);
+  // Sheikha Al-Thani: 560,000 at 20%, 168,000 received: 280,000 still to come (it was 392,000, the guest's full balance)
+  assert.equal(of('Sheikha Al-Thani').owed, 56000000 - 11200000 - 16800000);
+  assert.equal(dbOf('Sheikha Al-Thani').owed_cents, 56000000 - 11200000 - 16800000);
+  // an option through an agency: its own balance is net of the commission too, and it is in no total
+  assert.equal(money('Famille de Villeneuve').balance, 14800000 - 2664000 - 4440000);
+  assert.equal(row('Famille de Villeneuve').balance_cents, 14800000 - 2664000 - 4440000);
+  assert.ok(!of('Famille de Villeneuve') && !of('Rossi family'), 'an option, and an agency stay paid in full, are not in Still owed');
+  // a direct stay: rent + extras - received, as before
+  assert.equal(of('Lord and Lady Ashcombe').owed, 13300000);
+  assert.equal(of('Mr Volkov').owed, 140000000 + 15000 - 70000000);
+  assert.equal(of('The Kleins').owed, 23800000 + 1200000 - 21900000);
+  // the total is the sum of the stays, in the browser and in the database
+  assert.equal(all.total, all.stays.reduce((n, s) => n + s.owed, 0));
+  assert.equal(all.total, db.total_cents);
+  assert.equal(all.total, D.totals['all time|all'].owed_cents);
+  // whatever the period chosen, and for each villa: Still owed is get_totals' owed, the sum of get_owed's stays
+  for (const [name] of PERIODS) for (const h of villas())
+    assert.equal(owedStays(R.bookings, R.guest_services, h).total, D.totals[name + '|' + (h || 'all')].owed_cents, name + ', ' + (h || 'all villas'));
+  assert.equal(owedStays(R.bookings, R.guest_services, f.villa.talaia).stays.find(s => s.booking.guest_name === 'Henderson family').owed, 300000, 'and in Sa Talaia\'s own list');
+  // the decision changes Still owed only: Income booked, commission, money received, expenses and net stay as they were
+  const [, from, to] = PERIODS.find(p => p[0] === 'last month');
+  const m = moneyFigures(R.bookings, R.expenses, from, to, f.villa.talaia);
+  assert.equal(m.revenue, 20000000 + 140000000, 'the Hendersons\' full rent (and Mr Volkov\'s) is income booked');
+  assert.equal(m.comm, 4000000, 'the 20% the agency kept is the agency commission');
+  assert.ok(m.received >= 16000000, 'the payout of 160,000 is money received');
+  assert.equal(m.net, m.revenue - m.comm - m.exp);
+  const lm = D.totals['last month|' + f.villa.talaia];
+  assert.deepEqual([m.revenue, m.comm, m.received, m.exp], [lm.booked_cents, lm.commission_cents, lm.received_cents, lm.expenses_cents]);
 });
 
 test('one stay\'s own figures (its sheet, the old assistant): casa_stay_money for every stay', () => {

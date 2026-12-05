@@ -4,7 +4,8 @@
 //
 // What is in it: confirmed, in stay, finished, option, enquiry, cancelled, friends and deleted stays; money received
 // that belongs to no stay (bookings.source 'income'), one of them with a line that is not the whole amount; extras on
-// the stay and services (one cancelled); agency commission; partial payments; a confirmed stay with no payment line;
+// the stay and services (one cancelled); agency commission, and an agency stay paid out net of it with an extra still
+// unpaid (Henderson: 200,000 at 20%, 160,000 received, a 3,000 chef); partial payments; a confirmed stay with no payment line;
 // an overpaid stay; a malformed payment line; a security deposit held, and one given back with part kept; expenses of
 // each villa, shared ones and a deleted one.
 import { WS } from './helpers/app.mjs';
@@ -77,6 +78,10 @@ export async function seedSeason(stack) {
     payments: [line('vo1', 'On signing', 350000, day(PREV, 15), day(PREV, 15)), line('vo2', 'Monthly', 350000, day(THIS, 1), day(THIS, 3)), line('vo3', 'Monthly', 350000, day(NEXT, 1)),
       { id: 'vo4', label: 'x', amount: 'oops', received: 'not-a-date' }],
     extras: [{ id: 'x3', label: 'Wine cellar', price: '15000', cost: '9000' }] });
+  // through an agency that collects the guest's money and pays the owner the rent less its 20% (James's decision of 5
+  // December 2026): its payout of 160,000 came in after the stay; the chef charged on top, 3,000, is not paid yet
+  await add('henderson', villa.talaia, 'Henderson family', 'completed', day(PREV, 2), day(PREV, 16), 200000, { agency: agency.prestige, guests: 14,
+    payments: [line('he1', 'Payout Ibiza Prestige Rentals', 160000, day(PREV, 18), day(PREV, 18))], extras: [{ id: 'x4', label: 'Private chef', price: c(3000), cost: c(2100) }] });
   await add('ghost', villa.talaia, 'Deleted Guest', 'confirmed', day(THIS, 8), day(THIS, 15), 999000, { deleted: true, payments: [line('gh1', 'Deposit', 1000, day(THIS, 8), day(THIS, 8))] });
   await add('enquiry', villa.talaia, 'Enquiry Smith', 'enquiry', day(NEXT, 22), day(NEXT, 28), 80000);
   // services: charged to the guest on top of the rent (one cancelled, so it counts for nothing)

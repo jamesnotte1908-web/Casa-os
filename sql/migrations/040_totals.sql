@@ -8,9 +8,12 @@
 --   expenses      = gross of expenses not deleted and dated inside the period
 --   net           = booked - commission + extras price - extras cost - expenses      (money received is NOT added)
 --   received      = payment lines received inside the period, on stays not deleted and not cancelled
---   owed          = for every income stay, whatever its dates: rent + extras price - received lines, never below zero
+--   owed          = for every income stay, whatever its dates, what should still REACH THE OWNER:
+--                   rent - commission_cents (as recorded) + extras price - received lines, never below zero.
+--                   An agency or platform collects the guest's money and pays him the rent less its commission, so the
+--                   commission it keeps is owed by nobody (James, 5 December 2026). A direct stay has no commission.
 --   balance       = the same sum for ONE stay, also when it is still an option or an enquiry (not for a cancelled
---                   or a friends stay). It is what that stay has left to pay; it is never part of a total.
+--                   or a friends stay). It is what that stay has left to bring him; it is never part of a total.
 --
 -- TWO THINGS JAMES WILL SEE CHANGE ON THE DAY THIS RUNS (both follow from "one source for every total"):
 --   1. Net includes extras: + what guests are charged for extras, - what the extras cost (announced before).
@@ -18,7 +21,8 @@
 --      chat files as an income row). Accounts has always counted them; Today did not. On live there were 2 such rows
 --      on 29 November 2026, so Today's figure for a month that contains one goes up by its amount.
 -- The "Still owed" card on Accounts, the browser sums and the old assistant use this same rule (site/assistant/totals.js,
--- decided by James on 5 December 2026). See decision 2 in docs/ASSISTANT-V2.md section 7.
+-- decided by James on 5 December 2026, agency commission left out the same day). See decision 2 in docs/ASSISTANT-V2.md
+-- section 7.
 
 -- Money per stay, used by get_totals, get_owed and the assistant's stay search.
 create or replace function public.casa_stay_money(p_workspace uuid)
@@ -31,14 +35,15 @@ language sql stable security invoker set search_path = public, pg_temp as $$
          coalesce(x.cost, 0)::bigint,
          coalesce(p.received, 0)::bigint,
          coalesce(p.unpaid, 0)::bigint,
-         -- owed: what counts in a TOTAL of money still owed. Only stays that count as income.
+         -- owed: what counts in a TOTAL of money still owed (still to reach the owner: the commission an agency keeps
+         -- is owed by nobody). Only stays that count as income.
          (case when b.status in ('confirmed','in_stay','completed') and not coalesce(b.friend, false)
-               then greatest(coalesce(b.rent_cents, 0) + coalesce(x.price, 0) - coalesce(p.received, 0), 0)
+               then greatest(coalesce(b.rent_cents, 0) - coalesce(b.commission_cents, 0) + coalesce(x.price, 0) - coalesce(p.received, 0), 0)
                else 0 end)::bigint,
          -- balance: what THIS stay has left to pay. An option with a rent and no deposit yet has its whole rent left;
          -- showing 0 there would tell the owner "nothing to pay" and flag every first deposit as too much.
          (case when b.status <> 'cancelled' and not coalesce(b.friend, false)
-               then greatest(coalesce(b.rent_cents, 0) + coalesce(x.price, 0) - coalesce(p.received, 0), 0)
+               then greatest(coalesce(b.rent_cents, 0) - coalesce(b.commission_cents, 0) + coalesce(x.price, 0) - coalesce(p.received, 0), 0)
                else 0 end)::bigint
   from bookings b
   left join (select e.booking_id, sum(e.price_cents) as price, sum(e.cost_cents) as cost
@@ -172,7 +177,7 @@ begin
            'booking_id', b.id, 'guest', b.guest_name, 'house_id', b.house_id,
            'villa', (select h.name from houses h where h.id = b.house_id),
            'arrival', b.arrival, 'departure', b.departure, 'status', b.status,
-           'rent_cents', m.rent_cents, 'extras_price_cents', m.extras_price_cents,
+           'rent_cents', m.rent_cents, 'commission_cents', coalesce(b.commission_cents, 0)::bigint, 'extras_price_cents', m.extras_price_cents,
            'received_cents', m.received_cents, 'owed_cents', m.owed_cents,
            'lines', coalesce((select jsonb_agg(jsonb_build_object('id', p.payment_id, 'label', p.label, 'amount_cents', p.amount_cents, 'due', p.due) order by p.due nulls last, p.position)
                               from v_payments p where p.booking_id = b.id and p.received is null), '[]'::jsonb)

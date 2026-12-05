@@ -90,7 +90,7 @@ export function moneySummary(bookings, expenses, houses, T, services) {
   const owed = owedStays(bookings, services, null);
   const villa = id => { const h = (houses || []).find(x => x.id === id); return h ? h.short_name || h.name : null; };
   // (short: the Worker keeps its prompt within a budget, and a long list here pushed stays out of it)
-  const still_owed = { how_to_read: 'As Accounts > Still owed: confirmed or finished stays, any dates: rent + extras - received, never below 0. Options, cancelled, friends and security deposits are not in it. total is all of them: say total, never add up.',
+  const still_owed = { how_to_read: 'As Accounts > Still owed: what should still reach him from confirmed or finished stays, any dates: rent - agency commission + extras - received, never below 0 (an agency pays him the rent less its commission; what it keeps is owed by nobody). Options, cancelled, friends and security deposits are not in it. total is all of them: say total, never add up.',
     total: eur(owed.total), stays_owing: owed.stays.length,
     biggest: owed.stays.slice(0, 5).map(s => ({ guest: s.booking.guest_name, villa: villa(s.booking.house_id), arrival: s.booking.arrival, owed: eur(s.owed) })) };
   return { how_to_read: 'Worked out by the app from the records. income_booked is the rent of CONFIRMED stays by arrival date; a tentative stay (option) is not in it. Money received that belongs to no stay counts in income_booked on the day it came in. money_received is what was actually paid in the period, also on stays that are still tentative. net is income_booked minus commission minus expenses.',

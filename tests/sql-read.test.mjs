@@ -30,7 +30,7 @@ test('find_stays: a stay that ended last month is found, with what it still owes
   assert.equal(r.rows.length, 1);
   const w = r.rows[0];
   assert.equal(w.id, f.stay.weber); assert.equal(w.stage, 'completed');
-  assert.deepEqual([w.rent_cents, w.paid_cents, w.owed_cents], [800000, 600000, 200000]);
+  assert.deepEqual([w.rent_cents, w.paid_cents, w.owed_cents], [800000, 600000, 80000], 'what should still reach him: 8,000 less White Angel\'s 15% (1,200) less the 6,000 received (decision of 5 December 2026)');
   assert.equal(w.agency, 'White Angel'); assert.equal(w.villa, 'Villa Sol'); assert.equal(w.nights, 7);
 });
 
@@ -41,7 +41,7 @@ test('find_stays: defaults, filters and the order (current and upcoming first, n
   assert.deepEqual(guests(all).slice(0, 4), ['James Smith', 'Familie Müller', 'Anna Smith', 'Famiglia Ricci']);
   assert.deepEqual(guests(await stays({ status: 'cancelled' })), ['Dupont']);
   assert.deepEqual(guests(await stays({ when: 'past', limit: 25 })).sort(), ['Familia García', 'Familie Weber', 'Famille Lambert', 'Tom and Kate']);
-  assert.deepEqual(guests(await stays({ owing_only: true, limit: 25 })).sort(), ['Famiglia Ricci', 'Familie Müller', 'Familie Weber', 'Famille Lambert', 'James Smith']);
+  assert.deepEqual(guests(await stays({ owing_only: true, limit: 25 })).sort(), ['Famiglia Ricci', 'Familie Müller', 'Familie Weber', 'James Smith'], 'not the Lamberts: 16,000 less White Angel\'s 2,400 + the 900 boat day is less than the 16,000 received');
   assert.deepEqual(guests(await stays({ from: '2027-06-01', to: '2027-06-30' })), ['Familie Müller']);
   const two = await stays({ limit: 2 });
   assert.equal(two.rows.length, 2); assert.equal(two.more, two.total - 2);
@@ -58,7 +58,7 @@ test('find_stays: a stay that ended more than a year ago is only found when aske
 test('get_stay: one stay in full, with payment line ids, prep tasks and times', async () => {
   const s = await stack.rpc(f.owner.token, 'assistant_get_stay', { p_workspace: f.ws, p_id: f.stay.weber, p_today: TODAY });
   assert.deepEqual(s.payments.map(p => [p.id, p.label, p.amount_cents, p.received]), [['we-dep', 'Deposit', 600000, '2026-08-01'], ['we-bal', 'Balance', 200000, null]]);
-  assert.equal(s.check_in_time, '15:00'); assert.equal(s.owed_cents, 200000);
+  assert.equal(s.check_in_time, '15:00'); assert.equal(s.owed_cents, 80000, 'the rent less White Angel\'s commission, less what was received');
   const m = await stack.rpc(f.owner.token, 'assistant_get_stay', { p_workspace: f.ws, p_id: f.stay.muller, p_today: TODAY });
   assert.equal(m.prep_tasks.length, 3); assert.equal(m.stage, 'deposit_paid');
   assert.equal(await stack.rpc(f.owner.token, 'assistant_get_stay', { p_workspace: f.ws, p_id: f.otherStay, p_today: TODAY }), null, 'a stay of another workspace does not exist for him');

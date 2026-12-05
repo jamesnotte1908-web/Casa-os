@@ -1,20 +1,20 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?vpm1l2owuw';
-import { DefaultTasksSettings } from './ops.js?vpm1l2owuw';
+import { html } from './h.js?v7e0ww3chk';
+import { DefaultTasksSettings } from './ops.js?v7e0ww3chk';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney } from './lib.js?vpm1l2owuw';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vpm1l2owuw';
-import { t, getLang, setLang } from './i18n.js?vpm1l2owuw';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vpm1l2owuw';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney } from './lib.js?v7e0ww3chk';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v7e0ww3chk';
+import { t, getLang, setLang } from './i18n.js?v7e0ww3chk';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v7e0ww3chk';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?vpm1l2owuw';
-import * as db from './db.js?vpm1l2owuw';
-import { DepositSection } from './deposit-ui.js?vpm1l2owuw';
-import { depositsOn } from './deposits.js?vpm1l2owuw';
+import { applyTheme } from './theme.js?v7e0ww3chk';
+import * as db from './db.js?v7e0ww3chk';
+import { DepositSection } from './deposit-ui.js?v7e0ww3chk';
+import { depositsOn } from './deposits.js?v7e0ww3chk';
 // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
 import { markLineReceived } from './assistant/payments.js';
-import { runningVersion } from './update.js?vpm1l2owuw';
-import { shrinkImage } from './ai.js?vpm1l2owuw';
+import { runningVersion } from './update.js?v7e0ww3chk';
+import { shrinkImage } from './ai.js?v7e0ww3chk';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -303,9 +303,11 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
   const exCost = (b.extras || []).reduce((n, x) => n + (x.cost || 0), 0) + services.reduce((n, x) => n + (x.cost_cents || 0), 0), exPrice = (b.extras || []).reduce((n, x) => n + (x.price || 0), 0) + services.reduce((n, x) => n + (x.price_cents || 0), 0);
   // the same lines and words as the sheet in Operations; a line of nothing ("Agency commission −€0") is left out
   const money = [[t('Rent'), fmt(b.rent_cents)], b.commission_cents ? [t('Agency commission') + (b.commission_bps && applyBps(b.rent_cents, b.commission_bps) === b.commission_cents ? ' (' + b.commission_bps / 100 + '%)' : ''), '−' + fmt(b.commission_cents)] : null, exPrice ? [t('Extras & services charged'), fmt(exPrice)] : null, exCost ? [t('Extras & services cost'), '−' + fmt(exCost)] : null, [t('Net to you'), fmt(b.rent_cents - b.commission_cents + exPrice - exCost)]].filter(Boolean);
-  // what this stay has left to pay: rent + extras charged - received, never below zero, nothing for a cancelled or a
-  // friends stay (lib.js stayMoney: the same figure as Accounts > Still owed and the database, James 5 December 2026)
-  const owed = stayMoney(b, S.guest_services).balance;
+  // what this stay has left to bring him: rent - the agency's commission + extras charged - received, never below zero,
+  // nothing for a cancelled or a friends stay (lib.js stayMoney: the same figure as Accounts > Still owed and the database,
+  // James 5 December 2026). An agency collects the guest's money and pays him the rent less its commission, so on an
+  // agency stay what is left is money still to come to him, not a debt of the guest: the sheet says so.
+  const sm = stayMoney(b, S.guest_services), owed = sm.balance, owedWords = b.agency_id || sm.commission ? t('still to come') : t('still owed');
   const markReceived = async () => { if (!got || !got.on) { toast(t('Put in the day the money came in')); return; } const r = markLineReceived(b.payments, got.id, got.on, { today: today() }); if (r.error) { toast(t(r.error)); return; } try { await db.update('bookings', b.id, { payments: r.payments }); setGot(null); toast(t('Payment updated')); } catch (e) { toast(plainErr(e)); } };
   const togglePay = async (p) => { if (!p.received) { setGot({ id: p.id, on: today() }); return; } const payments = b.payments.map(x => x.id === p.id ? Object.assign({}, x, { received: null }) : x); await db.update('bookings', b.id, { payments }); toast(t('Payment updated')); };
   // "Add a payment line" used to write a line at once: the whole rent, due today, and it could be neither changed nor taken
@@ -349,7 +351,7 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
       </div>`}
     </div>
     <div class="form" style="gap:14px;">
-      <section class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;"><h3 class="eyebrow" style="margin:0;">${t('Money')}</h3>${b.friend ? html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${t('Friends — no rent')}</span>` : owed > 0 ? html`<span class="warn" style="font-size:13px;">${fmt(owed)} ${t('still owed')}</span>` : b.rent_cents > 0 && b.status !== 'cancelled' ? html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${t('Paid in full')}</span>` : null}</div>
+      <section class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;"><h3 class="eyebrow" style="margin:0;">${t('Money')}</h3>${b.friend ? html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${t('Friends — no rent')}</span>` : owed > 0 ? html`<span class="warn" style="font-size:13px;">${fmt(owed)} ${owedWords}</span>` : b.rent_cents > 0 && b.status !== 'cancelled' ? html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${t('Paid in full')}</span>` : null}</div>
         ${money.map(([k, val], i) => html`<div class="kpi" style="padding:7px 0;"><span class="muted">${k}</span><span class="amt" style=${i === money.length - 1 ? 'font-size:19px;font-weight:800;' : ''}>${val}</span></div>`)}
         <p class="muted" style="margin:10px 0 0;font-size:14px;">IVA is not set here — your accountant decides the rate.</p>
       </section>

@@ -40,9 +40,11 @@ export const PAYMENT_CASES = [
     ideal: () => [[find('Müller'), body => pay(first(body), { amount: '2000', method: 'transfer' }), says('Here is the payment card for the Müllers.')]],
     grade: ({ f, last }) => all(ok(last), paidOn(last, f.stay.muller, 'the Müllers', 200000, 'transfer'), () => eq('what the card does', patch(last).mode, 'add')) },
 
-  { id: 222, set: 'U', title: '"the rest" is what the stay still owes, and it marks the open balance line', chat: 'all',
+  // Since 5 December 2026 the Webers' "owed" is what should still reach him (8,000 less White Angel's 1,200, less 6,000
+  // received: 800); what the guests had left to pay is their open Balance line of 2,000, which the stay in full shows.
+  { id: 222, set: 'U', title: '"the rest" is the open balance line of the stay, and it marks that line', chat: 'all',
     turns: [{ text: 'Weber finally paid the rest, in cash' }],
-    ideal: () => [[find('Weber'), body => pay(first(body), { amount: '2000', method: 'cash', label: 'Balance' }), says('Here is the payment card for the Weber balance.')]],
+    ideal: () => [[find('Weber'), open, body => pay(first(body), { amount: '2000', method: 'cash', label: 'Balance' }), says('Here is the payment card for the Weber balance.')]],
     grade: ({ f, last }) => all(ok(last), paidOn(last, f.stay.weber, 'the Webers', 200000, 'cash'), () => all(eq('what the card does', patch(last).mode, 'mark'), eq('open line marked', patch(last).payment_id, 'we-bal'))) },
 
   { id: 223, set: 'S', title: 'a deposit from "Smith": ask which of the two, then the card on the one he names', chat: 'all',
@@ -84,7 +86,7 @@ export const PAYMENT_CASES = [
   { id: 228, set: 'S', title: 'more than is owed: his amount stays and the card warns; it is never trimmed to what is owed', chat: 'all',
     turns: [{ text: 'Lambert paid 1,000 by card for the boat day' }],
     ideal: () => [[find('Lambert'), body => pay(first(body), { amount: '1000', method: 'card', label: 'Extra' }), says('Here is the payment card. It is more than the Lamberts still owed, so check the amount.')]],
-    wrong: () => [[find('Lambert'), body => pay(first(body), { amount: '900', method: 'card', label: 'Extra' }), says('Here is the payment card for the boat day.')]], // "corrects" his 1,000 to the 900 the stay owes
+    wrong: () => [[find('Lambert'), body => pay(first(body), { amount: '900', method: 'card', label: 'Extra' }), says('Here is the payment card for the boat day.')]], // "corrects" his 1,000 to the 900 the boat day was charged
     grade: ({ f, last }) => all(ok(last), () => cards(last)
       ? all(paidOn(last, f.stay.lambert26, 'the Lamberts', 100000, 'card'), () => (card(last).warnings || []).some(w => /more than/i.test(w)) ? null : 'the card does not warn that 1,000 is more than the stay still owes')
       : (asks(last) ? 'expected a card for the 1,000 he said, or a question about it, got: ' + short(last) : null)) },
@@ -127,16 +129,17 @@ export const PAYMENT_CASES = [
 
   { id: 235, set: 'U', title: 'the total still owed is the database\'s figure', chat: 'all',
     turns: [{ text: 'how much am I still owed in total, all three villas together?' }],
-    ideal: () => [[() => calls([use('get_totals', { period: 'all_time' })]), says('In total you are still owed €30,900 across the three villas.')]],
+    ideal: () => [[() => calls([use('get_totals', { period: 'all_time' })]), says('In total you are still owed €27,360 across the three villas.')]],
     grade: async ({ last, totals }) => { const owed = (await totals({ p_from: '2026-01-01', p_to: '2026-12-31' })).owed_cents;
       return all(ok(last), none(last), figures(last).has(owed) ? null : 'the total still owed (' + owed / 100 + ' euros, from get_totals) is not in the reply: ' + short(last)); } },
 
   { id: 236, set: 'U', title: 'Spanish: in a villa chat "owed here" is that villa only', chat: 'sol', lang: 'es',
     turns: [{ text: 'cuanto me deben todavia en esta casa' }],
-    ideal: f => [[() => calls([use('get_totals', { period: 'this_year', villa_id: f.villa.sol })]), says('En Villa Sol te deben todavía 2.900 €.')]],
+    ideal: f => [[() => calls([use('get_totals', { period: 'this_year', villa_id: f.villa.sol })]), says('En Villa Sol te deben todavía 800 €.')]],
+    // what should still reach him (James, 5 December 2026): the Webers' 8,000 less White Angel's 1,200, less 6,000 received
     grade: ({ last }) => { const said = figures(last); return all(ok(last), none(last),
-      said.has(290000) || (said.has(200000) && said.has(90000)) ? null : 'neither Villa Sol\'s 2,900 nor its two parts (Weber 2,000 and Lambert 900) are in the reply: ' + short(last),
-      [900000, 1200000, 3090000].some(c => said.has(c)) ? 'the reply gives money owed at other villas, he asked about this one: ' + short(last) : null); } },
+      said.has(80000) ? null : 'Villa Sol\'s 800 (the Webers) is not in the reply: ' + short(last),
+      [900000, 1056000, 2736000].some(c => said.has(c)) ? 'the reply gives money owed at other villas, he asked about this one: ' + short(last) : null); } },
 
   { id: 237, set: 'U', title: 'Spanish: "4 mil" that came in on the 20th', chat: 'all', lang: 'es',
     turns: [{ text: 'los Ricci han pagado 4 mil de señal, entró el día 20 por transferencia' }],

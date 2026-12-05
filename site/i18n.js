@@ -129,3 +129,6 @@ export function startAutoTranslate(root) {
   walk(root);
   window.addEventListener('casa:lang', () => { walk(root); });
 }
+// the sheet of an agency stay: what is left is money still to come to him (fix "agencynet", James's decision of 5 December 2026; existing entries win)
+D.fr = Object.assign({ "still to come": "encore à recevoir" }, D.fr);
+D.es = Object.assign({ "still to come": "aún por recibir" }, D.es);

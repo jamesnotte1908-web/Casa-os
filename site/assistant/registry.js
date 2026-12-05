@@ -92,7 +92,7 @@ Use it for: a deposit, a balance, an extra or a tip paid by a guest or an agency
 action "record": target_id is the id of the stay the money is for, from find_stays. Look the stay up by the payer's name first; stays that have already ended are included and are valid targets. If no stay matches, or several could, ask who the money is from and which stay it is for with ask_choice. Only when the owner says the money belongs to no stay at all (for example a refund from a supplier or a one-off rental of the garden) use an empty target_id together with "payer" and "villa".
 action "update" or "delete": target_id is the id of the payment line, from get_stay.
 Fields:
-- amount: in euros, e.g. 2000 or 350.50. Copy it from the owner's words or from the stay's owed amount when he says "the balance" or "the rest". Never work an amount out yourself.
+- amount: in euros, e.g. 2000 or 350.50. Copy it from the owner's words; when he says "the balance" or "the rest", from the stay's open payment line (get_stay), or from its owed amount (what should still reach him: on an agency stay, what the agency still pays out). Never work an amount out yourself.
 - date: the day the money arrived, YYYY-MM-DD. Leave it out for today.
 - method: cash, transfer or card.
 - label: Deposit, Balance, Extra, Tip or Other.

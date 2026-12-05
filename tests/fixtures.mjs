@@ -122,6 +122,7 @@ export async function seed(stack) {
 //   expenses: the fifteen rows above                                                                      =  4,723.05
 //   net = 34,000 - 3,600 + 900 - 650 - 4,723.05                                                           = 25,926.95
 //   received in 2026: Müller 3,000 · Weber 6,000 · García 9,500 · Lambert 16,000 · Garden 500             = 35,000.00
-//   owed (confirmed stays of any year): Smith A 9,000 · Müller 7,000 · Ricci 12,000 · Weber 2,000
-//                                       · Lambert 900 (the boat day was charged and never paid)           = 30,900.00
-export const SEASON_2026 = { booked_cents: 3400000, commission_cents: 360000, extras_price_cents: 90000, extras_cost_cents: 65000, expenses_cents: 472305, net_cents: 2592695, received_cents: 3500000, owed_cents: 3090000, stays: 4 };
+//   owed (confirmed stays of any year, what should still reach the owner: rent - commission + extras - received;
+//   James, 5 December 2026): Smith A 9,000 · Müller 7,000 · Ricci 12,000 - 1,440 = 10,560 · Weber 8,000 - 1,200 - 6,000 = 800
+//                         · Lambert 16,000 - 2,400 + 900 - 16,000 is below zero: 0                         = 27,360.00
+export const SEASON_2026 = { booked_cents: 3400000, commission_cents: 360000, extras_price_cents: 90000, extras_cost_cents: 65000, expenses_cents: 472305, net_cents: 2592695, received_cents: 3500000, owed_cents: 2736000, stays: 4 };

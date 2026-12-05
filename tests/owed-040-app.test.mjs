@@ -6,6 +6,8 @@
 //   29  "Income by villa" adds up to "Income booked": money received on an option is in neither, only in Money received.
 //   30  Money received that belongs to no stay is in "Income booked" on Today and Calendar too, as on Accounts.
 //   31  "Still owed" lists the stays (biggest first, with their open payment lines), rent + extras - received.
+//   and James's decision of the same day: it is what should still reach him, so an agency stay counts the rent less the
+//   commission the agency keeps (rent - commission + extras - received), and its sheet says "still to come".
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startStack } from './stack/mini.mjs';
@@ -98,15 +100,62 @@ test('Accounts: "Still owed" lists the stays behind get_owed, biggest first, wit
   assert.doesNotMatch(card.textContent, /Villeneuve|Tom and Kate|Morgan/, 'an option, friends and a cancelled stay owe nothing in it');
 });
 
-test('the stay\'s sheet says what get_owed says that stay still owes, extras included', async () => {
+test('the stay\'s sheet says what get_owed says that stay still owes, extras included (an agency stay: still to come)', async () => {
   const card = section(/^Still owed/);
   app.click([...card.querySelectorAll('.row')].find(r => /Al-Rashid/.test(r.textContent)));
   const sheet = await app.until(() => app.$$('.sheet').find(s => /Al-Rashid/.test(s.textContent)), 'the sheet of the Al-Rashid stay');
   const owed = D.owed.all.stays.find(s => s.guest === 'Al-Rashid family').owed_cents;
-  assert.equal(owed, 19600000 + 780000 + 450000 - 9800000);
-  assert.match(sheet.textContent.replace(/\s+/g, ' '), new RegExp('€' + String(owed / 100).replace(/\B(?=(\d{3})+(?!\d))/g, '\\.') + ' still owed'));
+  assert.equal(owed, 19600000 - 3920000 + 780000 + 450000 - 9800000, 'rent less Ibiza Prestige Rentals\' 20%, + the extras, - received');
+  assert.match(sheet.textContent.replace(/\s+/g, ' '), new RegExp('€' + String(owed / 100).replace(/\B(?=(\d{3})+(?!\d))/g, '\\.') + ' still to come'));
   const close = [...sheet.querySelectorAll('button')].find(b => /^Close$/.test(b.textContent.trim()) || b.getAttribute('aria-label') === 'Close');
   if (close) app.click(close); await sleep(80);
+});
+
+// James, 5 December 2026 ("decide what's most realistic, how pros would do it"): an agency collects the guest's money and
+// pays him the rent less its commission, so Still owed counts what should still reach him. The Hendersons: 200,000 through
+// Ibiza Prestige Rentals at 20%, its payout of 160,000 received, a 3,000 chef charged and not paid: 3,000 (it was 43,000).
+test('an agency stay: the card, both stay sheets and their words in three languages count what should still reach him', async () => {
+  const words = el => el.textContent.replace(/\s+/g, ' ');
+  const dbOwed = name => D.owed.all.stays.find(s => s.guest === name).owed_cents;
+  assert.equal(dbOwed('Henderson family'), 300000);
+  assert.equal(dbOwed('Sheikha Al-Thani'), 56000000 - 11200000 - 16800000);
+  await nav('Accounts');
+  await villa('Sa Talaia');
+  const row = name => [...section(/^Still owed/).querySelectorAll('.row')].find(r => r.querySelector('.t').textContent.trim() === name);
+  assert.equal(cents(row('Henderson family').querySelector('.amt').textContent), 300000, 'the card: the chef only, not the 40,000 the agency kept');
+  assert.equal(cents(row('Sheikha Al-Thani').querySelector('.amt').textContent), 28000000, 'the card: 560,000 less 112,000 commission less 168,000 received');
+  assert.equal(cents(section(/^Still owed/).querySelector('.owed-total').textContent), D.owed[f.villa.talaia].total_cents, 'the villa\'s total');
+  // the stay's sheet, opened from the card: "still to come", in English, French and Spanish
+  app.click(row('Henderson family'));
+  const sheet = await app.until(() => app.$$('.sheet').find(s => /Henderson family/.test(s.textContent)), 'the sheet of the Henderson stay');
+  assert.match(words(sheet), /€3\.000 still to come/);
+  assert.doesNotMatch(words(sheet), /still owed/);
+  const lang = async l => { app.win.localStorage.setItem('casa.lang', l); app.win.dispatchEvent(new app.win.Event('casa:lang')); await sleep(150); };
+  try {
+    await lang('fr'); assert.match(words(app.$$('.sheet').find(s => /Henderson family/.test(s.textContent))), /€3\.000 encore à recevoir/);
+    await lang('es'); assert.match(words(app.$$('.sheet').find(s => /Henderson family/.test(s.textContent))), /€3\.000 aún por recibir/);
+  } finally { await lang('en'); }
+  const closeAll = async () => { for (let i = 0; i < 4 && app.$('.scrim .sheet'); i++) { app.click([...app.$('.scrim .sheet').querySelectorAll('.sheet-head button')].find(b => /^Close$/.test(b.textContent.trim()))); await sleep(80); } };
+  await closeAll();
+  // a direct stay is unchanged and keeps its words
+  await villa('Sa Punta');
+  app.click(row('Lord and Lady Ashcombe'));
+  const direct = await app.until(() => app.$$('.sheet').find(s => /Ashcombe/.test(s.textContent)), 'the sheet of the Ashcombe stay');
+  assert.match(words(direct), /€133\.000 still owed/);
+  await closeAll();
+  await villa('All villas');
+  // the stay's sheet in Operations says the same
+  await nav('Operations');
+  app.click(await app.until(() => app.byText('.main .chip', /^Everything ahead$/), 'the range Everything ahead')); await sleep(80);
+  const opsSheet = async guest => {
+    const c = await app.until(() => app.$$('.ops-grid > section').find(x => (x.textContent || '').includes(guest)), guest + ' in Operations');
+    app.click([...c.querySelectorAll('button')].find(b => /^Open stay$/.test(b.textContent.trim())));
+    return app.until(() => app.$$('.scrim .sheet').find(x => x.querySelector('.sheet-head h2') && x.querySelector('.sheet-head h2').textContent.trim() === guest), 'the Operations sheet of ' + guest);
+  };
+  assert.match(words(await opsSheet('Sheikha Al-Thani')), /Money€280\.000 still to come/);
+  await closeAll();
+  assert.match(words(await opsSheet('Lord and Lady Ashcombe')), /Money€133\.000 still owed/);
+  await closeAll();
 });
 
 test('the old assistant is told the same: "still owed" by stay and its total, and each stay\'s own balance with its extras', async () => {
@@ -138,4 +187,11 @@ test('the old assistant is told the same: "still owed" by stay and its total, an
   for (const s of seen) assert.equal(Math.round(s.owed * 100), balance(s.id), 'what ' + (s.label || s.guest) + ' has left to pay');
   const volkov = seen.find(s => /Volkov/.test(s.label || s.guest));
   assert.equal(Math.round(volkov.owed * 100), 140000000 + 15000 - 70000000, 'his wine cellar (an extra) is in it');
+  // an agency stay: what should still reach him (James, 5 December 2026), in what the model reads and in what it is told
+  const henderson = seen.find(s => /Henderson/.test(s.label || s.guest)), althani = seen.find(s => /Al-Thani/.test(s.label || s.guest));
+  assert.equal(Math.round(henderson.owed * 100), 300000, 'the Hendersons: the chef only, the payout of 160,000 being the rent less the 20%');
+  assert.equal(Math.round(althani.owed * 100), 28000000, 'Sheikha Al-Thani: 560,000 less 112,000 commission less 168,000 received');
+  assert.match(sys, /It is what should still reach him: an agency stay counts the rent less the agency's commission/);
+  assert.match(sys, /not money still owed \(a stay's owed already leaves it out\)/);
+  assert.match(so.how_to_read, /rent - agency commission \+ extras - received/);
 });

@@ -68,7 +68,8 @@ test('get_owed lists the stays behind the owed total, with their open payment li
   const o = await stack.rpc(f.owner.token, 'get_owed', { p_workspace: f.ws });
   assert.equal(o.total_cents, SEASON_2026.owed_cents);
   const weber = o.stays.find(s => s.guest === 'Familie Weber');
-  assert.equal(weber.owed_cents, 200000);
+  assert.equal(weber.owed_cents, 80000, 'what should still reach him: 8,000 less White Angel\'s 1,200, less the 6,000 received');
+  assert.equal(weber.commission_cents, 120000, 'and the commission the agency keeps is given with it');
   assert.deepEqual(weber.lines.map(l => [l.label, l.amount_cents]), [['Balance', 200000]]);
 });
 

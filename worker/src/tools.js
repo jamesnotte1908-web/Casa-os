@@ -164,7 +164,7 @@ const handlers = {
       'extras charged to guests: ' + m(t.extras_price_cents) + ' | extras cost: ' + m(t.extras_cost_cents), 'expenses: ' + m(t.expenses_cents),
       'NET (booked - commission + extras charged - extras cost - expenses): ' + m(t.net_cents),
       'money received in this period: ' + m(t.received_cents) + ' (its own line, not part of net)',
-      'still owed by guests today (all confirmed stays, any period): ' + m(t.owed_cents)];
+      'still owed today, what should still reach him (all confirmed stays, any period; an agency stay counts the rent less its commission): ' + m(t.owed_cents)];
     if (r.groups.length) { lines.push('BY ' + group.toUpperCase() + ':'); r.groups.forEach(g => lines.push('- ' + g.label + ': ' + (group === 'category' ? 'expenses ' + m(g.expenses_cents) : 'booked ' + m(g.booked_cents) + ', commission ' + m(g.commission_cents) + (group === 'agency' ? '' : ', expenses ' + m(g.expenses_cents) + ', net ' + m(g.net_cents) + ', received ' + m(g.received_cents))))); }
     return { text: lines.map(flat).join('\n') };
   },

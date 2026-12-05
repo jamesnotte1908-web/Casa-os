@@ -1,0 +1,4 @@
+start: read code; plan pay10 by stayMoney balance (+extras on stay entity), lineOffer in payments.js for forms/ops, stillOwed by owed, Worker prompt 'the rest' rule
+step1: tests/agency-plus.test.mjs written; all 9 fail on HEAD
+step2: lineOffer (payments.js) in forms/ops; pay10 by balance+extras (stay_extras), stillOwed by owed, STR keys; worker prompt rule; agency-plus 9/9 pass
+step3: stamped (temp), full npm test running; partial patch saved (stamped paths)

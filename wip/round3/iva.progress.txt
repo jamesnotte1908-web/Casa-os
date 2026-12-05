@@ -1,0 +1,4 @@
+step1: applied round-2 iva.patch with --3way, resolved forms.js imports, ops.js commission label + owedWords, i18n both blocks
+step2: new rule totalByHand/ivaFor/figuresOf + rateSaid (IVA words, 100%) in invoices.js; core finalize/applyAnswer use state.read/rate_said, echo changes nothing; worker carries read/rate_said and tapped flag; chat card uses rule + syncs session state; round-2 tests updated; W1-W5 E1 E2 pass
+step3: first-message rate is part of reading (rate_said only on corrections); tests/iva-echo-worker.test.mjs (11 tests, complete+changed modes; all fail on HEAD, pass on fix)
+step4: tests/iva-echo-e2e.test.mjs (E1,E2,W2 screens,flow; fail on HEAD, pass on fix); ivaKept delegates to ivaFor (one rule)

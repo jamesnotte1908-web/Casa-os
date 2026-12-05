@@ -1,0 +1,4 @@
+13:14 step0: round-2 villa.patch applied with --3way on v68 HEAD; conflicts (imports, i18n tail) resolved
+13:27 step1: core resolves villas over all villas (closed marked), masking + shared words; closed rule on winner/tie; here/open-named; noStay money; applyAnswer; update_booking move; probe + chat-real S1 S5 ask
+13:33 step2: tests/villa-closed-r3-core.test.mjs (7 tests pass); full run 2497/2503, the 2 fails were a load timeout (r9b-6 passes alone) and the stamp
+13:34 step3: 008 edited in place (closed_at from now(), never moved; guard renamed casa_villa_open_guard with ops_status); check-2.sql; tests/villa-closed-r3-sql.test.mjs (3 pass)

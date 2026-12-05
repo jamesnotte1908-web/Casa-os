@@ -1,4 +1,0 @@
-21:21 start: round 5 villa5.patch applied (3way, clean)
-21:29 core: state.shut / state.villa_chosen in finalize + applyAnswer; side record asks the closed question first; cap exempt; update_booking keeps it; core-postponed all ask, open == before
-21:32 worker: first record's closed question carries its line (code-made summary); r4-chat test updated for it; villa tests green; checker B postponed.py all ask
-21:36 r6-chat test (4) + kit added: pass on fix, fail 4/4 on round 5 and on HEAD; update_booking accepts a bare typed villa

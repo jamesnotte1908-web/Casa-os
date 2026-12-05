@@ -10,52 +10,15 @@ index e289446..4b76374 100644
  | `010_helpers.sql` | small helper functions and two read-only views | nothing |
  | `020_status.sql` | one booking status: check-in and check-out are stored as facts | Operations offers six statuses to choose from; "Deposit paid", "Preparing" and "Completed" follow from payments and dates. Run `sql/preview/020_status_preview.sql` first: one result, a few lines saying which bookings change and how the income total moves |
  | `030_contacts.sql` | contacts and notes, filled from what is already there (agencies, guests, and what the old assistant was told to remember) | Settings shows Contacts and Notes and rules. Safe to run again later: it only adds what is new |
-diff --git a/site/ai.js b/site/ai.js
-index 488d91d..d4e442b 100644
---- a/site/ai.js
-+++ b/site/ai.js
-@@ -1,5 +1,5 @@
- // Talks to the Cloudflare Worker (which talks to Gemini). Also image shrinking and voice recording.
--import { token } from './db.js?v338kee17b';
-+import { token } from './db.js?vevoy9ih0c';
- 
- const cfg = window.CASA_CONFIG || {};
- export const workerConfigured = () => cfg.WORKER_URL && !/YOUR-SUBDOMAIN/.test(cfg.WORKER_URL);
 diff --git a/site/app.js b/site/app.js
-index 1022b1d..ee80941 100644
+index 1022b1d..1aec011 100644
 --- a/site/app.js
 +++ b/site/app.js
-@@ -1,19 +1,20 @@
- window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
- // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
--import { html, render } from './h.js?v338kee17b';
-+import { html, render } from './h.js?vevoy9ih0c';
- import { useState, useEffect, useMemo } from 'preact/hooks';
--import { fmtFull, today, ACCENTS } from './lib.js?v338kee17b';
--import * as db from './db.js?v338kee17b';
--import { workerConfigured, shrinkForUpload } from './ai.js?v338kee17b';
--import { useToast, Chips, Field, Guard } from './ui.js?v338kee17b';
--import { Today, Calendar, Todo, Accounts } from './screens.js?v338kee17b';
--import { Operations, StayOps, ensureStayTasks } from './ops.js?v338kee17b';
--import { runningVersion, checkForUpdate, fetchIndex } from './update.js?v338kee17b';
--import { Chat } from './chat.js?v338kee17b';
--import { Chat2 } from './chat2.js?v338kee17b';
--import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?v338kee17b';
--import { t, getLang, startAutoTranslate } from './i18n.js?v338kee17b';
--import './theme.js?v338kee17b';
-+import { fmtFull, today, ACCENTS } from './lib.js?vevoy9ih0c';
-+import * as db from './db.js?vevoy9ih0c';
-+import { workerConfigured, shrinkForUpload } from './ai.js?vevoy9ih0c';
-+import { useToast, Chips, Field, Guard } from './ui.js?vevoy9ih0c';
-+import { Today, Calendar, Todo, Accounts } from './screens.js?vevoy9ih0c';
-+import { Operations, StayOps, ensureStayTasks } from './ops.js?vevoy9ih0c';
-+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vevoy9ih0c';
-+import { Chat } from './chat.js?vevoy9ih0c';
-+import { Chat2 } from './chat2.js?vevoy9ih0c';
-+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vevoy9ih0c';
-+import { t, getLang, startAutoTranslate } from './i18n.js?vevoy9ih0c';
-+import './theme.js?vevoy9ih0c';
-+import { openVillas } from './villas.js?vevoy9ih0c';
+@@ -14,6 +14,7 @@ import { Chat2 } from './chat2.js?v338kee17b';
+ import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?v338kee17b';
+ import { t, getLang, startAutoTranslate } from './i18n.js?v338kee17b';
+ import './theme.js?v338kee17b';
++import { openVillas } from './villas.js?v338kee17b';
  
  const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
  
@@ -95,7 +58,7 @@ index 1022b1d..ee80941 100644
        ${spaces.length > 1 && html`<select class="input" style="margin-top:10px;min-height:40px;" value=${ws.id} onChange=${e => setWs(spaces.find(s => s.id === e.target.value))}>${spaces.map(s => html`<option value=${s.id}>${s.name}</option>`)}</select>`}
      </header>
 diff --git a/site/assistant-core.js b/site/assistant-core.js
-index a5f44a6..a00c5b9 100644
+index a5f44a6..c44f552 100644
 --- a/site/assistant-core.js
 +++ b/site/assistant-core.js
 @@ -26,11 +26,11 @@ const tokens = s => fold(s).split(' ').filter(w => w && !STOP.has(w));
@@ -298,7 +261,7 @@ index a5f44a6..a00c5b9 100644
    if (kind === 'create_expense' && num('amount') && f.amount < 0) { kind = 'record_payment'; f.amount = Math.abs(f.amount); if (!f.guest_name && f.vendor) f.guest_name = f.vendor; }
    if (kind === 'record_payment' && num('amount')) f.amount = Math.abs(f.amount);
    // inv10: a figure over 500,000 is asked once, with the figure read offered to tap. The figure he gives to that question
-@@ -1731,11 +1836,59 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1731,11 +1836,61 @@ export function finalize(parsed, state, ctx, thread, opts) {
    const ownVilla = !!(state.doc && state.draft && has(state.draft.house_id));
    const printedVilla = has(merged.villa_printed) ? String(merged.villa_printed) : null; delete merged.villa_printed;
    let villaAsk = null;
@@ -307,7 +270,8 @@ index a5f44a6..a00c5b9 100644
 +  // so only true and the ids of his own villas are taken (a closed one for shut, an open one for villa_chosen).
 +  const sameRecord = state.mode !== 'idle' && state.kind === kind && (ctx.closed_houses || []).length > 0;
 +  const shutVilla = sameRecord ? closedOf(state.shut, ctx) : null;
-+  const shutWas = sameRecord && !(state.skipped || []).includes('house_id') && (state.shut === true || !!shutVilla);
++  const shutKept = sameRecord && (state.shut === true || !!shutVilla), shared = shutKept && (state.skipped || []).includes('house_id');
++  const shutWas = shutKept && !shared;
 +  const chosen = sameRecord && typeof state.villa_chosen === 'string' && ctx.houses.some(h => h.id === state.villa_chosen) ? state.villa_chosen : null;
 +  let shutNow = null, chosenNow = null;
    if (['create_booking', 'create_expense', 'create_task', 'record_payment', 'add_note'].includes(kind) && !ownVilla) {
@@ -341,6 +305,7 @@ index a5f44a6..a00c5b9 100644
 +      // The villa he then taps, or types alone, stays for the record (state.villa_chosen): "300, not the Jondal guy",
 +      // typed to "How much was it?" after he tapped Nou, moved the card to Jondal.
 +      if (chosen) { merged.house_id = chosen; decided = true; chosenNow = chosen; if (has(fresh.house_id) && fresh.house_id !== chosen) parsed.summary = ''; }
++      else if (shared) { merged.house_id = null; decided = true; shutNow = shutVilla ? shutVilla.id : true; }   // he said "Shared": no villa, whatever his words
 +      else if (state.mode === 'gathering' && state.field === 'house_id') {
 +        const own = openAnswered(rawU, ctx);
 +        // (asked again plainly, as a typed answer is: he was told it is closed when the question was asked)
@@ -359,7 +324,7 @@ index a5f44a6..a00c5b9 100644
      else if (pv && pv.id) { if (!villaAnswered) merged.house_id = pv.id; }
      else if (pv) {                                   // printed, and none of his: asked; skipped, it stays empty
        if (!villaAnswered) { merged.house_id = null; villaAsk = { field: 'house_id', text: S(lang, 'unknown_villa', { v: quoted(printedVilla) }), options: ctx.houses.map(h => ({ id: h.id, label: h.short || h.label })) }; }
-@@ -1745,6 +1898,27 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1745,6 +1900,29 @@ export function finalize(parsed, state, ctx, thread, opts) {
      // resolved it is asked (boo5: the model left the printed name out, said it was not his villa, and the booking went on Sol)
      else if (!merged.house_id && ctx.active_house_id && !(isDoc && kind === 'create_booking')) merged.house_id = ctx.active_house_id;
    }
@@ -379,15 +344,17 @@ index a5f44a6..a00c5b9 100644
 +      const said = closedNamed(rawU, ctx), hit = closedHit(resolve(rawU, 'house', ctx), ctx);
 +      const other = st && st.house_id !== merged.house_id ? said.villas.concat(hit ? [hit] : []).filter(v => v.id !== st.house_id) : [];
 +      if (other.length || shutWas) {
-+        const cl = said.clear && said.clear.id !== st.house_id ? said.clear : shutVilla && shutVilla.id !== st.house_id ? shutVilla : null;
-+        merged.house_id = null; villaAsk = cl ? closedAsk(cl, ctx) : plainVillaAsk(ctx); shutNow = cl ? cl.id : true;
++        // (asked again plainly once he has been told it is closed, as for a new record)
++        const again = state.mode === 'gathering' && state.field === 'house_id';
++        const cl = said.clear && said.clear.id !== st.house_id ? said.clear : shutVilla && shutVilla.id !== st.house_id && !again ? shutVilla : null;
++        merged.house_id = null; villaAsk = cl ? closedAsk(cl, ctx) : plainVillaAsk(ctx); shutNow = cl ? cl.id : shutVilla ? shutVilla.id : true;
 +      }
 +    }
 +  }
    // boo12: a booking through a platform (Airbnb, Booking.com, Vrbo) came through that platform: the platform is its
    // agency, and "Through an agency, or direct?" is not asked. An Airbnb confirmation was asked it. The platform is read
    // from the source the model gave, the agency printed, what the document says it is, or his own words.
-@@ -1794,8 +1968,12 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1794,8 +1972,12 @@ export function finalize(parsed, state, ctx, thread, opts) {
    if (merged.assignee && ctx.people.some(p => p.id === merged.assignee)) merged.assignee = ctx.people.find(p => p.id === merged.assignee).label;
    if (merged.vendor && ctx.people.some(p => p.id === merged.vendor)) merged.vendor = ctx.people.find(p => p.id === merged.vendor).label;
    const askedNow = state.asked || [];
@@ -401,7 +368,7 @@ index a5f44a6..a00c5b9 100644
    if (parsed.__depositMixed != null) v.unresolved.push(S(lang, 'dep_mixed', { n: parsed.__depositMixed }));
    if (parsed.__depositSum != null) v.unresolved.push(S(lang, 'dep_sum', { n: parsed.__depositSum }));
    // Money received on a stay, checked against that stay (assistant/payments.js paymentTwin). pay5/boo1: the same amount
-@@ -1864,6 +2042,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1864,6 +2046,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
    const nsKey = [opts.newStayKey, state.new_stay_key].find(k => typeof k === 'string' && /^[\w-]{1,64}$/.test(k)) || null;
    if (nsKey && (kind === 'create_booking' || (forNewStay && (kind === 'record_payment' || kind === 'security_deposit')))) nextState.new_stay_key = nsKey;
    if (state.kind_said && kind === state.kind) nextState.kind_said = state.kind_said;   // rule A: his answer, kept
@@ -411,7 +378,7 @@ index a5f44a6..a00c5b9 100644
    // "Through an agency, or direct?" is answered by a contract between the owner and the guest (a document, source
    // direct and no agency printed), or by the owner's own word "direct". A spoken booking is NOT direct because he named
    // no agency: then the question stays.
-@@ -1887,7 +2068,10 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1887,7 +2072,10 @@ export function finalize(parsed, state, ctx, thread, opts) {
    if (kind === 'record_payment' && !askedKind && state.kind_ask) askKind = true;
    const kindQ = kind === 'record_payment' && askKind && !askedKind ? moneyKindAsk(false, typeof v.fields.amount === 'number' && Number.isFinite(v.fields.amount) ? Math.abs(v.fields.amount) : null) : null;
    if (kindQ && opts.side) parsed.__ask = kindQ;
@@ -423,7 +390,7 @@ index a5f44a6..a00c5b9 100644
    if (!question) {
      const modelQ = parsed.question && parsed.question.field && !has(v.fields[parsed.question.field]) && !nextState.asked.includes(parsed.question.field) ? parsed.question : null;
      // what is missing on the card (the villa, who paid, how, what for) comes after it, since a security deposit needs none
-@@ -1907,7 +2091,7 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1907,7 +2095,7 @@ export function finalize(parsed, state, ctx, thread, opts) {
      const all = question.options || [], none = all.filter(o => o && o.id === '__no_stay'), rest = all.filter(o => o && o.id !== '__no_stay' && !/^__new:/.test(String(o.id)));
      question = Object.assign({}, question, { options: offerNew.map(n => ({ id: '__new:' + n.key, label: newStayLabel(n, ctx) })).concat(rest).slice(0, none.length ? 3 : 4).concat(none) });
    }
@@ -432,7 +399,7 @@ index a5f44a6..a00c5b9 100644
    if (kindQ && question !== kindQ) { nextState.kind_ask = true; if (fromDep) nextState.kind_dep = true; }
    if (question && question === depDateAsk) v.fields.date = null;            // the date still to come is asked: off the card
    else if (depDateAsk) v.unresolved.push(depDateAsk.text);                 // it cannot be asked any more: said on the card
-@@ -1924,7 +2108,7 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1924,7 +2112,7 @@ export function finalize(parsed, state, ctx, thread, opts) {
    // the question goes to the end; what came before it stays ("The total is under a stain, I cannot read it." used to be
    // replaced by "How much was it?" alone, so he did not learn why he was asked)
    if (question && (!reply || /\?\s*$/.test(reply))) { const before = reply.replace(/[^.!?]*\?\s*$/, '').trim(); reply = before && before !== reply ? before + ' ' + question.text : question.text; }
@@ -441,14 +408,16 @@ index a5f44a6..a00c5b9 100644
    // for a new booking read off the same document: Confirm puts it on the stay that booking card makes, or asks; never on
    // another stay of the same family by its name (site/chat.js newStayOf)
    if (forNewStay && (kind === 'record_payment' || kind === 'security_deposit')) proposal.for_new_stay = true;
-@@ -1948,11 +2132,17 @@ export function applyAnswer(state, field, raw, ctx) {
+@@ -1948,11 +2136,19 @@ export function applyAnswer(state, field, raw, ctx) {
    if (state.kind_ask) s.kind_ask = true;       // rule A: "rent, or the security deposit?" still to ask
    if (state.kind_dep) s.kind_dep = true;       // ...for a security deposit the model read (a deposit for rule B)
    if (state.kind_said) s.kind_said = state.kind_said;   // ...answered: rent (or an expense)
 +  // round 6 of fix 19: the closed villa's question still owed (true, or the closed villa it named), and the open villa he
 +  // gave for it; from the browser, so only true and the ids of his villas are taken
-+  if (state.shut === true || closedOf(state.shut, ctx)) s.shut = state.shut;
-+  if (typeof state.villa_chosen === 'string' && ctx.houses.some(h => h.id === state.villa_chosen)) s.villa_chosen = state.villa_chosen;
++  if ((ctx.closed_houses || []).length) {
++    if (state.shut === true || closedOf(state.shut, ctx)) s.shut = state.shut;
++    if (typeof state.villa_chosen === 'string' && ctx.houses.some(h => h.id === state.villa_chosen)) s.villa_chosen = state.villa_chosen;
++  }
    // Rule A: "Is the X € rent, or the security deposit?" cannot be skipped and is never decided without his answer. Skip
    // (the screen no longer shows it on this question; a typed "skip", or a tap from an older screen), a reply that says
    // neither or both ('__again', kindSaid) or one that cannot be read: the same question again, with its two buttons. Skip
@@ -459,7 +428,7 @@ index a5f44a6..a00c5b9 100644
    if (r && r.skip) { s.skipped.push(field); return { state: s, ask: null }; }
    if (r === undefined) return null;
    // the figure that was asked about (remembered with the question) is what was kept or what was given back; the reason
-@@ -1965,7 +2155,10 @@ export function applyAnswer(state, field, raw, ctx) {
+@@ -1965,7 +2161,10 @@ export function applyAnswer(state, field, raw, ctx) {
      if (has(pd.date)) s.draft.date = pd.date;
      return { state: s, ask: null };
    }
@@ -471,12 +440,12 @@ index a5f44a6..a00c5b9 100644
    if (r && r.newGuest) { s.kind = 'create_booking'; s.draft = { guest_name: null }; return { state: s, ask: null }; }
    // "No stay": he says this money belongs to no stay; it is then money received for the villa
    if (r && r.noStay) { s.draft.booking_id = null; s.draft.no_stay = true; delete s.draft.payment_line_id; return { state: s, ask: null }; }
-@@ -2021,8 +2214,10 @@ export function applyAnswer(state, field, raw, ctx) {
+@@ -2021,8 +2220,10 @@ export function applyAnswer(state, field, raw, ctx) {
      return { state: s, ask: null };
    }
    if (r && r.nights != null) { if (s.draft.arrival) s.draft.departure = addDays(s.draft.arrival, r.nights); else s.draft.nights = r.nights; return { state: s, ask: null }; }
 -  if (field === 'house_id' && r === '__shared') { s.draft.house_id = null; s.skipped.push('house_id'); return { state: s, ask: null }; }
-+  if (field === 'house_id' && r === '__shared') { s.draft.house_id = null; s.skipped.push('house_id'); delete s.shut; delete s.villa_chosen; return { state: s, ask: null }; }
++  if (field === 'house_id' && r === '__shared') { s.draft.house_id = null; s.skipped.push('house_id'); delete s.villa_chosen; return { state: s, ask: null }; }
    s.draft[field] = r;
 +  // (round 6: his answer to the closed villa's question, an open villa tapped or typed alone, stays for the record)
 +  if (field === 'house_id' && s.shut && typeof r === 'string' && ctx.houses.some(h => h.id === r)) { s.villa_chosen = r; delete s.shut; }
@@ -484,31 +453,14 @@ index a5f44a6..a00c5b9 100644
    if (field === 'arrival' && s.draft.departure && s.draft.departure <= r) s.draft.departure = null;
    if (field === 'friend' && r === true) { s.draft.rent = 0; s.draft.commission_pct = null; s.draft.agency_name = null; }
 diff --git a/site/chat.js b/site/chat.js
-index 73e07b1..3d4c099 100644
+index 73e07b1..f8bfd23 100644
 --- a/site/chat.js
 +++ b/site/chat.js
-@@ -1,20 +1,21 @@
- // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
--import { html } from './h.js?v338kee17b';
-+import { html } from './h.js?vevoy9ih0c';
- import { useState, useEffect, useRef } from 'preact/hooks';
--import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?v338kee17b';
--import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v338kee17b';
--import { clashesFor, ClashSheet } from './forms.js?v338kee17b';
--import * as db from './db.js?v338kee17b';
--import * as ai from './ai.js?v338kee17b';
--import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v338kee17b';
--import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v338kee17b';
--import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v338kee17b';
-+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vevoy9ih0c';
-+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vevoy9ih0c';
-+import { clashesFor, ClashSheet } from './forms.js?vevoy9ih0c';
-+import * as db from './db.js?vevoy9ih0c';
-+import * as ai from './ai.js?vevoy9ih0c';
-+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vevoy9ih0c';
-+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vevoy9ih0c';
-+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vevoy9ih0c';
-+import { isClosed, openVillas, becomesAhead } from './villas.js?vevoy9ih0c';
+@@ -9,12 +9,13 @@ import * as ai from './ai.js?v338kee17b';
+ import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v338kee17b';
+ import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v338kee17b';
+ import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v338kee17b';
++import { isClosed, openVillas, becomesAhead } from './villas.js?v338kee17b';
  // the lines of money on a stay: one source with the stay sheet and the assistant's core
  import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
  // is this invoice already filed: one source with the assistant's core (inv4)
@@ -558,29 +510,14 @@ index 73e07b1..3d4c099 100644
          await db.update('bookings', b.id, patchB);
          ref = { type: 'booking', id: b.id, undo: Object.fromEntries(Object.keys(patchB).map(k => [k, b[k] === undefined ? null : b[k]])), redo: patchB }; chip = 'Changed · ' + b.guest_name;
 diff --git a/site/chat2.js b/site/chat2.js
-index fbecd61..cad33f3 100644
+index fbecd61..3628b4d 100644
 --- a/site/chat2.js
 +++ b/site/chat2.js
-@@ -4,14 +4,15 @@
- // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
- // word "Saved" is only ever shown after the database has answered that the write succeeded.
- // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
--import { html } from './h.js?v338kee17b';
-+import { html } from './h.js?vevoy9ih0c';
- import { useState, useEffect, useRef } from 'preact/hooks';
--import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?v338kee17b';
--import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?v338kee17b';
--import * as db from './db.js?v338kee17b';
--import * as ai from './ai.js?v338kee17b';
--import { t, getLang } from './i18n.js?v338kee17b';
--import { useVoice, fmtClock } from './voice.js?v338kee17b';
-+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vevoy9ih0c';
-+import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vevoy9ih0c';
-+import * as db from './db.js?vevoy9ih0c';
-+import * as ai from './ai.js?vevoy9ih0c';
-+import { t, getLang } from './i18n.js?vevoy9ih0c';
-+import { useVoice, fmtClock } from './voice.js?vevoy9ih0c';
-+import { openVillas } from './villas.js?vevoy9ih0c';
+@@ -12,6 +12,7 @@ import * as db from './db.js?v338kee17b';
+ import * as ai from './ai.js?v338kee17b';
+ import { t, getLang } from './i18n.js?v338kee17b';
+ import { useVoice, fmtClock } from './voice.js?v338kee17b';
++import { openVillas } from './villas.js?v338kee17b';
  import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
  
  const MAX_PDF = 8 * 1024 * 1024;
@@ -594,19 +531,17 @@ index fbecd61..cad33f3 100644
      lang === 'es' ? '¿Qué queda por cobrar?' : lang === 'fr' ? 'Qu’est-ce qui reste à encaisser ?' : 'What is still owed?'
    ];
 diff --git a/site/db.js b/site/db.js
-index ac8a0ed..a158638 100644
+index ac8a0ed..9be9050 100644
 --- a/site/db.js
 +++ b/site/db.js
-@@ -1,7 +1,7 @@
+@@ -1,6 +1,6 @@
  // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
  import { createClient } from '@supabase/supabase-js';
 -import { uid } from './lib.js?v338kee17b';
--import { t } from './i18n.js?v338kee17b';
-+import { uid, fmtDay } from './lib.js?vevoy9ih0c';
-+import { t } from './i18n.js?vevoy9ih0c';
++import { uid, fmtDay } from './lib.js?v338kee17b';
+ import { t } from './i18n.js?v338kee17b';
  
  const cfg = window.CASA_CONFIG || {};
- export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 @@ -19,6 +19,16 @@ export async function token() { const { data } = await sb.auth.getSession(); ret
  // so every failed save in Operations threw "db.plainError is not a function" instead of showing a message.)
  export function plainError(e) {
@@ -624,81 +559,29 @@ index ac8a0ed..a158638 100644
    if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.');
    if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.');
    if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.');
-diff --git a/site/deposit-ui.js b/site/deposit-ui.js
-index bac9af5..47e6e48 100644
---- a/site/deposit-ui.js
-+++ b/site/deposit-ui.js
-@@ -3,13 +3,13 @@
- // What a deposit IS and every figure comes from site/deposits.js; nothing is worked out here. The fields come with
- // migration 007: until it has run, depositsOn() is false and none of this is shown.
- // A security deposit is never rent: it is in no income, received, owed or net figure.
--import { html } from './h.js?v338kee17b';
-+import { html } from './h.js?vevoy9ih0c';
- import { useState, useRef } from 'preact/hooks';
--import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?v338kee17b';
--import { Chips, DateField, Field } from './ui.js?v338kee17b';
--import * as db from './db.js?v338kee17b';
--import { t } from './i18n.js?v338kee17b';
--import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?v338kee17b';
-+import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?vevoy9ih0c';
-+import { Chips, DateField, Field } from './ui.js?vevoy9ih0c';
-+import * as db from './db.js?vevoy9ih0c';
-+import { t } from './i18n.js?vevoy9ih0c';
-+import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?vevoy9ih0c';
- 
- const METHODS = [['transfer', 'Transfer'], ['cash', 'Cash'], ['card', 'Card'], ['card_hold', 'Hold on a card']];
- const methodName = m => { const x = METHODS.find(y => y[0] === m); return x ? t(x[1]) : ''; };
-diff --git a/site/deposits.js b/site/deposits.js
-index 908f8fb..be661f4 100644
---- a/site/deposits.js
-+++ b/site/deposits.js
-@@ -2,7 +2,7 @@
- // Plain functions, no screen: the screens and the tests use the same ones.
- // The fields come with migration 007 (sql/migrations/007_security_deposit.sql). A security deposit is never rent:
- // nothing here feeds "Income booked", "Money received" or "Still owed".
--import { fmt, fmtDay } from './lib.js?v338kee17b';
-+import { fmt, fmtDay } from './lib.js?vevoy9ih0c';
- 
- // Does the database have the fields? (The site shows the deposit tools only then.)
- export const depositsOn = bookings => (bookings || []).some(b => b && 'deposit_received_on' in b);
 diff --git a/site/forms.js b/site/forms.js
-index e40777d..c8a0e9b 100644
+index e40777d..647c25f 100644
 --- a/site/forms.js
 +++ b/site/forms.js
-@@ -1,22 +1,23 @@
- // Booking form, expense form, detail sheets, clash resolution, settings.
--import { html } from './h.js?v338kee17b';
--import { DefaultTasksSettings } from './ops.js?v338kee17b';
-+import { html } from './h.js?vevoy9ih0c';
-+import { DefaultTasksSettings } from './ops.js?vevoy9ih0c';
+@@ -2,11 +2,11 @@
+ import { html } from './h.js?v338kee17b';
+ import { DefaultTasksSettings } from './ops.js?v338kee17b';
  import { useState, useEffect } from 'preact/hooks';
 -import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney } from './lib.js?v338kee17b';
--import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v338kee17b';
--import { t, getLang, setLang } from './i18n.js?v338kee17b';
--import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v338kee17b';
++import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?v338kee17b';
+ import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v338kee17b';
+ import { t, getLang, setLang } from './i18n.js?v338kee17b';
+ import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v338kee17b';
 -function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
--import { applyTheme } from './theme.js?v338kee17b';
--import * as db from './db.js?v338kee17b';
--import { DepositSection } from './deposit-ui.js?v338kee17b';
--import { depositsOn } from './deposits.js?v338kee17b';
-+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?vevoy9ih0c';
-+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vevoy9ih0c';
-+import { t, getLang, setLang } from './i18n.js?vevoy9ih0c';
-+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vevoy9ih0c';
 +function plainErr(e) { const m = String(e && e.message || e); if (/this villa (is closed|has a history|still has stays to come)/i.test(m)) return db.plainError(e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-+import { applyTheme } from './theme.js?vevoy9ih0c';
-+import * as db from './db.js?vevoy9ih0c';
-+import { DepositSection } from './deposit-ui.js?vevoy9ih0c';
-+import { depositsOn } from './deposits.js?vevoy9ih0c';
- // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
- import { markLineReceived, lineOffer } from './assistant/payments.js';
- // a payment line read as the sums read it: the stay's sheet opens with a line whose amount or day cannot be read
+ import { applyTheme } from './theme.js?v338kee17b';
+ import * as db from './db.js?v338kee17b';
+ import { DepositSection } from './deposit-ui.js?v338kee17b';
+@@ -17,6 +17,7 @@ import { markLineReceived, lineOffer } from './assistant/payments.js';
  import { lineOf } from './assistant/totals.js';
--import { runningVersion } from './update.js?v338kee17b';
--import { shrinkImage } from './ai.js?v338kee17b';
-+import { runningVersion } from './update.js?vevoy9ih0c';
-+import { shrinkImage } from './ai.js?vevoy9ih0c';
-+import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?vevoy9ih0c';
+ import { runningVersion } from './update.js?v338kee17b';
+ import { shrinkImage } from './ai.js?v338kee17b';
++import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?v338kee17b';
  
  const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
  
@@ -864,98 +747,15 @@ index e2973e4..3998d07 100644
 +// Closed villas, round 3 of fix 19: the database's refusals (migration 008) in plain words; existing entries win
 +D.fr = Object.assign({"This villa is closed, so it takes no stay to come. Reopen it in Settings, Villas, to book it again.": "Cette villa est fermée, elle ne prend donc aucun séjour à venir. Rouvrez-la dans Réglages, Villas, pour la réserver à nouveau.", "This villa still has stays to come:": "Cette villa a encore des séjours à venir :", "Cancel them or move them to another villa first.": "Annulez-les ou déplacez-les d’abord vers une autre villa.", "a stay": "un séjour"}, D.fr);
 +D.es = Object.assign({"This villa is closed, so it takes no stay to come. Reopen it in Settings, Villas, to book it again.": "Esta villa está cerrada, así que no admite estancias por venir. Reábrela en Ajustes, Villas, para volver a reservarla.", "This villa still has stays to come:": "Esta villa todavía tiene estancias por venir:", "Cancel them or move them to another villa first.": "Cancélalas o pásalas antes a otra villa.", "a stay": "una estancia"}, D.es);
-diff --git a/site/index.html b/site/index.html
-index a7a4a4e..ca70c50 100644
---- a/site/index.html
-+++ b/site/index.html
-@@ -7,10 +7,10 @@
- <title>Casa OS</title>
- <meta name="theme-color" content="#F6F3EE" />
- <link rel="manifest" href="./manifest.webmanifest" />
--<link rel="icon" href="./favicon.ico?v338kee17b" sizes="32x32" />
--<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?v338kee17b" />
--<link rel="icon" type="image/png" sizes="192x192" href="./favicon-192.png?v338kee17b" />
--<link rel="icon" type="image/svg+xml" href="./icon.svg?v338kee17b" />
-+<link rel="icon" href="./favicon.ico?vevoy9ih0c" sizes="32x32" />
-+<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?vevoy9ih0c" />
-+<link rel="icon" type="image/png" sizes="192x192" href="./favicon-192.png?vevoy9ih0c" />
-+<link rel="icon" type="image/svg+xml" href="./icon.svg?vevoy9ih0c" />
- <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
- <meta name="mobile-web-app-capable" content="yes" />
- <meta name="apple-mobile-web-app-capable" content="yes" />
-@@ -18,19 +18,19 @@
- <link rel="preconnect" href="https://fonts.googleapis.com" />
- <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
- <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
--<link rel="stylesheet" href="./styles.css?v338kee17b" />
-+<link rel="stylesheet" href="./styles.css?vevoy9ih0c" />
- <link rel="preconnect" href="https://esm.sh" crossorigin />
--<link rel="modulepreload" href="./h.js?v338kee17b" />
--<link rel="modulepreload" href="./lib.js?v338kee17b" />
--<link rel="modulepreload" href="./i18n.js?v338kee17b" />
--<link rel="modulepreload" href="./theme.js?v338kee17b" />
--<link rel="modulepreload" href="./db.js?v338kee17b" />
--<link rel="modulepreload" href="./ai.js?v338kee17b" />
--<link rel="modulepreload" href="./ui.js?v338kee17b" />
--<link rel="modulepreload" href="./forms.js?v338kee17b" />
--<link rel="modulepreload" href="./screens.js?v338kee17b" />
--<link rel="modulepreload" href="./ops.js?v338kee17b" />
--<link rel="modulepreload" href="./chat.js?v338kee17b" />
-+<link rel="modulepreload" href="./h.js?vevoy9ih0c" />
-+<link rel="modulepreload" href="./lib.js?vevoy9ih0c" />
-+<link rel="modulepreload" href="./i18n.js?vevoy9ih0c" />
-+<link rel="modulepreload" href="./theme.js?vevoy9ih0c" />
-+<link rel="modulepreload" href="./db.js?vevoy9ih0c" />
-+<link rel="modulepreload" href="./ai.js?vevoy9ih0c" />
-+<link rel="modulepreload" href="./ui.js?vevoy9ih0c" />
-+<link rel="modulepreload" href="./forms.js?vevoy9ih0c" />
-+<link rel="modulepreload" href="./screens.js?vevoy9ih0c" />
-+<link rel="modulepreload" href="./ops.js?vevoy9ih0c" />
-+<link rel="modulepreload" href="./chat.js?vevoy9ih0c" />
- <link rel="modulepreload" href="https://esm.sh/preact@10.24.3/es2022/preact.mjs" />
- <link rel="modulepreload" href="https://esm.sh/preact@10.24.3/es2022/hooks.mjs" />
- <link rel="modulepreload" href="https://esm.sh/htm@3.1.1" />
-@@ -45,7 +45,7 @@
- </head>
- <body>
- <div id="root"><div class="boot">Loading Casa OS…</div></div>
--<script src="./config.js?v338kee17b"></script>
--<script type="module" src="./app.js?v338kee17b"></script>
-+<script src="./config.js?vevoy9ih0c"></script>
-+<script type="module" src="./app.js?vevoy9ih0c"></script>
- </body>
- </html>
 diff --git a/site/ops.js b/site/ops.js
-index 2e1e86d..2ff42a0 100644
+index 2e1e86d..51ba7d6 100644
 --- a/site/ops.js
 +++ b/site/ops.js
-@@ -1,19 +1,20 @@
- // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
--import { html } from './h.js?v338kee17b';
-+import { html } from './h.js?vevoy9ih0c';
- import { useState, useEffect } from 'preact/hooks';
--import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS, stayMoney } from './lib.js?v338kee17b';
--import { shrinkImage } from './ai.js?v338kee17b';
--import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?v338kee17b';
-+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS, stayMoney } from './lib.js?vevoy9ih0c';
-+import { shrinkImage } from './ai.js?vevoy9ih0c';
-+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vevoy9ih0c';
- // the ONE test for "those nights are taken" and its question (forms.js uses this file too; each only calls the other from inside a function, so the order of loading does not matter)
--import { clashesFor, ClashSheet } from './forms.js?v338kee17b';
--import { t } from './i18n.js?v338kee17b';
--import * as db from './db.js?v338kee17b';
--import { DepositSection } from './deposit-ui.js?v338kee17b';
--import { depositsOn } from './deposits.js?v338kee17b';
-+import { clashesFor, ClashSheet } from './forms.js?vevoy9ih0c';
-+import { t } from './i18n.js?vevoy9ih0c';
-+import * as db from './db.js?vevoy9ih0c';
-+import { DepositSection } from './deposit-ui.js?vevoy9ih0c';
-+import { depositsOn } from './deposits.js?vevoy9ih0c';
- import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
+@@ -14,6 +14,7 @@ import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
  // a payment line read as the sums read it: the sheet opens with a line whose amount or day cannot be read
  import { lineOf } from './assistant/totals.js';
  import { lineOffer } from './assistant/payments.js';
-+import { openVillas, isClosed, becomesAhead } from './villas.js?vevoy9ih0c';
++import { openVillas, isClosed, becomesAhead } from './villas.js?v338kee17b';
  const plainErr = e => db.plainError(e);
  const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
  
@@ -1006,29 +806,14 @@ index 2e1e86d..2ff42a0 100644
    </section>
    ${Block({ phase: 'checkin', title: t('Check-in tasks') })}
 diff --git a/site/screens.js b/site/screens.js
-index e6f0072..f73e454 100644
+index e6f0072..b2cd8c4 100644
 --- a/site/screens.js
 +++ b/site/screens.js
-@@ -1,13 +1,14 @@
- // Today, Calendar, To do, Accounts.
--import { html } from './h.js?v338kee17b';
-+import { html } from './h.js?vevoy9ih0c';
- import { useState, useEffect, useRef } from 'preact/hooks';
--import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?v338kee17b';
--import { Chips, KpiRows, DateField, fitText } from './ui.js?v338kee17b';
--import { clashesFor, statusWord } from './forms.js?v338kee17b';
--import * as db from './db.js?v338kee17b';
--import { turnoverFor, stayBundle } from './ops.js?v338kee17b';
--import { t, tr } from './i18n.js?v338kee17b';
--import { DepositsCard, DepositAlerts } from './deposit-ui.js?v338kee17b';
-+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?vevoy9ih0c';
-+import { Chips, KpiRows, DateField, fitText } from './ui.js?vevoy9ih0c';
-+import { clashesFor, statusWord } from './forms.js?vevoy9ih0c';
-+import * as db from './db.js?vevoy9ih0c';
-+import { turnoverFor, stayBundle } from './ops.js?vevoy9ih0c';
-+import { t, tr } from './i18n.js?vevoy9ih0c';
-+import { DepositsCard, DepositAlerts } from './deposit-ui.js?vevoy9ih0c';
-+import { isClosed, openVillas, villaOfPeriod } from './villas.js?vevoy9ih0c';
+@@ -8,6 +8,7 @@ import * as db from './db.js?v338kee17b';
+ import { turnoverFor, stayBundle } from './ops.js?v338kee17b';
+ import { t, tr } from './i18n.js?v338kee17b';
+ import { DepositsCard, DepositAlerts } from './deposit-ui.js?v338kee17b';
++import { isClosed, openVillas, villaOfPeriod } from './villas.js?v338kee17b';
  // a payment line read as the sums read it (Still owed: an amount that is no number, a day that is no day)
  import { lineOf } from './assistant/totals.js';
  function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
@@ -1141,23 +926,14 @@ index e6f0072..f73e454 100644
        ${filter !== 'all' && html`<p class="muted" style="margin:-4px 0 12px;font-weight:600;">${t('The file holds every expense of this period, not only the ones picked above.')}</p>`}
        <button class="btn block" onClick=${() => { const c = csvForExpenses(live(S.expenses).concat(S.expenses.filter(e => e.deleted_at)), S.houses, hs || 'all', period, T); download('casa-os-' + (hs ? houseOf(S, hs).short_name.toLowerCase() : 'all-villas') + '-' + r.label.toLowerCase().replace(/\s+/g, '-') + '.csv', c.text); toast((c.removed ? t('{n} lines for {period}, and {x} removed (marked VOID) — file ready') : t('{n} lines for {period} — file ready')).replace('{n}', c.count - c.removed).replace('{period}', r.label).replace('{x}', c.removed)); }}>Export for Excel</button>
 diff --git a/site/settings2.js b/site/settings2.js
-index 36952df..e32e0bc 100644
+index 36952df..2662aff 100644
 --- a/site/settings2.js
 +++ b/site/settings2.js
-@@ -1,11 +1,12 @@
- // Casa OS — Settings for what the new assistant knows and costs: Contacts, Notes and standing rules, Assistant usage.
- // These are the same tables the assistant reads (contacts, notes) and the usage log the Worker writes (ai_usage),
- // so what the owner sees here is exactly what the assistant works with. Shown once the migrations have run.
--import { html } from './h.js?v338kee17b';
-+import { html } from './h.js?vevoy9ih0c';
- import { useState, useEffect } from 'preact/hooks';
--import { Sheet, Chips, Field } from './ui.js?v338kee17b';
--import * as db from './db.js?v338kee17b';
--import { t } from './i18n.js?v338kee17b';
-+import { Sheet, Chips, Field } from './ui.js?vevoy9ih0c';
-+import * as db from './db.js?vevoy9ih0c';
-+import { t } from './i18n.js?vevoy9ih0c';
-+import { openVillas } from './villas.js?vevoy9ih0c';
+@@ -6,6 +6,7 @@ import { useState, useEffect } from 'preact/hooks';
+ import { Sheet, Chips, Field } from './ui.js?v338kee17b';
+ import * as db from './db.js?v338kee17b';
+ import { t } from './i18n.js?v338kee17b';
++import { openVillas } from './villas.js?v338kee17b';
  
  const KINDS = [['staff', 'Staff'], ['vendor', 'Supplier'], ['guest', 'Guest'], ['owner', 'Owner'], ['other', 'Other']];
  const kindLabel = k => k === 'agency' ? 'Agency' : (KINDS.find(x => x[0] === k) || ['', 'Other'])[1];
@@ -1170,20 +946,6 @@ index 36952df..e32e0bc 100644
        <button class="btn" disabled=${busy || !v.body.trim()} onClick=${add}>${t('Add')}</button>
      </div>`}
    </section>`;
-diff --git a/site/ui.js b/site/ui.js
-index 775843b..ec759a9 100644
---- a/site/ui.js
-+++ b/site/ui.js
-@@ -1,7 +1,7 @@
- // Shared bits: sheets, chips, fields, confirm.
--import { html } from './h.js?v338kee17b';
-+import { html } from './h.js?vevoy9ih0c';
- import { useState, useEffect } from 'preact/hooks';
--import { today } from './lib.js?v338kee17b';
-+import { today } from './lib.js?vevoy9ih0c';
- 
- // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
- // A form half filled in must not vanish by a slip of the thumb; it is closed with its own button.
 diff --git a/site/villas.js b/site/villas.js
 new file mode 100644
 index 0000000..5723486
@@ -1225,21 +987,6 @@ index 0000000..5723486
 +// stay to come. Edits of past stays, of their payments, and of a stay that already had nights ahead are fine.
 +const hasNightsAhead = (b, T) => !!b && !b.deleted_at && b.status !== 'cancelled' && b.source !== 'income' && String(b.departure) > T;
 +export const becomesAhead = (before, after, T) => hasNightsAhead(after, T) && !hasNightsAhead(before, T);
-diff --git a/site/voice.js b/site/voice.js
-index e67cd82..7b56bd7 100644
---- a/site/voice.js
-+++ b/site/voice.js
-@@ -2,8 +2,8 @@
- // reads them before anything is sent. The phone's own speech recognition is used where it exists; otherwise the
- // recording goes to the Worker (/ai/transcribe).
- import { useState, useEffect, useRef } from 'preact/hooks';
--import * as ai from './ai.js?v338kee17b';
--import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v338kee17b';
-+import * as ai from './ai.js?vevoy9ih0c';
-+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vevoy9ih0c';
- 
- export const fmtClock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
- 
 diff --git a/sql/check-2.sql b/sql/check-2.sql
 index 6e79956..5942f36 100644
 --- a/sql/check-2.sql
@@ -2856,10 +2603,10 @@ index 0000000..3657b4b
 +process.exit(0);
 diff --git a/tests/villa-closed-r6-chat.test.mjs b/tests/villa-closed-r6-chat.test.mjs
 new file mode 100644
-index 0000000..aeff23e
+index 0000000..d7b9eb0
 --- /dev/null
 +++ b/tests/villa-closed-r6-chat.test.mjs
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,100 @@
 +// A closed villa (migration 008, James's decision 19 of 5 December 2026), round 6, through the real chat screen and the
 +// real Worker /ai/intake (the assistant in use on live); only the model is played (tests/villa-closed-r6-chat-kit.mjs,
 +// one conversation per process). Checker B of round 5 found a guess (rule 2): the closed villa's question was put off by
@@ -2884,8 +2631,8 @@ index 0000000..aeff23e
 +  const o = JSON.parse(line.slice(7)); assert.ok(!o.error, o.error); return o;
 +};
 +const closedQ = 'Can Vell is closed, so nothing new can go there. You can reopen it in Settings, Villas. Which villa is this for?';
-+const asked = (seen, what, line) => {
-+  assert.equal(seen.said, (line ? line + ': ' : '') + closedQ, what + ': ' + JSON.stringify(seen));
++const asked = (seen, what, line, text) => {
++  assert.equal(seen.said, (line ? line + ': ' : '') + (text || closedQ), what + ': ' + JSON.stringify(seen));
 +  assert.deepEqual(seen.chips, ['Nou', 'Jondal'], what + ': the open villas are the buttons');
 +  assert.deepEqual(seen.cards, [], what + ': no card before he taps');
 +};
@@ -2940,6 +2687,10 @@ index 0000000..aeff23e
 +    assert.ok(/Villa ?Can Vell Nou/.test(o.steps[2].cards[0]), 'the card stays on Nou: ' + o.steps[2].cards[0]);
 +    assert.deepEqual(o.exps, [['Gardener', 30000, 'Nou']], JSON.stringify(model));
 +  }
++  // a reply to the question that names no villa: the question again as it is (round 5: "I do not know a villa called
++  // “it was 300 actually”")
++  const r = run([{ say: 'Paid the Can Vell gardener 250 by transfer today', models: [{ kind: 'create_expense', fields: Object.assign({ house_id: 'VELL', amount: 250 }, G) }] }, { say: 'it was 300 actually', models: [{ kind: 'create_expense', fields: { amount: 300 } }] }]);
++  asked(r.steps[1], 'a reply with no villa', null, 'Which villa is this for?'); assert.deepEqual(r.exps, []);
 +  // while the rent question of the Can Vell stay is open he gives an expense of an open villa: a record of its own, as on live
 +  const n = run([{ say: BOOK, models: [bk('VELL', 600000)] }, { say: 'Also paid the Jondal pool man 200 by transfer today', models: [ex('JON', 200, { vendor: 'Pool man', category: 'pool' })] }, { confirm: 1 }]);
 +  assert.equal(n.steps[1].chips.length, 0, JSON.stringify(n.steps[1]));
@@ -2955,6 +2706,162 @@ index 0000000..aeff23e
 +  asked(Object.assign({}, o.steps[1], { cards: [] }), 'the builder', 'Builder · other');
 +  assert.equal(o.steps[2].said, 'How much was it?');
 +  assert.deepEqual(o.exps, [['Builder', 6500000, 'Nou'], ['Pool man', 20000, 'Jondal']]);
++});
+diff --git a/tests/villa-closed-r6-core.test.mjs b/tests/villa-closed-r6-core.test.mjs
+new file mode 100644
+index 0000000..db1a2d5
+--- /dev/null
++++ b/tests/villa-closed-r6-core.test.mjs
+@@ -0,0 +1,150 @@
++// A closed villa (migration 008, James's decision 19 of 5 December 2026), round 6, in the assistant in use on live
++// (site/assistant-core.js, the same file in the Worker). Round 5 asked "Which villa is this for?" whenever a new record
++// named a closed villa, but read its conditions only from the latest message that names a villa: when another question
++// was asked first (the rent or the total over 500,000, the dates the wrong way round) his answer to it named an open villa
++// in passing ("60000 of course, and not Jondal", "the same as the Joneses pay at Jondal", "the week after the Joneses at
++// Jondal", "he is cheaper than the Jondal builder", "60000, and for Nou") and the record went on that villa with no
++// question (check of round 5, B). And a villa he tapped moved when the model read another one later. Round 6:
++//   * once the rule has asked for a record, the question stays owed (state.shut: true, or the closed villa it named) until
++//     he answers it by a tap, or a typed open villa's name alone; every later turn of the record asks it, whatever villa
++//     his words or the model give;
++//   * the villa he gives for it stays for the record (state.villa_chosen), whatever the model reads later;
++//   * both come back from the browser, so only true and the ids of his own villas are taken;
++//   * a record beside another in a typed message asks the closed villa's question first (the others are not asked of it);
++//   * with no villa closed nothing changes.
++// The rows with a closed villa fail before the change (round 5 filed them on Jondal or Nou; on live there is no closed
++// villa); the rows with every villa open pass on live and must keep passing.
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { site } from './helpers/site.mjs';
++
++const { buildContext, finalize, idleState, interpret, applyAnswer } = await site('assistant-core.js');
++const TODAY = '2026-12-05';
++const villas = closed => [Object.assign({ id: 'hv', name: 'Can Vell', short_name: 'Vell' }, closed ? { closed: true } : {}), { id: 'hn', name: 'Can Vell Nou', short_name: 'Nou' }, { id: 'hj', name: 'Villa Cala Jondal', short_name: 'Jondal' }];
++const ctxOf = (closed, extra) => buildContext(Object.assign({ today: TODAY, language: 'English', activeHouse: null, houses: villas(closed), agencies: [], bookings: [], expenses: [], tasks: [], facts: [], guests: [] }, extra || {}), []);
++const closedQ = 'Can Vell is closed, so nothing new can go there. You can reopen it in Settings, Villas. Which villa is this for?';
++const bk = (h, rent, a, d) => ({ house_id: h, guest_name: 'Webers', arrival: a || '2027-07-10', departure: d || '2027-07-17', rent, agency_name: null, source_channel: 'direct', friend: false });
++const exp = (h, amount, more) => Object.assign({ house_id: h, amount, vendor: 'Builder', category: 'repairs', method: 'transfer', date: TODAY }, more || {});
++// a conversation: each turn { say, kind, fields } goes to the model (finalize, the state carried as the Worker carries it),
++// or { tap } answers the open question as a tap does (applyAnswer, then finalize)
++function talk(ctx, kind, turns) {
++  let state = idleState(); const thread = [], seen = [];
++  for (const t of turns) {
++    let f;
++    if (t.tap != null) {
++      thread.push({ role: 'user', text: t.label || String(t.tap) });
++      const ap = applyAnswer(state, state.field, t.tap, ctx);
++      f = ap.ask ? { proposal: { done: false, question: ap.ask, fields: ap.state.draft }, state: Object.assign({}, ap.state, { field: ap.ask.field }) } : finalize({ kind: ap.state.kind, reply: '', fields: {} }, ap.state, ctx, thread, {});
++    } else if (t.typed != null) {
++      thread.push({ role: 'user', text: t.typed });
++      const i = interpret(state, t.typed, null, ctx);
++      assert.equal(i.intent, 'answer', t.typed + ': ' + JSON.stringify(i));
++      const ap = applyAnswer(state, i.field, i.value, ctx);
++      f = ap.ask ? { proposal: { done: false, question: ap.ask, fields: ap.state.draft }, state: Object.assign({}, ap.state, { field: ap.ask.field }) } : finalize({ kind: ap.state.kind, reply: '', fields: {} }, ap.state, ctx, thread, {});
++    } else {
++      thread.push({ role: 'user', text: t.say });
++      f = finalize({ kind: t.kind || kind, fields: t.fields, reply: '', summary: '' }, state, ctx, thread.slice(), t.opts || {});
++    }
++    thread.push({ role: 'assistant', text: f.proposal.question ? f.proposal.question.text : 'card' });
++    seen.push(f.proposal); state = f.state;
++  }
++  return { seen, state };
++}
++const asked = (p, what, text) => {
++  assert.equal(p.done, false, what + ': no card: ' + JSON.stringify(p.fields));
++  assert.equal(p.question && p.question.field, 'house_id', what + ': ' + JSON.stringify(p.question));
++  assert.equal(p.question.text, text || closedQ, what);
++  assert.deepEqual(p.question.options.map(o => o.label), ['Nou', 'Jondal'], what + ': the open villas are the buttons');
++  assert.ok(!p.fields.house_id, what + ': no villa put in for him: ' + p.fields.house_id);
++};
++const BOOK = 'Book the Webers at Can Vell 10 to 17 July 2027 for 600000 direct';
++// checker B's sequences: [what, kind, his first message, the model's first record, his answer, the model's reading of it]
++const POSTPONED = [
++  ['rent, "and not Jondal"', 'create_booking', BOOK, bk('hv', 600000), '60000 of course, and not Jondal', bk(null, 60000)],
++  ['rent, "same as the Joneses pay at Jondal"', 'create_booking', BOOK, bk('hv', 600000), 'Sorry I meant 60000, the same as the Joneses pay at Jondal', bk(null, 60000)],
++  ['rent, only the rent read', 'create_booking', BOOK, bk('hv', 600000), 'Sorry I meant 60000, the same as the Joneses pay at Jondal', { rent: 60000 }],
++  ['rent, the model reads Jondal', 'create_booking', BOOK, bk('hv', 600000), 'Sorry I meant 60000, the same as the Joneses pay at Jondal', bk('hj', 60000)],
++  ['rent, the model reads Can Vell again', 'create_booking', BOOK, bk('hv', 600000), 'Sorry I meant 60000, the same as the Joneses pay at Jondal', bk('hv', 60000)],
++  ['rent, "and for Nou"', 'create_booking', BOOK, bk('hv', 600000), '60000, and for Nou', bk(null, 60000)],
++  ['dates, "the week after the Joneses at Jondal"', 'create_booking', 'Book the Webers at Can Vell 17 to 10 July 2027 for 60000 direct', bk('hv', 60000, '2027-07-17', '2027-07-10'), '10 to 17 July, the week after the Joneses at Jondal', bk(null, 60000)],
++  ['total, "cheaper than the Jondal builder"', 'create_expense', 'Paid the Can Vell builder 650000 by transfer today', exp('hv', 650000), 'No 65000, he is cheaper than the Jondal builder', exp(null, 65000)],
++  ['total, the model reads Jondal', 'create_expense', 'Paid the Can Vell builder 650000 by transfer today', exp('hv', 650000), 'No 65000, he is cheaper than the Jondal builder', exp('hj', 65000)]];
++
++test('another question asked first: once it is answered the closed villa is asked, whatever villa his answer names or the model reads (checker B, 1-5)', () => {
++  const ctx = ctxOf(true);
++  for (const [what, kind, w1, f1, w2, f2] of POSTPONED) {
++    const { seen, state } = talk(ctx, kind, [{ say: w1, fields: f1 }, { say: w2, fields: f2 }]);
++    assert.ok(['rent', 'arrival', 'amount'].includes(seen[0].question && seen[0].question.field), what + ': the first question: ' + JSON.stringify(seen[0].question));
++    asked(seen[1], what);
++    assert.equal(state.shut, 'hv', what + ': still owed');
++  }
++  // his answer typed alone ("60000") and the figure read tapped: asked too
++  for (const t of [{ typed: '60000' }, { tap: '600000', label: '600,000 €' }]) {
++    const { seen } = talk(ctx, 'create_booking', [{ say: BOOK, fields: bk('hv', 600000) }, t]);
++    asked(seen[1], JSON.stringify(t));
++  }
++});
++
++test('the question is asked on every later turn of the record until he answers it; then the record goes where he said, and stays there', () => {
++  const ctx = ctxOf(true);
++  for (const [what, kind, w1, f1, w2, f2] of POSTPONED) {
++    // another turn with an open villa in it before he answers: asked again (plainly, he has been told it is closed)
++    const { seen } = talk(ctx, kind, [{ say: w1, fields: f1 }, { say: w2, fields: f2 }, { say: 'yes I said Jondal, the Joneses villa, 7 nights', fields: Object.assign({}, f2, { house_id: 'hj' }) }, { tap: 'hn', label: 'Nou' }, { say: 'and it is Jondal really', fields: Object.assign({}, f2, { house_id: 'hj' }) }]);
++    asked(seen[2], what + ': the third turn', 'Which villa is this for?');
++    assert.equal(seen[3].fields.house_id, 'hn', what + ': where he tapped'); assert.ok(!seen[3].question || seen[3].question.field !== 'house_id', what + ': ' + JSON.stringify(seen[3].question));
++    assert.equal(seen[4].fields.house_id, 'hn', what + ': the model\'s later villa does not move it');
++  }
++  // typed alone, his answer is the villa too ("for Nou please")
++  const t = talk(ctx, 'create_expense', [{ say: 'Paid the Can Vell builder 650000 by transfer today', fields: exp('hv', 650000) }, { say: 'No 65000, he is cheaper than the Jondal builder', fields: exp(null, 65000) }, { typed: 'for Nou please' }, { say: '65000, not the Jondal guy', fields: exp('hj', 65000) }]);
++  asked(t.seen[1], 'typed');
++  assert.equal(t.seen[2].fields.house_id, 'hn'); assert.equal(t.seen[3].fields.house_id, 'hn'); assert.equal(t.state.villa_chosen, 'hn');
++  // "Shared" is an answer too: no question, and no villa is taken from his words then or later
++  const s = talk(ctx, 'create_expense', [{ say: 'Paid the Can Vell builder 650000 by transfer today', fields: exp('hv', 650000) }, { say: 'No 65000, he is cheaper than the Jondal builder', fields: exp(null, 65000) }, { tap: 'shared', label: 'Shared' }, { say: 'the Jondal builder, 65000', fields: exp('hj', 65000) }]);
++  for (const p of s.seen.slice(2)) { assert.ok(!p.fields.house_id, JSON.stringify(p.fields)); assert.equal(p.done, true, JSON.stringify(p.question)); }
++});
++
++test('a villa he tapped for the question stays: "300, not the Jondal guy" to "How much was it?" never moves it, whatever villa the model gives', () => {
++  const ctx = ctxOf(true), G = { vendor: 'Gardener', category: 'garden', method: 'transfer', date: TODAY };
++  for (const later of [{ amount: 300 }, Object.assign({ house_id: 'hj', amount: 300 }, G), Object.assign({ house_id: 'hv', amount: 300 }, G), { house_id: null, amount: 300 }, { house_id: 'Jondal', amount: 300 }]) for (const words of ['300, not the Jondal guy', 'about 300, same as last month at Jondal', '300 for the Can Vell hedges']) {
++    const { seen, state } = talk(ctx, 'create_expense', [{ say: 'Paid the Can Vell gardener by transfer today', fields: Object.assign({ house_id: 'hv' }, G) }, { tap: 'hn', label: 'Nou' }, { say: words, fields: later }]);
++    asked(seen[0], 'the gardener');
++    assert.equal(seen[1].question && seen[1].question.text, 'How much was it?');
++    assert.equal(seen[2].fields.house_id, 'hn', words + ' / ' + JSON.stringify(later));
++    assert.equal(seen[2].done, true, words); assert.equal(state.villa_chosen, 'hn');
++  }
++  // a stay moved away from the closed villa's name: once asked, a typed answer with more than a villa's name asks again,
++  // and the villa he taps stays
++  const cs = ctxOf(true, { bookings: [{ id: 'r1', guest_name: 'Ricci family', house_id: 'hn', arrival: '2027-07-01', departure: '2027-07-08', status: 'confirmed', rent_cents: 4000000, payments: [] }] });
++  const m = talk(cs, 'update_booking', [{ say: 'Move the Riccis to Jondal, not Can Vell', fields: { booking_id: 'r1', house_id: 'hj' } }, { say: 'Jondal, they want the sea view and the price is 40000', fields: { booking_id: 'r1', house_id: 'hj' } }, { tap: 'hj', label: 'Jondal' }, { say: 'and Nou had a leak', fields: { booking_id: 'r1', house_id: 'hn' } }]);
++  asked(m.seen[0], 'the move'); asked(m.seen[1], 'the move, typed with more words', 'Which villa is this for?');
++  assert.equal(m.seen[2].fields.house_id, 'hj'); assert.equal(m.seen[3].fields.house_id, 'hj');
++});
++
++test('from the browser only true and his own villas are taken; a record beside another asks the closed villa first; with no villa closed nothing changes', () => {
++  const ctx = ctxOf(true), open = ctxOf(false);
++  const W1 = 'Book the Webers at Jondal 10 to 17 July 2027 for 600000 direct';
++  const first = finalize({ kind: 'create_booking', fields: bk('hj', 600000), reply: '', summary: '' }, idleState(), ctx, [{ role: 'user', text: W1 }], {});
++  assert.equal(first.proposal.question.field, 'rent'); assert.ok(!first.state.shut, 'no closed villa in it: nothing owed');
++  const then = (st, c) => finalize({ kind: 'create_booking', fields: bk(null, 60000), reply: '', summary: '' }, st, c || ctx, [{ role: 'user', text: W1 }, { role: 'assistant', text: 'rent?' }, { role: 'user', text: '60000 sorry' }], {}).proposal;
++  assert.equal(then(first.state).fields.house_id, 'hj', 'his own villa');
++  for (const shut of ['hj', 'hn', 'nope', 1, { id: 'hv' }, ['hv'], 'true']) assert.equal(then(Object.assign({}, first.state, { shut })).fields.house_id, 'hj', 'shut ' + JSON.stringify(shut) + ' is not taken');
++  asked(then(Object.assign({}, first.state, { shut: true })), 'shut true', 'Which villa is this for?');
++  asked(then(Object.assign({}, first.state, { shut: 'hv' })), 'shut Can Vell');
++  for (const villa_chosen of ['hv', 'zz', 7, { id: 'hn' }]) assert.equal(then(Object.assign({}, first.state, { villa_chosen })).fields.house_id, 'hj', 'villa_chosen ' + JSON.stringify(villa_chosen) + ' is not taken');
++  // a record beside another in a typed message (opts.side): the closed villa's question first, its total after (round 5
++  // asked the total, which a record beside another is not asked, and it became a card with no villa)
++  const side = finalize({ kind: 'create_expense', fields: exp('hv', 650000), reply: '', summary: '' }, idleState(), ctx, [{ role: 'user', text: 'Paid the Jondal pool man 200 and the Can Vell builder 650000 by transfer today' }], { side: true });
++  asked(side.proposal, 'beside another'); assert.equal(side.state.shut, 'hv');
++  // every villa open: the same as live, also with the flags in the state
++  for (const [what, kind, w1, f1, w2, f2] of POSTPONED) {
++    const a = talk(open, kind, [{ say: w1, fields: f1 }, { say: w2, fields: f2 }]).seen[1];
++    const s0 = finalize({ kind, fields: f1, reply: '', summary: '' }, idleState(), open, [{ role: 'user', text: w1 }], {}).state;
++    assert.ok(!s0.shut && !s0.villa_chosen, what);
++    const b = finalize({ kind, fields: f2, reply: '', summary: '' }, Object.assign({}, s0, { shut: true, villa_chosen: 'hn' }), open, [{ role: 'user', text: w1 }, { role: 'assistant', text: '?' }, { role: 'user', text: w2 }], {}).proposal;
++    assert.equal(b.fields.house_id || null, a.fields.house_id || null, what + ': the flags change nothing with every villa open');
++    assert.equal(b.question ? b.question.text : null, a.question ? a.question.text : null, what);
++  }
++  assert.equal(talk(open, 'create_booking', [{ say: BOOK, fields: bk('hv', 600000) }, { say: '60000 of course, and not Jondal', fields: bk(null, 60000) }]).seen[1].fields.house_id, 'hj', 'live: the latest villa named');
++  const sideOpen = finalize({ kind: 'create_expense', fields: exp('hv', 650000), reply: '', summary: '' }, idleState(), open, [{ role: 'user', text: 'Paid the Jondal pool man 200 and the Can Vell builder 650000 by transfer today' }], { side: true });
++  assert.equal(sideOpen.proposal.question.field, 'amount', 'live: the total');
 +});
 diff --git a/tests/villa-closed-round2-site.test.mjs b/tests/villa-closed-round2-site.test.mjs
 new file mode 100644
@@ -3746,7 +3653,7 @@ index 62e7570..78bca9c 100644
  }
  const villaList = ctx => ctx.pre.villas.map(v => v.name + ' = ' + v.id).join('; ');
 diff --git a/worker/worker.js b/worker/worker.js
-index 8bb4a6c..fe3fcde 100644
+index 8bb4a6c..5e0da14 100644
 --- a/worker/worker.js
 +++ b/worker/worker.js
 @@ -135,7 +135,7 @@ Today ${ctx.today} (Europe/Madrid). EUR unless stated. Reply, summary, questions
@@ -3767,7 +3674,19 @@ index 8bb4a6c..fe3fcde 100644
      if (!body.state) body.state = body.draft ? { mode: body.answerField || body.typedWhileOpen ? 'gathering' : 'confirming', kind: body.draftKind, draft: body.draft, asked: body.askedFields || [], skipped: body.skipped || [], field: body.answerField || body.typedWhileOpen || null, questions: body.questionsAsked || 0 } : idleState();
      if (!body.tapped && body.answerField && body.answerValue) body.tapped = { field: body.answerField, value: body.answerValue };
      body.__legacy = true;
-@@ -891,7 +891,7 @@ async function handleIntake(env, req, user, ectx, body, early) {
+@@ -843,7 +843,10 @@ async function handleIntake(env, req, user, ectx, body, early) {
+   if (intent.intent === 'model' && state.mode === 'gathering' && parsed.kind === state.kind && state.field && !filled(parsed.fields) && !(state.draft && has(state.draft[state.field])) && !(requiredFor(state.kind, state.draft, ctx).some(r => r[0] === state.field) && !requiredFor(state.kind, Object.assign({}, state.draft, Object.fromEntries(Object.entries(parsed.fields || {}).filter(([, v]) => has(v)))), ctx).some(r => r[0] === state.field))) {
+     // the model did not fill the open field from this reply → ask the same question again (never silently move on)
+     // (rule A: "rent, or the security deposit?" again with its two buttons; it came back with none)
+-    const reask = state.field === 'house_id' ? { field: 'house_id', text: S(lang, 'unknown_villa', { v: lastText.slice(0, 40) }), options: ctx.houses.map(h => ({ id: h.id, label: h.short || h.label })) } : state.field === 'money_kind' ? kindQuestion(state, ctx) : state.field === 'kept_or_back' ? { field: state.field, text: state.lastQuestion, options: [{ id: 'kept', label: S(lang, 'dep_opt_kept') }, { id: 'back', label: S(lang, 'dep_opt_back') }] } : { field: state.field, text: state.lastQuestion || S(lang, 'which_villa'), options: [] };
++    // (a closed villa's question still owed, fix 19 round 6: asked again as it is, never "I do not know a villa called
++    // 'it was 300 actually'")
++    const shutQ = state.field === 'house_id' && (state.shut === true || (ctx.closed_houses || []).some(h => h.id === state.shut));
++    const reask = shutQ ? { field: 'house_id', text: S(lang, 'which_villa_for'), options: ctx.houses.map(h => ({ id: h.id, label: h.short || h.label })), shut: true } : state.field === 'house_id' ? { field: 'house_id', text: S(lang, 'unknown_villa', { v: lastText.slice(0, 40) }), options: ctx.houses.map(h => ({ id: h.id, label: h.short || h.label })) } : state.field === 'money_kind' ? kindQuestion(state, ctx) : state.field === 'kept_or_back' ? { field: state.field, text: state.lastQuestion, options: [{ id: 'kept', label: S(lang, 'dep_opt_kept') }, { id: 'back', label: S(lang, 'dep_opt_back') }] } : { field: state.field, text: state.lastQuestion || S(lang, 'which_villa'), options: [] };
+     const st2 = Object.assign({}, state, { asked: (state.asked || []).filter(f => f !== state.field) });
+     const f2 = finalize({ kind: state.kind, reply: '', fields: {}, field_sources: [] }, Object.assign({}, st2, { asked: st2.asked.concat([]) }), ctx, thread, { docId });
+     f2.proposal.question = reask; f2.proposal.reply = reask.text; f2.proposal.done = false; f2.state.field = reask.field; f2.state.mode = 'gathering'; if (!f2.state.asked.includes(reask.field)) f2.state.asked.push(reask.field);
+@@ -891,7 +894,7 @@ async function handleIntake(env, req, user, ectx, body, early) {
      const side = money && newBks.length ? sideStay(x, newBks.map(b => b.fields), ctx, lastText, { photo: hasPhoto }) : null;
      const at = side && side.at != null ? newBks[side.at] : null, fresh = !!at, pick = !!(side && side.pick), own = newBks.find(b => b.x === x);
      const fields = fresh ? Object.assign({}, x.fields, { booking_id: null }, has(x.fields.guest_name) ? {} : { guest_name: at.fields.guest_name }) : side && side.stay ? Object.assign({}, x.fields, { booking_id: side.stay }) : x.fields;
@@ -3776,7 +3695,7 @@ index 8bb4a6c..fe3fcde 100644
      const main = fin.proposal;
      // Money "received" read off an invoice he paid (a supplier's document) is not money received. It was a finished card
      // that code put on the only stay there was (review, 3 December 2026). He is told what was read; nothing is filed.
-@@ -906,17 +906,33 @@ async function handleIntake(env, req, user, ectx, body, early) {
+@@ -906,17 +909,33 @@ async function handleIntake(env, req, user, ectx, body, early) {
      // a tied payment has nothing to ask, except whether it is rent or the security deposit printed on the booking (boo9)
      // (rule A: "rent, or the security deposit?" is asked of a typed record too, after the record before it)
      const kindAsk = !!(p2.question && p2.question.field === 'money_kind');

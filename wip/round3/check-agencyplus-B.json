@@ -1,0 +1,22 @@
+{"fix":"agencyplus","checker":"B (attacks)","round":3,"status":"done","verdict":"ship",
+"steps":[
+"patch applied with --3way (clean), applies to a clean git archive HEAD (git apply --check), stamped; tests/agency-plus.test.mjs 9/9 pass patched, 9/9 fail on HEAD copy",
+"reran dec3 attack-worker2 (season through real Worker): C Al-Rashid 71,100 no warning now (HEAD warned); D Henderson chef 3,000 now files on the Henderson stay (HEAD asked Which villa?); B 98,000 line > owed 71,100 warns with extras figures; others identical to HEAD",
+"reran dec3 attack-worker (real site + real Worker, Confirm): Henderson chef card -> Confirm writes 300000 cents, stay owed 0, Still owed 938,750 -> 935,750 (the chef paid), Al-Thani 280,000 written as before",
+"reran dec3 attack-sql and attack-chat2: identical to HEAD apart from random ids/timings (ALL OK)",
+"e2e chat (real screen + real Worker): Henderson 5,000 warns 165,000 > 163,000; 3,000 no warning; after Confirm (300000 cents written) a second 3,000 warns 166,000 > 163,000; option with extras: 74,500 = balance no warning, 74,501 warns; HEAD warned at 74,500",
+"Smiths (past stay owing only a 2,000 boat day + coming stay with 27,000 line): patched asks Which stay? with both stays where HEAD went straight to the coming stay; HEAD asked Which villa? and filed the boat day on the coming Roca stay after Blau was tapped",
+"Worker edge cases: German falls back to English words; cents exact 1,234.56 no warning / 1,234.57 warns; open extras line marked, no warning; year boundary (left 31 Dec, paid 3 Jan) finds the stay; friend never warned; corrections with full draft or only the amount recompute the warning",
+"lineOffer parse round trip: 15 cases, 0 mismatches; season: only Henderson (agency, 40,000 -> empty) and Volkov (malformed 'oops' line: HEAD NaN -> empty, now 350,000) change",
+"Chromium (phone.mjs), schema 7 and 60: Weber agency stay 120,000 at 20% with 36,000 planned: HEAD 84,000, patched 60,000, Save writes 6000000 cents; Henderson sheet HEAD 40,000 -> empty; Ashcombe direct 133,000 both; screens dump (Today, Calendar, Accounts 3 periods x 4 villas, Still owed card, sheets, en/fr/es) identical HEAD vs patched",
+"full npm test: 2492 tests, 2485 pass, 3 fail (fix-booking-double-tap timeouts under load 4.3; rerun alone 4/4 pass), 4 todo; smoke:layout 22 ok; wrangler dry-run ok"
+],
+"blocking":[],
+"minor":[
+"Thread carry-over now also reaches a stay that left with only extras unpaid: 'The Hendersons paid the chef 3,000' then 'The agency sent 96,000 today' (no stay given, Roca) puts the 96,000 on the Henderson stay (card warns 256,000 > 163,000) although the Webers' coming stay owes exactly 96,000; in the season 'Sa Talaia's agency sent 160,000' after the chef message goes to Henderson (warns 320,000 > 163,000). Same rule on HEAD for coming stays ('The Webers paid 1,000 for the boat' then 'The agency sent 3,000 today' -> Weber). Confirm needed and the warning has the right figure. Suggest asking when the stay comes only from an earlier message and the amount is above its balance.",
+"New Which stay? question: a family with a stay that left owing only extras and a coming stay is now asked for money that fits the coming stay's open line exactly (Smiths 27,000). Asking, not a guess.",
+"Two payments in one message (chef 3,000 + boat 2,000, balance 3,000): each card is compared with the balance before it, so neither warns though together 2,000 over. Each card was checked alone on HEAD too.",
+"Malformed line (Volkov amount 'oops'): the + Payment offer goes from empty (HEAD NaN) to 350,000, the unreadable amount read as 0 like stayMoney and the database. Volkov's Ops sheet crashes in fmtDay on HEAD and patched alike (other fixer).",
+"Commission recorded above the rent: the warning names a negative figure ('more than the -47,000 €'); HEAD said -50,000. Data error, wording only.",
+"Pre-existing, same on HEAD: a typed correction answered with a full draft shows a second card beside the first (5,000 with its warning, 3,000 without)."
+]}

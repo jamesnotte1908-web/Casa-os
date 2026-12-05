@@ -1,14 +1,14 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?v2n1h248xp';
+import { html } from './h.js?v338kee17b';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?v2n1h248xp';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v2n1h248xp';
-import { clashesFor, ClashSheet } from './forms.js?v2n1h248xp';
-import * as db from './db.js?v2n1h248xp';
-import * as ai from './ai.js?v2n1h248xp';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v2n1h248xp';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v2n1h248xp';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v2n1h248xp';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?v338kee17b';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v338kee17b';
+import { clashesFor, ClashSheet } from './forms.js?v338kee17b';
+import * as db from './db.js?v338kee17b';
+import * as ai from './ai.js?v338kee17b';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v338kee17b';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v338kee17b';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v338kee17b';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)

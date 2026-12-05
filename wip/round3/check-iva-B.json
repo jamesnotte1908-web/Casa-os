@@ -1,0 +1,13 @@
+{"step":"done","verdict":"ship","blocking":[],
+"minor":[
+ "A same-total message where the model brings back a rate the [STATE] draft does not hold (vat_pct 21 after the total was corrected to 125) puts the rate back: 125/null/null/21. The same-total guard restores base and IVA only. The rate is not in the accountant's file, and the model has to add a field that is not in the draft. (w-attack.mjs A6)",
+ "His own base and IVA that make a new total keep the old rate beside them (\"total 242, base 200, IVA 42\" keeps 21, which happens to be right; \"220, base 200, IVA 20\" would keep 21 too). Rate not in the file.",
+ "rateSaid misses \"IVA del 10\" and rates in words (\"ten percent VAT\"): the rate he stated is dropped (vat_bps null), never a wrong figure. (w-attack2.mjs C2)",
+ "As the task's rule says, a rate he stated earlier stays when he goes back to the read total: \"110, IVA at 10%\" then \"121\" gives 121/100/21 at 10% (vat_bps 1000). The rate is not in the file.",
+ "Already on HEAD: a new expense typed under another expense's \"Which villa?\" question is merged into that draft, and the first expense drops out of the chat. With the fix the new expense's base and IVA are also emptied (242/null/null/null instead of 242/200/42/21): empty, not wrong. (w-attack2.mjs C1)",
+ "Already on HEAD: correcting the open side card under another record's question shows the corrected card beside the old one, and the old one can still be confirmed. A second Confirm is refused as the same invoice when the number and total match. (side-card.test.mjs)",
+ "Transitional: a state with no figures as read (a confirming state from the old Worker, \"Change it\" tapped after the session moved on, a legacy body with no state) takes the card's own figures as read. Going back to the original total after an inv5 tap then empties base and IVA instead of bringing them back: empty, not wrong.",
+ "Same as live: on a message that keeps the total, a base and IVA he states that do not make the total are kept, flagged 'Base + IVA does not equal the total', and inv5 asks 'Is the total X?'.",
+ "Wording: the new i18n key \"Base\" -> \"Base imponible\" (fr/es) is translated automatically in every text node that reads exactly \"Base\"."
+],
+"checked":"see StructuredOutput"}

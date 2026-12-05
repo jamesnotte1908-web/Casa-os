@@ -1,22 +1,22 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?v2n1h248xp';
-import { DefaultTasksSettings } from './ops.js?v2n1h248xp';
+import { html } from './h.js?v338kee17b';
+import { DefaultTasksSettings } from './ops.js?v338kee17b';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney } from './lib.js?v2n1h248xp';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v2n1h248xp';
-import { t, getLang, setLang } from './i18n.js?v2n1h248xp';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v2n1h248xp';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney } from './lib.js?v338kee17b';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v338kee17b';
+import { t, getLang, setLang } from './i18n.js?v338kee17b';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v338kee17b';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?v2n1h248xp';
-import * as db from './db.js?v2n1h248xp';
-import { DepositSection } from './deposit-ui.js?v2n1h248xp';
-import { depositsOn } from './deposits.js?v2n1h248xp';
+import { applyTheme } from './theme.js?v338kee17b';
+import * as db from './db.js?v338kee17b';
+import { DepositSection } from './deposit-ui.js?v338kee17b';
+import { depositsOn } from './deposits.js?v338kee17b';
 // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
-import { markLineReceived } from './assistant/payments.js';
+import { markLineReceived, lineOffer } from './assistant/payments.js';
 // a payment line read as the sums read it: the stay's sheet opens with a line whose amount or day cannot be read
 import { lineOf } from './assistant/totals.js';
-import { runningVersion } from './update.js?v2n1h248xp';
-import { shrinkImage } from './ai.js?v2n1h248xp';
+import { runningVersion } from './update.js?v338kee17b';
+import { shrinkImage } from './ai.js?v338kee17b';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -318,7 +318,7 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
   // off, so a deposit and a balance with their dates could not be recorded. The line is now shown first, to set its amount
   // and its date. The amount offered is what no line covers yet; no due date is made up (a line "due today" was overdue
   // the next day).
-  const addPayment = () => { const left = b.rent_cents - (b.payments || []).reduce((n, p) => n + (p.amount || 0), 0); setPay({ id: null, amount: left > 0 ? String(left / 100) : '', due: '' }); };
+  const addPayment = () => { const left = lineOffer(b); setPay({ id: null, amount: left > 0 ? String(left / 100) : '', due: '' }); };   // of the rent, less an agency's commission (nobody owes it), less the lines: assistant/payments.js lineOffer
   const savePay = async () => {
     const c = boxCents(pay.amount);
     if (!c) { toast(c === null ? t('Amount') + ': ' + t('I could not read that amount.') : t('Put in an amount first')); return; }

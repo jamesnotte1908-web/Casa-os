@@ -130,6 +130,11 @@ export function buildContext(raw, thread, opts) {
   const line_source = {};
   for (const b of live) for (const p of (b.payments || [])) { const src = p && p.id ? lineSource(p) : {}; if (Object.keys(src).length) line_source[p.id] = src; }
   ctx.line_source = line_source;
+  // what each stay charges its guests for extras, in cents, by stay id (assistant/totals.js stayMoney): the payment card's
+  // over-payment warning names it (pay10, finalize). Never in the prompt.
+  const stay_extras = {};
+  for (const b of live) { const x = b && b.id ? stayMoney(b, raw.guest_services, Number.isFinite(b.extras_price_cents) ? b.extras_price_cents : undefined).extrasPrice : 0; if (x) stay_extras[b.id] = x; }
+  ctx.stay_extras = stay_extras;
   // the database can follow security deposits (migration 007): the stays carry the fields
   ctx.deposits_on = raw.deposits_on === true || live.some(b => 'deposit_received_on' in b);
   return ctx;
@@ -141,7 +146,15 @@ export function buildContext(raw, thread, opts) {
 // them (an agency pays out after check-out; a second photo of a payout is found on its stay); said or typed, only one that
 // still has money to come (its rent, less an agency's commission, not all received). "The Smiths paid 20,000" was asked
 // "Which stay?" between their coming stay and last summer's, paid in full (check of the photo fixes, 3 December 2026).
-const stillOwed = s => Math.round((s.rent || 0) * 100) - Math.round((s.commission || 0) * 100) - Math.round((s.paid || 0) * 100) > 0;
+// "Still has money to come" is the stay's balance (assistant/totals.js stayMoney, the stay's owed): rent - the agency's
+// commission + extras charged - received. Without the extras, the chef paid after the Hendersons left (their agency's
+// payout received, the 3,000 chef not) found no stay and was asked "Which villa?" (agency follow-up, 5 December 2026).
+const stillOwed = s => Number.isFinite(s.owed) ? Math.round(s.owed * 100) > 0 : Math.round((s.rent || 0) * 100) - Math.round((s.commission || 0) * 100) - Math.round((s.paid || 0) * 100) > 0;
+// pay10's words when the stay charges extras (finalize): what the stay brings him is then the rent (less an agency's
+// commission) plus its extras, and the words say both
+Object.assign(STR.en, { pay_over_extras: 'Money received on this stay would come to {t} €, more than the {r} € it brings: the rent of {n} € plus {x} € of extras. Check the amount.', pay_over_net_extras: 'Money received on this stay would come to {t} €, more than the {r} € that should reach you: the rent less the agency’s commission of {c} €, plus {x} € of extras. Check the amount.' });
+Object.assign(STR.fr, { pay_over_extras: 'L’argent reçu sur ce séjour ferait {t} €, plus que les {r} € qu’il rapporte : le loyer de {n} € plus {x} € d’extras. Vérifiez le montant.', pay_over_net_extras: 'L’argent reçu sur ce séjour ferait {t} €, plus que les {r} € qui doivent vous revenir : le loyer moins la commission de l’agence de {c} €, plus {x} € d’extras. Vérifiez le montant.' });
+Object.assign(STR.es, { pay_over_extras: 'El dinero recibido en esta estancia sumaría {t} €, más que los {r} € que aporta: el alquiler de {n} € más {x} € de extras. Revisa el importe.', pay_over_net_extras: 'El dinero recibido en esta estancia sumaría {t} €, más que los {r} € que deben llegarte: el alquiler menos la comisión de la agencia de {c} €, más {x} € de extras. Revisa el importe.' });
 export const forKind = (kind, ctx, doc) => {
   const more = !ctx ? null : kind === 'security_deposit' ? ctx.deposit_stays : kind === 'record_payment' ? (doc ? ctx.past_stays : (ctx.past_stays || []).filter(stillOwed)) : null;
   if (!more || !more.length) return ctx;
@@ -1796,7 +1809,7 @@ export function finalize(parsed, state, ctx, thread, opts) {
   // written before lines kept their payer) on the same day: the card says it, and Confirm asks once. The one planned line of exactly this
   // amount (and label, when one is given) is marked received instead of a line added beside it: the Hendersons still
   // owed their 48,000 balance after it was paid. pay10: more than the stay brings in (the rent, less the commission of
-  // an agency stay) is said on the card; nothing is refused.
+  // an agency stay, plus its extras) is said on the card; nothing is refused.
   if (kind === 'record_payment' && v.fields) delete v.fields.payment_line_id;
   // Rule A, once the stay is known: money of exactly the stay's agreed security deposit, of exactly the security deposit
   // of the new booking read with it (opts.bookingDeposit), or money he gave while the app's open question was about this
@@ -1820,8 +1833,17 @@ export function finalize(parsed, state, ctx, thread, opts) {
       else if (tw && !(state.asked || []).includes('dup_check') && !parsed.__ask) parsed.__ask = { field: 'dup_check', text: S(lang, tw.verdict === 'same' ? 'pay_same_ask' : 'pay_maybe', twW), options: [{ id: '__same', label: S(lang, 'same_one') }, { id: '__another', label: S(lang, 'another_pay') }] };
       const line = openLineFor(lines, c, v.fields.payment_label);
       if (line) { v.fields.payment_line_id = line.id; if (!has(v.fields.payment_label) || v.fields.payment_label === 'Other') v.fields.payment_label = line.label; }
-      const rent = Math.round((st.rent || 0) * 100), com = Math.round((st.commission || 0) * 100), total = Math.round((st.paid || 0) * 100) + c;
-      if (rent > 0 && !st.friend && total > rent - com) v.unresolved.push(com > 0 ? S(lang, 'pay_over_net', { t: eurWords(total / 100, lang), r: eurWords((rent - com) / 100, lang), c: eurWords(com / 100, lang) }) : S(lang, 'pay_over_rent', { t: eurWords(total / 100, lang), r: eurWords(rent / 100, lang) }));
+      // pay10 (agency follow-up, 5 December 2026): the payment is compared with what the stay still has to bring him
+      // before it, its balance by the rule of every screen (assistant/totals.js stayMoney, the stay's owed): rent - the
+      // agency's commission + extras charged - received. It used to leave the extras out, so the Hendersons' 3,000 chef
+      // paid after their agency's 160,000 payout (200,000 at 20%) was called more than the stay brings. Up to the balance:
+      // no warning; above it, the words give what the stay brings. A warning only: the amount is never changed.
+      const rent = Math.round((st.rent || 0) * 100), com = Math.round((st.commission || 0) * 100), paid = Math.round((st.paid || 0) * 100), total = paid + c;
+      const ex = Math.round(Number((ctx && ctx.stay_extras && ctx.stay_extras[st.id]) || 0)), brings = rent - com + ex;
+      const left = Number.isFinite(st.owed) ? Math.round(st.owed * 100) : Math.max(brings - paid, 0);
+      const W = k => eurWords(k / 100, lang);
+      if (rent > 0 && !st.friend && c > left) v.unresolved.push(ex > 0 ? (com > 0 ? S(lang, 'pay_over_net_extras', { t: W(total), r: W(brings), c: W(com), x: W(ex) }) : S(lang, 'pay_over_extras', { t: W(total), r: W(brings), n: W(rent), x: W(ex) }))
+        : com > 0 ? S(lang, 'pay_over_net', { t: W(total), r: W(rent - com), c: W(com) }) : S(lang, 'pay_over_rent', { t: W(total), r: W(rent) }));
     }
   }
   const nextState = { mode: 'gathering', kind, draft: v.fields, asked: (state.asked || []).slice(), skipped: (state.skipped || []).slice(), field: null, questions: state.questions || 0 };

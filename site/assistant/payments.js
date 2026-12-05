@@ -140,3 +140,17 @@ export function markLineReceived(payments, lineId, on, opts) {
   if (line.received) return { error: 'That payment line is already marked received.' };
   return { payments: payments.map(x => x.id === lineId ? Object.assign({}, x, { received: on }, opts.method ? { method: opts.method } : {}) : x) };
 }
+
+// The amount a new payment line is offered ("+ Payment" in Operations, "Add a payment line" on the sheet opened from the
+// Calendar): what no line on the stay covers yet of what its rent brings the owner, rent - the agency's commission
+// (commission_cents as recorded) - every line already on the stay, received or not; never below 0 (the sheet then offers
+// nothing). An agency or a platform collects the guest's money and pays him the rent less its commission (James, 5
+// December 2026), so the commission is owed by nobody and is never offered: on the Hendersons' 200,000 at 20% the first
+// line offered 200,000, and after the 160,000 payout the agency's 40,000. A direct stay has no commission: rent - lines,
+// as before. Extras are not offered; a line for them is typed. Cents in, cents out.
+export function lineOffer(b) {
+  const n = v => { const x = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN; return Number.isFinite(x) ? Math.round(x) : 0; };
+  if (!b || typeof b !== 'object') return 0;
+  const planned = (Array.isArray(b.payments) ? b.payments : []).filter(p => p && typeof p === 'object').reduce((s, p) => s + n(p.amount), 0);
+  return Math.max(n(b.rent_cents) - n(b.commission_cents) - planned, 0);
+}

@@ -1,18 +1,19 @@
 // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
-import { html } from './h.js?v2n1h248xp';
+import { html } from './h.js?v338kee17b';
 import { useState, useEffect } from 'preact/hooks';
-import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS, stayMoney } from './lib.js?v2n1h248xp';
-import { shrinkImage } from './ai.js?v2n1h248xp';
-import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?v2n1h248xp';
+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS, stayMoney } from './lib.js?v338kee17b';
+import { shrinkImage } from './ai.js?v338kee17b';
+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?v338kee17b';
 // the ONE test for "those nights are taken" and its question (forms.js uses this file too; each only calls the other from inside a function, so the order of loading does not matter)
-import { clashesFor, ClashSheet } from './forms.js?v2n1h248xp';
-import { t } from './i18n.js?v2n1h248xp';
-import * as db from './db.js?v2n1h248xp';
-import { DepositSection } from './deposit-ui.js?v2n1h248xp';
-import { depositsOn } from './deposits.js?v2n1h248xp';
+import { clashesFor, ClashSheet } from './forms.js?v338kee17b';
+import { t } from './i18n.js?v338kee17b';
+import * as db from './db.js?v338kee17b';
+import { DepositSection } from './deposit-ui.js?v338kee17b';
+import { depositsOn } from './deposits.js?v338kee17b';
 import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
 // a payment line read as the sums read it: the sheet opens with a line whose amount or day cannot be read
 import { lineOf } from './assistant/totals.js';
+import { lineOffer } from './assistant/payments.js';
 const plainErr = e => db.plainError(e);
 const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
 
@@ -241,7 +242,7 @@ export function StayOps({ S, id, onClose, open, toast }) {
   // rent on the stay twice, and Accounts listed both as still owed. A tick wrote today as the day the money came in,
   // with no way to change it, and money received is counted per month. A new line is now offered what no line covers
   // yet (the rule of the sheet opened from the Calendar), no due date is made up, and nothing is written before Save.
-  const uncovered = Math.max(0, (b.rent_cents || 0) - lines.reduce((n, p) => n + (p.amount || 0), 0));
+  const uncovered = lineOffer(b);   // of the rent, less an agency's commission (nobody owes it), less the lines: assistant/payments.js lineOffer
   const newPay = () => { setAdding('payment'); setForm({ id: null, label: lines.length ? 'Balance' : 'Deposit', amount: uncovered ? String(uncovered / 100) : '', due: '', got: false, received: T }); };
   // got: what a tap on the tick asks for (the other state than the saved one); without it the line opens as it is saved
   const editPay = (p, got) => { const L = lineOf(p); setAdding('payment'); setForm({ id: p.id, label: p.label, amount: String((L.amount || 0) / 100), due: L.due || '', got: got === undefined ? !!p.received : got, received: L.received || T }); };

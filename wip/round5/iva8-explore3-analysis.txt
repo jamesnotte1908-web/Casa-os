@@ -1,0 +1,244 @@
+=== photo complete
+sequences 3230 ending with a card 2254
+     40 FIX WRITES A pct HE TOOK BACK
+           R10BV BV21 -> [121,100,21,21] [HEAD [121,100,21,10]]
+           B110 R10 BV21 -> [121,100,21,21] [HEAD [null,110,21,21] Q]
+           B110 R10BV BV21 -> [121,100,21,21] [HEAD [null,110,21,21] Q]
+           V31 R10 BV21 -> [121,100,21,21] [HEAD [null,100,31,21] Q]
+           V31 R10 VPR -> [121,100,21,21] [HEAD [null,100,31,21] Q]
+           V31 R10BV BV21 -> [121,100,21,21] [HEAD [null,100,31,21] Q]
+      1 null although his last base and IVA (words) make the total
+           T242R T242R T121 -> [121,null,null,21] last [100,21] [HEAD [null,200,42,21] Q]
+    271 null where HEAD consistent, not his last words
+           T242R fix [242,null,null,21] head [242,200,42,21]
+           B110 T242R fix [242,null,null,21] head [242,200,42,21]
+           V31 T242R fix [242,null,null,21] head [242,200,42,21]
+           BV11 T242R fix [242,null,null,21] head [242,200,42,21]
+           R10 T242R fix [242,null,null,21] head [242,200,42,21]
+           R10BV T242R fix [242,null,null,21] head [242,200,42,21]
+    426 null where HEAD inconsistent
+           B110 T125 fix [125,null,null,null] head [125,110,21,21]
+           B110 T121 fix [121,null,null,null] head [121,110,21,21]
+           B110 TAP2 fix [121,null,null,null] head [121,110,21,21]
+           V31 T125 fix [125,null,null,null] head [125,100,31,21]
+           V31 T121 fix [121,null,null,null] head [121,100,31,21]
+           V31 TAP2 fix [121,null,null,null] head [121,100,31,21]
+      5 other figures where HEAD consistent, not his last words
+           B110 BV31 T131 fix [131,100,31,21] head [131,110,21,21]
+           T125 BV11 T121 fix [121,110,11,null] head [121,100,21,21]
+           T125 R10BV T121 fix [121,110,11,10] head [121,100,21,21]
+           T131 BV11 T121 fix [121,110,11,null] head [121,100,21,21]
+           T131 R10BV T121 fix [121,110,11,10] head [121,100,21,21]
+     28 other figures where HEAD inconsistent
+           B110 BV11 T121 fix [121,110,11,21] head [121,110,21,21]
+           B110 R10BV T121 fix [121,110,11,10] head [121,110,21,21]
+           B110 BV21 T121 fix [121,100,21,21] head [121,110,21,21]
+           B110 T242R T131 fix [131,110,21,21] head [131,200,42,21]
+           V31 BV11 T121 fix [121,110,11,21] head [121,100,31,21]
+           V31 R10BV T121 fix [121,110,11,10] head [121,100,31,21]
+    122 question asked more than twice (HEAD as many or more)
+           B110 B110 B110 ["131/121","Q","Q"]
+           B110 B110 V31 ["131/121","Q","141/121"]
+           B110 B110 R10 ["131/121","Q","131/121"]
+           B110 B110 R21 ["131/121","Q","Q"]
+           B110 B110 BV31 ["131/121","Q","131/121"]
+           B110 B110 VPR ["131/121","Q","Q"]
+     33 rate only differs from HEAD (HEAD: his last rate)
+           R10BV BV21 fix [121,100,21,21] head [121,100,21,10]
+           B110 T121 BV11 fix [121,110,11,null] head [121,110,11,21]
+           B110 TAP2 BV11 fix [121,110,11,null] head [121,110,11,21]
+           V31 T121 BV11 fix [121,110,11,null] head [121,110,11,21]
+           V31 TAP2 BV11 fix [121,110,11,null] head [121,110,11,21]
+           BV11 R10 BV21 fix [121,100,21,21] head [121,100,21,10]
+      5 rate only differs from HEAD (fix: his last rate)
+           B110 R10 T131 fix [131,110,21,10] head [131,110,21,21]
+           V31 R10 T131 fix [131,100,31,10] head [131,100,31,21]
+           BV31 R10 T131 fix [131,100,31,10] head [131,100,31,21]
+           T125 R10 T121 fix [121,100,21,10] head [121,100,21,21]
+           T131 R10 T121 fix [121,100,21,10] head [121,100,21,21]
+    689 total or question differs from HEAD
+           T125 fix [125,null,null,null] head [null,100,21,21]
+           T131 fix [131,null,null,null] head [null,100,21,21]
+=== photo changed
+sequences 3230 ending with a card 2254
+     40 FIX WRITES A pct HE TOOK BACK
+           R10BV BV21 -> [121,100,21,21] [HEAD [121,100,21,10]]
+           B110 R10 BV21 -> [121,100,21,21] [HEAD [null,110,21,21] Q]
+           B110 R10BV BV21 -> [121,100,21,21] [HEAD [null,110,21,21] Q]
+           V31 R10 BV21 -> [121,100,21,21] [HEAD [null,100,31,21] Q]
+           V31 R10 VPR -> [121,100,21,21] [HEAD [null,100,31,21] Q]
+           V31 R10BV BV21 -> [121,100,21,21] [HEAD [null,100,31,21] Q]
+      1 null although his last base and IVA (words) make the total
+           T242R T242R T121 -> [121,null,null,21] last [100,21] [HEAD [null,200,42,21] Q]
+    271 null where HEAD consistent, not his last words
+           T242R fix [242,null,null,21] head [242,200,42,21]
+           B110 T242R fix [242,null,null,21] head [242,200,42,21]
+           V31 T242R fix [242,null,null,21] head [242,200,42,21]
+           BV11 T242R fix [242,null,null,21] head [242,200,42,21]
+           R10 T242R fix [242,null,null,21] head [242,200,42,21]
+           R10BV T242R fix [242,null,null,21] head [242,200,42,21]
+    426 null where HEAD inconsistent
+           B110 T125 fix [125,null,null,null] head [125,110,21,21]
+           B110 T121 fix [121,null,null,null] head [121,110,21,21]
+           B110 TAP2 fix [121,null,null,null] head [121,110,21,21]
+           V31 T125 fix [125,null,null,null] head [125,100,31,21]
+           V31 T121 fix [121,null,null,null] head [121,100,31,21]
+           V31 TAP2 fix [121,null,null,null] head [121,100,31,21]
+      5 other figures where HEAD consistent, not his last words
+           B110 BV31 T131 fix [131,100,31,21] head [131,110,21,21]
+           T125 BV11 T121 fix [121,110,11,null] head [121,100,21,21]
+           T125 R10BV T121 fix [121,110,11,10] head [121,100,21,21]
+           T131 BV11 T121 fix [121,110,11,null] head [121,100,21,21]
+           T131 R10BV T121 fix [121,110,11,10] head [121,100,21,21]
+     28 other figures where HEAD inconsistent
+           B110 BV11 T121 fix [121,110,11,21] head [121,110,21,21]
+           B110 R10BV T121 fix [121,110,11,10] head [121,110,21,21]
+           B110 BV21 T121 fix [121,100,21,21] head [121,110,21,21]
+           B110 T242R T131 fix [131,110,21,21] head [131,200,42,21]
+           V31 BV11 T121 fix [121,110,11,21] head [121,100,31,21]
+           V31 R10BV T121 fix [121,110,11,10] head [121,100,31,21]
+    122 question asked more than twice (HEAD as many or more)
+           B110 B110 B110 ["131/121","Q","Q"]
+           B110 B110 V31 ["131/121","Q","141/121"]
+           B110 B110 R10 ["131/121","Q","131/121"]
+           B110 B110 R21 ["131/121","Q","Q"]
+           B110 B110 BV31 ["131/121","Q","131/121"]
+           B110 B110 VPR ["131/121","Q","Q"]
+     33 rate only differs from HEAD (HEAD: his last rate)
+           R10BV BV21 fix [121,100,21,21] head [121,100,21,10]
+           B110 T121 BV11 fix [121,110,11,null] head [121,110,11,21]
+           B110 TAP2 BV11 fix [121,110,11,null] head [121,110,11,21]
+           V31 T121 BV11 fix [121,110,11,null] head [121,110,11,21]
+           V31 TAP2 BV11 fix [121,110,11,null] head [121,110,11,21]
+           BV11 R10 BV21 fix [121,100,21,21] head [121,100,21,10]
+      5 rate only differs from HEAD (fix: his last rate)
+           B110 R10 T131 fix [131,110,21,10] head [131,110,21,21]
+           V31 R10 T131 fix [131,100,31,10] head [131,100,31,21]
+           BV31 R10 T131 fix [131,100,31,10] head [131,100,31,21]
+           T125 R10 T121 fix [121,100,21,10] head [121,100,21,21]
+           T131 R10 T121 fix [121,100,21,10] head [121,100,21,21]
+    689 total or question differs from HEAD
+           T125 fix [125,null,null,null] head [null,100,21,21]
+           T131 fix [131,null,null,null] head [null,100,21,21]
+=== typed complete
+sequences 3230 ending with a card 2254
+     40 FIX WRITES A pct HE TOOK BACK
+           R10BV BV21 -> [121,100,21,21] [HEAD [121,100,21,10]]
+           B110 R10 BV21 -> [121,100,21,21] [HEAD [null,110,21,21] Q]
+           B110 R10BV BV21 -> [121,100,21,21] [HEAD [null,110,21,21] Q]
+           V31 R10 BV21 -> [121,100,21,21] [HEAD [null,100,31,21] Q]
+           V31 R10 VPR -> [121,100,21,21] [HEAD [null,100,31,21] Q]
+           V31 R10BV BV21 -> [121,100,21,21] [HEAD [null,100,31,21] Q]
+      1 null although his last base and IVA (words) make the total
+           T242R T242R T121 -> [121,null,null,21] last [100,21] [HEAD [null,200,42,21] Q]
+    271 null where HEAD consistent, not his last words
+           T242R fix [242,null,null,21] head [242,200,42,21]
+           B110 T242R fix [242,null,null,21] head [242,200,42,21]
+           V31 T242R fix [242,null,null,21] head [242,200,42,21]
+           BV11 T242R fix [242,null,null,21] head [242,200,42,21]
+           R10 T242R fix [242,null,null,21] head [242,200,42,21]
+           R10BV T242R fix [242,null,null,21] head [242,200,42,21]
+    426 null where HEAD inconsistent
+           B110 T125 fix [125,null,null,null] head [125,110,21,21]
+           B110 T121 fix [121,null,null,null] head [121,110,21,21]
+           B110 TAP2 fix [121,null,null,null] head [121,110,21,21]
+           V31 T125 fix [125,null,null,null] head [125,100,31,21]
+           V31 T121 fix [121,null,null,null] head [121,100,31,21]
+           V31 TAP2 fix [121,null,null,null] head [121,100,31,21]
+      5 other figures where HEAD consistent, not his last words
+           B110 BV31 T131 fix [131,100,31,21] head [131,110,21,21]
+           T125 BV11 T121 fix [121,110,11,null] head [121,100,21,21]
+           T125 R10BV T121 fix [121,110,11,10] head [121,100,21,21]
+           T131 BV11 T121 fix [121,110,11,null] head [121,100,21,21]
+           T131 R10BV T121 fix [121,110,11,10] head [121,100,21,21]
+     28 other figures where HEAD inconsistent
+           B110 BV11 T121 fix [121,110,11,21] head [121,110,21,21]
+           B110 R10BV T121 fix [121,110,11,10] head [121,110,21,21]
+           B110 BV21 T121 fix [121,100,21,21] head [121,110,21,21]
+           B110 T242R T131 fix [131,110,21,21] head [131,200,42,21]
+           V31 BV11 T121 fix [121,110,11,21] head [121,100,31,21]
+           V31 R10BV T121 fix [121,110,11,10] head [121,100,31,21]
+    122 question asked more than twice (HEAD as many or more)
+           B110 B110 B110 ["131/121","Q","Q"]
+           B110 B110 V31 ["131/121","Q","141/121"]
+           B110 B110 R10 ["131/121","Q","131/121"]
+           B110 B110 R21 ["131/121","Q","Q"]
+           B110 B110 BV31 ["131/121","Q","131/121"]
+           B110 B110 VPR ["131/121","Q","Q"]
+     33 rate only differs from HEAD (HEAD: his last rate)
+           R10BV BV21 fix [121,100,21,21] head [121,100,21,10]
+           B110 T121 BV11 fix [121,110,11,null] head [121,110,11,21]
+           B110 TAP2 BV11 fix [121,110,11,null] head [121,110,11,21]
+           V31 T121 BV11 fix [121,110,11,null] head [121,110,11,21]
+           V31 TAP2 BV11 fix [121,110,11,null] head [121,110,11,21]
+           BV11 R10 BV21 fix [121,100,21,21] head [121,100,21,10]
+      5 rate only differs from HEAD (fix: his last rate)
+           B110 R10 T131 fix [131,110,21,10] head [131,110,21,21]
+           V31 R10 T131 fix [131,100,31,10] head [131,100,31,21]
+           BV31 R10 T131 fix [131,100,31,10] head [131,100,31,21]
+           T125 R10 T121 fix [121,100,21,10] head [121,100,21,21]
+           T131 R10 T121 fix [121,100,21,10] head [121,100,21,21]
+    689 total or question differs from HEAD
+           T125 fix [125,null,null,null] head [null,100,21,21]
+           T131 fix [131,null,null,null] head [null,100,21,21]
+=== typed changed
+sequences 3230 ending with a card 2254
+     40 FIX WRITES A pct HE TOOK BACK
+           R10BV BV21 -> [121,100,21,21] [HEAD [121,100,21,10]]
+           B110 R10 BV21 -> [121,100,21,21] [HEAD [null,110,21,21] Q]
+           B110 R10BV BV21 -> [121,100,21,21] [HEAD [null,110,21,21] Q]
+           V31 R10 BV21 -> [121,100,21,21] [HEAD [null,100,31,21] Q]
+           V31 R10 VPR -> [121,100,21,21] [HEAD [null,100,31,21] Q]
+           V31 R10BV BV21 -> [121,100,21,21] [HEAD [null,100,31,21] Q]
+      1 null although his last base and IVA (words) make the total
+           T242R T242R T121 -> [121,null,null,21] last [100,21] [HEAD [null,200,42,21] Q]
+    271 null where HEAD consistent, not his last words
+           T242R fix [242,null,null,21] head [242,200,42,21]
+           B110 T242R fix [242,null,null,21] head [242,200,42,21]
+           V31 T242R fix [242,null,null,21] head [242,200,42,21]
+           BV11 T242R fix [242,null,null,21] head [242,200,42,21]
+           R10 T242R fix [242,null,null,21] head [242,200,42,21]
+           R10BV T242R fix [242,null,null,21] head [242,200,42,21]
+    426 null where HEAD inconsistent
+           B110 T125 fix [125,null,null,null] head [125,110,21,21]
+           B110 T121 fix [121,null,null,null] head [121,110,21,21]
+           B110 TAP2 fix [121,null,null,null] head [121,110,21,21]
+           V31 T125 fix [125,null,null,null] head [125,100,31,21]
+           V31 T121 fix [121,null,null,null] head [121,100,31,21]
+           V31 TAP2 fix [121,null,null,null] head [121,100,31,21]
+      5 other figures where HEAD consistent, not his last words
+           B110 BV31 T131 fix [131,100,31,21] head [131,110,21,21]
+           T125 BV11 T121 fix [121,110,11,null] head [121,100,21,21]
+           T125 R10BV T121 fix [121,110,11,10] head [121,100,21,21]
+           T131 BV11 T121 fix [121,110,11,null] head [121,100,21,21]
+           T131 R10BV T121 fix [121,110,11,10] head [121,100,21,21]
+     28 other figures where HEAD inconsistent
+           B110 BV11 T121 fix [121,110,11,21] head [121,110,21,21]
+           B110 R10BV T121 fix [121,110,11,10] head [121,110,21,21]
+           B110 BV21 T121 fix [121,100,21,21] head [121,110,21,21]
+           B110 T242R T131 fix [131,110,21,21] head [131,200,42,21]
+           V31 BV11 T121 fix [121,110,11,21] head [121,100,31,21]
+           V31 R10BV T121 fix [121,110,11,10] head [121,100,31,21]
+    122 question asked more than twice (HEAD as many or more)
+           B110 B110 B110 ["131/121","Q","Q"]
+           B110 B110 V31 ["131/121","Q","141/121"]
+           B110 B110 R10 ["131/121","Q","131/121"]
+           B110 B110 R21 ["131/121","Q","Q"]
+           B110 B110 BV31 ["131/121","Q","131/121"]
+           B110 B110 VPR ["131/121","Q","Q"]
+     33 rate only differs from HEAD (HEAD: his last rate)
+           R10BV BV21 fix [121,100,21,21] head [121,100,21,10]
+           B110 T121 BV11 fix [121,110,11,null] head [121,110,11,21]
+           B110 TAP2 BV11 fix [121,110,11,null] head [121,110,11,21]
+           V31 T121 BV11 fix [121,110,11,null] head [121,110,11,21]
+           V31 TAP2 BV11 fix [121,110,11,null] head [121,110,11,21]
+           BV11 R10 BV21 fix [121,100,21,21] head [121,100,21,10]
+      5 rate only differs from HEAD (fix: his last rate)
+           B110 R10 T131 fix [131,110,21,10] head [131,110,21,21]
+           V31 R10 T131 fix [131,100,31,10] head [131,100,31,21]
+           BV31 R10 T131 fix [131,100,31,10] head [131,100,31,21]
+           T125 R10 T121 fix [121,100,21,10] head [121,100,21,21]
+           T131 R10 T121 fix [121,100,21,10] head [121,100,21,21]
+    689 total or question differs from HEAD
+           T125 fix [125,null,null,null] head [null,100,21,21]
+           T131 fix [131,null,null,null] head [null,100,21,21]

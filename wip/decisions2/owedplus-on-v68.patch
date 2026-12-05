@@ -1,0 +1,399 @@
+diff --git a/site/assistant/totals.js b/site/assistant/totals.js
+index fb53635..1339d24 100644
+--- a/site/assistant/totals.js
++++ b/site/assistant/totals.js
+@@ -15,11 +15,24 @@
+ export const INCOME_STATUS = ['confirmed', 'in_stay', 'completed'];
+ 
+ // a line's amount as the database reads it (casa_cents): a whole number of cents, anything unreadable is 0
+-const cents = v => { const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN; return Number.isFinite(n) ? Math.round(n) : 0; };
++const readCents = v => { const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN; return Number.isFinite(n) ? Math.round(n) : null; };
++const cents = v => { const c = readCents(v); return c === null ? 0 : c; };
+ // a line counts as received when it carries a real day (casa_date): "not-a-date" is not received
+ const isDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) && !Number.isNaN(Date.parse(v.slice(0, 10) + 'T00:00:00Z'));
+ const listOf = v => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object');
+ 
++// One payment line as the sums below read it, for a screen to show. amount: whole cents, or null when no number can be
++// read (it then counts as 0); received, due: the day (YYYY-MM-DD) or null (a line counts as received only with a real
++// day). odd: something is written on the line that cannot be read (an amount that is no number, a day that is no day):
++// the screen says "check this line" instead of "€NaN" or "due no date", and the stay's sheet opens (James, 5 December).
++export function lineOf(p) {
++  const x = p && typeof p === 'object' ? p : {};
++  const written = v => v !== null && v !== undefined && v !== '' && v !== false;
++  const amount = readCents(x.amount), day = v => (isDay(v) ? v.slice(0, 10) : null);
++  return { amount, received: day(x.received), due: day(x.due),
++    odd: (written(x.amount) && amount === null) || (written(x.received) && !isDay(x.received)) || (written(x.due) && !isDay(x.due)) };
++}
++
+ // What the guest is charged on top of the rent, and what it costs the owner: the extras written on the stay and the
+ // services added to it that are not cancelled (the database's v_extras).
+ export function stayExtras(b, services) {
+diff --git a/site/chat.js b/site/chat.js
+index a6dc941..f55ff34 100644
+--- a/site/chat.js
++++ b/site/chat.js
+@@ -49,7 +49,8 @@ function context(S) {
+     ops: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && b.departure >= today()).slice(0, 12).map(b => { const bd = stayBundle(S, b); const tv = turnoverFor(S, b); return { booking_id: b.id, guest: b.guest_name, checkin_pending: bd.checkin.filter(x => x.status !== 'completed').map(x => x.title), checkout_pending: bd.checkout.filter(x => x.status !== 'completed').map(x => x.title), problems: bd.tasks.filter(x => x.status === 'problem').map(x => x.title), services: bd.services.map(s => ({ id: s.id, name: s.name, date: s.date, time: s.time, status: s.status })), events: bd.events.map(e => ({ id: e.id, name: e.name, date: e.date, time: e.start_time })), open_requests: bd.requests.filter(r => r.status !== 'completed').map(r => ({ id: r.id, text: r.text, status: r.status })), turnover_hours: tv && tv.hours !== null ? tv.hours : null }; }),
+     // the expenses of the last 120 days with their invoice numbers: an invoice photographed twice is found (inv4)
+     expenses: S.expenses.filter(e => !e.deleted_at && (e.date || '') >= addDays(today(), -120)).sort((a, b) => (a.date || '') < (b.date || '') ? 1 : (a.date || '') > (b.date || '') ? -1 : 0).slice(0, 150).map(e => ({ id: e.id, vendor: e.vendor, amount: e.gross_cents / 100, date: e.date, invoice: e.invoice_number || null, house: (S.houses.find(h => h.id === e.house_id) || {}).short_name || null })),
+-    money_summary: moneySummary(S.bookings, S.expenses, S.houses, today(), S.guest_services)
++    // with one villa chosen on screen, "still owed" answers for that villa, as Accounts does
++    money_summary: moneySummary(S.bookings, S.expenses, S.houses, today(), S.guest_services, S.activeHouse === 'all' ? null : S.activeHouse)
+   };
+ }
+ 
+diff --git a/site/forms.js b/site/forms.js
+index c26c993..184e1ea 100644
+--- a/site/forms.js
++++ b/site/forms.js
+@@ -13,6 +13,8 @@ import { DepositSection } from './deposit-ui.js?v7e0ww3chk';
+ import { depositsOn } from './deposits.js?v7e0ww3chk';
+ // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
+ import { markLineReceived } from './assistant/payments.js';
++// a payment line read as the sums read it: the stay's sheet opens with a line whose amount or day cannot be read
++import { lineOf } from './assistant/totals.js';
+ import { runningVersion } from './update.js?v7e0ww3chk';
+ import { shrinkImage } from './ai.js?v7e0ww3chk';
+ 
+@@ -294,7 +296,9 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
+   if (!b) return null;
+   const h = S.houses.find(x => x.id === b.house_id) || {};
+   const ag = S.agencies.find(x => x.id === b.agency_id);
+-  const received = (b.payments || []).filter(p => p.received).reduce((n, p) => n + (p.amount || 0), 0);
++  // money received: the lines with a real day, as every sum counts them (lib.js stayMoney); a line whose amount or day
++  // cannot be read showed "€NaN" here, and its day stopped the sheet opening
++  const received = stayMoney(b, S.guest_services).received;
+   // What the guest is charged on top of the rent, and what that costs the owner: the extras written on the stay AND the
+   // services added to it in Operations that are not cancelled. The same sum as the stay's sheet in Operations (ops.js,
+   // StaySheet) and as the database's totals (sql/migrations/040_totals.sql). This sheet used to leave the services out,
+@@ -357,7 +361,7 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
+       </section>
+       <section class="card"><h3 class="eyebrow" style="margin-bottom:4px;">${t('Payments')}</h3>
+         <p class="muted" style="margin:0 0 8px;">${fmt(received)} / ${fmt(b.rent_cents)} ${t('received')}</p>
+-        ${(b.payments || []).map(p => html`<div key=${p.id}><div class="row"><div class="grow"><div class="t">${p.label}</div><div class=${'m' + (!p.received && p.due && p.due < today() ? ' bad' : '')} style=${!p.received && p.due && p.due < today() ? 'font-weight:700;' : ''}>${p.received ? t('Received') + ' ' + fmtDay(p.received) : t('Due') + ' ' + (p.due ? fmtDay(p.due) : '—') + (p.due && p.due < today() ? ' · ' + t('overdue') : '')}</div>${S.canWrite && html`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"><button class="small" onClick=${() => togglePay(p)}>${p.received ? 'Mark as not received' : 'Mark as received'}</button><button class="small" onClick=${() => setPay(pay && pay.id === p.id ? null : { id: p.id, amount: String((p.amount || 0) / 100), due: p.due || '' })}>${t('Edit')}</button></div>`}</div><span class="amt">${fmt(p.amount)}</span></div>${pay && pay.id === p.id ? payBox() : null}${got && got.id === p.id ? html`<div class="card" style="padding:12px;margin-top:10px;"><${Field} label=${t('Received on')}><${DateField} past value=${got.on} onChange=${x => setGot(y => Object.assign({}, y, { on: x }))} /><//><div style="display:flex;gap:8px;margin-top:10px;"><button class="btn primary" style="flex:1;min-height:46px;" onClick=${markReceived}>${t('Save')}</button><button class="btn soft" style="min-height:46px;" onClick=${() => setGot(null)}>${t('Cancel')}</button></div></div>` : null}</div>`)}
++        ${(b.payments || []).map(p => { const L = lineOf(p), late = !p.received && L.due && L.due < today(); return html`<div key=${p.id}><div class="row"><div class="grow"><div class="t">${p.label}</div><div class=${'m' + (late ? ' bad' : '')} style=${late ? 'font-weight:700;' : ''}>${p.received ? t('Received') + ' ' + (L.received ? fmtDay(L.received) : '—') : t('Due') + ' ' + (L.due ? fmtDay(L.due) : '—') + (late ? ' · ' + t('overdue') : '')}${L.odd ? html` · <span class="warn" style="font-size:inherit;">${t('check this line')}</span>` : null}</div>${S.canWrite && html`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"><button class="small" onClick=${() => togglePay(p)}>${p.received ? 'Mark as not received' : 'Mark as received'}</button><button class="small" onClick=${() => setPay(pay && pay.id === p.id ? null : { id: p.id, amount: String((L.amount || 0) / 100), due: L.due || '' })}>${t('Edit')}</button></div>`}</div><span class="amt">${fmt(L.amount)}</span></div>${pay && pay.id === p.id ? payBox() : null}${got && got.id === p.id ? html`<div class="card" style="padding:12px;margin-top:10px;"><${Field} label=${t('Received on')}><${DateField} past value=${got.on} onChange=${x => setGot(y => Object.assign({}, y, { on: x }))} /><//><div style="display:flex;gap:8px;margin-top:10px;"><button class="btn primary" style="flex:1;min-height:46px;" onClick=${markReceived}>${t('Save')}</button><button class="btn soft" style="min-height:46px;" onClick=${() => setGot(null)}>${t('Cancel')}</button></div></div>` : null}</div>`; })}
+         ${pay && !pay.id ? payBox() : null}
+         ${S.canWrite && !b.friend && !(pay && !pay.id) && html`<button class="small" style="margin-top:10px;" onClick=${addPayment}>Add a payment line</button>`}
+         ${depositsOn(S.bookings) ? null : html`<p class="muted" style="margin:10px 0 0;">Security deposit: ${b.deposit_cents ? fmt(b.deposit_cents) : 'none'}</p>`}
+@@ -373,8 +377,8 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
+       note=${t('Nothing is wiped. You can put it back from Settings.')}
+       onConfirm=${async () => { await db.softDelete('bookings', b.id); toast(t('Removed. You can put it back from Settings.')); onClose(); }} />`}
+     ${drop && html`<${Confirm} title=${t('Remove this payment line?')} danger confirmLabel="Yes, remove it" onClose=${() => setDrop(null)}
+-      lines=${[drop.label + ' · ' + fmt(drop.amount)]}
+-      note=${drop.received ? t('It is marked as received. Removing it takes that amount off the money received.') : null}
++      lines=${[drop.label + ' · ' + fmt(lineOf(drop).amount)]}
++      note=${lineOf(drop).received ? t('It is marked as received. Removing it takes that amount off the money received.') : null}
+       onConfirm=${() => removePay(drop)} />`}
+   <//>`;
+ }
+diff --git a/site/i18n.js b/site/i18n.js
+index 3e2a427..e2973e4 100644
+--- a/site/i18n.js
++++ b/site/i18n.js
+@@ -132,3 +132,7 @@ export function startAutoTranslate(root) {
+ // the sheet of an agency stay: what is left is money still to come to him (fix "agencynet", James's decision of 5 December 2026; existing entries win)
+ D.fr = Object.assign({ "still to come": "encore à recevoir" }, D.fr);
+ D.es = Object.assign({ "still to come": "aún por recibir" }, D.es);
++// Accounts > Still owed and the stay's sheets: a payment line whose amount or day cannot be read (owedplus, James's
++// decision 31 follow-up, 5 December 2026; existing entries win)
++D.fr = Object.assign({ "check this line": "ligne à vérifier" }, D.fr);
++D.es = Object.assign({ "check this line": "revisa esta línea" }, D.es);
+diff --git a/site/lib.js b/site/lib.js
+index cfcf794..cc25914 100644
+--- a/site/lib.js
++++ b/site/lib.js
+@@ -72,14 +72,17 @@ export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'x' + Math.r
+ // ---- money figures, one place ----
+ // A stay counts as income booked once it is confirmed, in stay or completed. Friends never count. The figures of Today,
+ // Calendar and Accounts, and what a stay has left to pay, follow the database's rules (migration 040): assistant/totals.js.
+-import { INCOME_STATUS, moneyFigures, stayMoney, owedStays } from './assistant/totals.js';
+-export { INCOME_STATUS, moneyFigures, stayMoney, owedStays };
++import { INCOME_STATUS, moneyFigures, stayMoney, owedStays, lineOf } from './assistant/totals.js';
++export { INCOME_STATUS, moneyFigures, stayMoney, owedStays, lineOf };
+ // What the old assistant is told about money, in euros: the same figures as Accounts, for this month, this year and
+ // all time, and per villa. It used to be told only the rent of confirmed stays, and even that was lost on the way, so
+ // "what did I make this year" was answered with "no recorded revenue" while Accounts showed money received.
+ // still_owed is the card "Still owed" on Accounts, worked out the same way (services: the stays' services, whose price is
+ // charged to the guest). It used to be the payment lines not yet ticked, so a confirmed stay with no lines owed nothing.
+-export function moneySummary(bookings, expenses, houses, T, services) {
++// houseId: the villa chosen on screen (null: all villas). still_owed then answers for that villa, as the card does, and
++// all_villas says every villa together. by_villa: each villa's own (owedStays of that villa), so "what does Sa Punta
++// still owe?" has its answer worked out by code (James, 5 December 2026).
++export function moneySummary(bookings, expenses, houses, T, services, houseId) {
+   const eur = c => Math.round(c) / 100;
+   const of = (period, houseId) => { const r = periodRange(period, T); const f = moneyFigures(bookings, expenses, r.from, r.to, houseId); return { period: r.label, income_booked: eur(f.revenue), money_received: eur(f.received), commission: eur(f.comm), expenses: eur(f.exp), net: eur(f.net) }; };
+   const y = periodRange('year', T);
+@@ -87,12 +90,15 @@ export function moneySummary(bookings, expenses, houses, T, services) {
+   const byVilla = {}; (houses || []).forEach(h => { const f = of('year', h.id); byVilla[h.short_name || h.name] = { income_booked: f.income_booked, money_received: f.money_received, expenses: f.expenses }; });
+   const notConfirmed = liveB.filter(b => !INCOME_STATUS.includes(b.status) || b.friend).map(b => ({ guest: b.guest_name, status: b.friend ? 'friends' : b.status, received: eur((b.payments || []).filter(p => p.received && p.received >= y.from && p.received <= y.to).reduce((n, p) => n + (p.amount || 0), 0)) })).filter(x => x.received > 0);
+   const byCat = {}; liveE.filter(e => e.date >= y.from && e.date <= y.to).forEach(e => { byCat[e.category] = eur(((byCat[e.category] || 0) * 100) + (e.gross_cents || 0)); });
+-  const owed = owedStays(bookings, services, null);
+   const villa = id => { const h = (houses || []).find(x => x.id === id); return h ? h.short_name || h.name : null; };
++  const chosen = houseId && villa(houseId) ? houseId : null;
++  const owed = owedStays(bookings, services, chosen), all = chosen ? owedStays(bookings, services, null) : owed;
+   // (short: the Worker keeps its prompt within a budget, and a long list here pushed stays out of it)
+-  const still_owed = { how_to_read: 'As Accounts > Still owed: what should still reach him from confirmed or finished stays, any dates: rent - agency commission + extras - received, never below 0 (an agency pays him the rent less its commission; what it keeps is owed by nobody). Options, cancelled, friends and security deposits are not in it. total is all of them: say total, never add up.',
+-    total: eur(owed.total), stays_owing: owed.stays.length,
+-    biggest: owed.stays.slice(0, 5).map(s => ({ guest: s.booking.guest_name, villa: villa(s.booking.house_id), arrival: s.booking.arrival, owed: eur(s.owed) })) };
++  const still_owed = { how_to_read: (chosen ? 'As Accounts > Still owed for ' + villa(chosen) + ', the villa open on screen: ' : 'As Accounts > Still owed: ') + 'what should still reach him from confirmed or finished stays, any dates: rent - agency commission + extras - received, never below 0. Not in it: options, cancelled, friends, deposits. total is all of them: say total, never add up.' + (chosen ? ' all_villas: every villa together.' : '') + ' by_villa: each villa on its own.',
++    ...(chosen ? { villa: villa(chosen) } : {}), total: eur(owed.total), stays_owing: owed.stays.length,
++    biggest: owed.stays.slice(0, 5).map(s => ({ guest: s.booking.guest_name, ...(chosen ? {} : { villa: villa(s.booking.house_id) }), arrival: s.booking.arrival, owed: eur(s.owed) })),
++    ...(chosen ? { all_villas: { total: eur(all.total), stays_owing: all.stays.length } } : {}),
++    by_villa: (houses || []).map(h => { const o = owedStays(bookings, services, h.id); return { villa: villa(h.id), total: eur(o.total), stays_owing: o.stays.length }; }) };
+   return { how_to_read: 'Worked out by the app from the records. income_booked is the rent of CONFIRMED stays by arrival date; a tentative stay (option) is not in it. Money received that belongs to no stay counts in income_booked on the day it came in. money_received is what was actually paid in the period, also on stays that are still tentative. net is income_booked minus commission minus expenses.',
+     this_month: of('this_month', null), this_year: of('year', null), all_time: of('all', null), by_villa_this_year: byVilla, received_this_year_on_stays_not_confirmed: notConfirmed,
+     expenses_by_category_this_year: byCat, still_owed };
+diff --git a/site/ops.js b/site/ops.js
+index 45a03f2..0dd1bdd 100644
+--- a/site/ops.js
++++ b/site/ops.js
+@@ -11,6 +11,8 @@ import * as db from './db.js?v7e0ww3chk';
+ import { DepositSection } from './deposit-ui.js?v7e0ww3chk';
+ import { depositsOn } from './deposits.js?v7e0ww3chk';
+ import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
++// a payment line read as the sums read it: the sheet opens with a line whose amount or day cannot be read
++import { lineOf } from './assistant/totals.js';
+ const plainErr = e => db.plainError(e);
+ const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
+ 
+@@ -189,7 +191,8 @@ export function StayOps({ S, id, onClose, open, toast }) {
+   const done = x => upd('stay_tasks', x.id, { status: x.status === 'completed' ? 'pending' : 'completed' });
+   const flag = x => upd('stay_tasks', x.id, { status: x.status === 'problem' ? 'pending' : 'problem' });
+   const lines = b.payments || [];
+-  const received = lines.filter(p => p.received).reduce((n, p) => n + (p.amount || 0), 0);
++  // money received: the lines with a real day, as every sum counts them (lib.js stayMoney), never "€NaN"
++  const received = stayMoney(b, S.guest_services).received;
+   const exPrice = (b.extras || []).reduce((n, x) => n + (x.price || 0), 0) + bd.services.reduce((n, s) => n + (s.price_cents || 0), 0);
+   const exCost = (b.extras || []).reduce((n, x) => n + (x.cost || 0), 0) + bd.services.reduce((n, s) => n + (s.cost_cents || 0), 0);
+   // what this stay has left to bring him: rent - the agency's commission + extras charged - received, never below zero,
+@@ -241,7 +244,7 @@ export function StayOps({ S, id, onClose, open, toast }) {
+   const uncovered = Math.max(0, (b.rent_cents || 0) - lines.reduce((n, p) => n + (p.amount || 0), 0));
+   const newPay = () => { setAdding('payment'); setForm({ id: null, label: lines.length ? 'Balance' : 'Deposit', amount: uncovered ? String(uncovered / 100) : '', due: '', got: false, received: T }); };
+   // got: what a tap on the tick asks for (the other state than the saved one); without it the line opens as it is saved
+-  const editPay = (p, got) => { setAdding('payment'); setForm({ id: p.id, label: p.label, amount: String((p.amount || 0) / 100), due: p.due || '', got: got === undefined ? !!p.received : got, received: String(p.received || T).slice(0, 10) }); };
++  const editPay = (p, got) => { const L = lineOf(p); setAdding('payment'); setForm({ id: p.id, label: p.label, amount: String((L.amount || 0) / 100), due: L.due || '', got: got === undefined ? !!p.received : got, received: L.received || T }); };
+   async function save() {
+     try {
+       if (adding === 'payment') {
+@@ -294,7 +297,7 @@ export function StayOps({ S, id, onClose, open, toast }) {
+       <${Sec} title=${t('Money')} action=${owed > 0 ? html`<span class="warn" style="font-size:13px;">${fmt(owed)} ${owedWords}</span>` : b.status === 'cancelled' ? null : !b.friend && !b.rent_cents ? html`<span class="muted" style="font-size:13px;">${t('No rent set yet')}</span>` : html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${b.friend ? t('Friends — no rent') : t('Paid in full')}</span>`}>
+         ${b.friend ? null : html`<${Money} k=${t('Rent')} v=${fmt(b.rent_cents)} /><${Money} k=${t('Agency commission') + (b.commission_bps ? ' (' + b.commission_bps / 100 + '%)' : '')} v=${'−' + fmt(b.commission_cents)} />${exPrice ? html`<${Money} k=${t('Extras & services charged')} v=${fmt(exPrice)} />` : null}${exCost ? html`<${Money} k=${t('Extras & services cost')} v=${'−' + fmt(exCost)} />` : null}<${Money} k=${t('Net to you')} v=${fmt(b.rent_cents - b.commission_cents + exPrice - exCost)} strong />${depositsOn(S.bookings) ? null : html`<${Money} k=${t('Security deposit')} v=${b.deposit_cents ? fmt(b.deposit_cents) : t('none')} />`}`}
+         ${!b.friend ? html`<div style="margin-top:10px;border-top:1px solid #F0EBE2;padding-top:8px;"><div style="display:flex;justify-content:space-between;align-items:center;"><span class="label">${t('Payments')} · ${fmt(received)} / ${fmt(b.rent_cents)}</span>${S.canWrite && html`<button class="small" style="flex:0 0 auto;white-space:nowrap;" onClick=${newPay}>+ ${t('Payment')}</button>`}</div>
+-          ${lines.map(p => html`<div key=${p.id} class="row" style="padding:7px 0;align-items:center;"><button class="tick" aria-label="Received" onClick=${() => S.canWrite && editPay(p, !p.received)} style=${'width:30px;height:30px;flex-shrink:0;border-radius:9px;border:1.5px solid ' + (p.received ? '#4E6E5D' : '#C9C0B2') + ';background:' + (p.received ? '#4E6E5D' : '#FFFDF9') + ';color:#FBF8F2;font-size:16px;font-weight:800;padding:0;'}>${p.received ? '✓' : ''}</button><div class="grow" style=${'min-width:0;' + (S.canWrite ? 'cursor:pointer;' : '')} onClick=${() => S.canWrite && editPay(p)}><div style="font-size:16px;">${p.label}</div><div class=${'muted' + (!p.received && p.due && p.due < T ? ' bad' : '')} style="font-size:13px;">${p.received ? t('Received') + ' ' + fmtDay(p.received) : t('Due') + ' ' + (p.due ? fmtDay(p.due) : '—') + (p.due && p.due < T ? ' · ' + t('overdue') : '')}${S.canWrite ? html` · <u>${t('Edit')}</u>` : null}</div></div><button class="amt" style="border:none;background:none;padding:0;min-height:36px;" onClick=${() => S.canWrite && editPay(p)}>${fmt(p.amount)}</button></div>`)}
++          ${lines.map(p => { const L = lineOf(p); return html`<div key=${p.id} class="row" style="padding:7px 0;align-items:center;"><button class="tick" aria-label="Received" onClick=${() => S.canWrite && editPay(p, !p.received)} style=${'width:30px;height:30px;flex-shrink:0;border-radius:9px;border:1.5px solid ' + (p.received ? '#4E6E5D' : '#C9C0B2') + ';background:' + (p.received ? '#4E6E5D' : '#FFFDF9') + ';color:#FBF8F2;font-size:16px;font-weight:800;padding:0;'}>${p.received ? '✓' : ''}</button><div class="grow" style=${'min-width:0;' + (S.canWrite ? 'cursor:pointer;' : '')} onClick=${() => S.canWrite && editPay(p)}><div style="font-size:16px;">${p.label}</div><div class=${'muted' + (!p.received && L.due && L.due < T ? ' bad' : '')} style="font-size:13px;">${p.received ? t('Received') + ' ' + (L.received ? fmtDay(L.received) : '—') : t('Due') + ' ' + (L.due ? fmtDay(L.due) : '—') + (L.due && L.due < T ? ' · ' + t('overdue') : '')}${L.odd ? html` · <span class="warn" style="font-size:inherit;">${t('check this line')}</span>` : null}${S.canWrite ? html` · <u>${t('Edit')}</u>` : null}</div></div><button class="amt" style="border:none;background:none;padding:0;min-height:36px;" onClick=${() => S.canWrite && editPay(p)}>${fmt(L.amount)}</button></div>`; })}
+           ${!lines.length ? html`<p class="muted" style="margin:6px 0 0;font-size:14px;">${t('No payment lines yet. Add a deposit and a balance.')}</p>` : null}</div>` : null}
+       <//>
+       <${DepositSection} S=${S} b=${b} toast=${toast} />
+@@ -331,7 +334,7 @@ export function StayOps({ S, id, onClose, open, toast }) {
+         ${adding === 'request' && html`<${Field} label=${t('What did they ask for?')}><input class="input" autoFocus value=${form.text || ''} onInput=${e => set('text', e.target.value)} placeholder="Two extra towels" /><//><${Field} label=${t('Who handles it')}><input class="input" value=${form.assignee || ''} onInput=${e => set('assignee', e.target.value)} placeholder="Marisol" /><//>`}
+         ${(adding === 'task-checkin' || adding === 'task-checkout') && html`<${Field} label=${t('Task')}><input class="input" autoFocus value=${form.title || ''} onInput=${e => set('title', e.target.value)} /><//><${Field} label=${t('Who')}><input class="input" value=${form.assignee || ''} onInput=${e => set('assignee', e.target.value)} /><//>`}
+         <button class="btn primary" onClick=${save}>${t('Save')}</button>
+-        ${adding === 'payment' && form.id ? html`<button class="btn danger" onClick=${() => { const p = lines.find(x => x.id === form.id); if (p) setConfirmDel({ pay: p.id, label: p.label + ' ' + fmt(p.amount), got: p.received ? p.amount : 0 }); }}>${t('Remove this line')}</button>` : null}
++        ${adding === 'payment' && form.id ? html`<button class="btn danger" onClick=${() => { const p = lines.find(x => x.id === form.id); if (p) { const L = lineOf(p); setConfirmDel({ pay: p.id, label: p.label + ' ' + fmt(L.amount), got: L.received ? L.amount : 0 }); } }}>${t('Remove this line')}</button>` : null}
+       </div></div></div>`}
+     ${profile && html`<${GuestProfile} S=${S} booking=${b} onClose=${() => setProfile(false)} toast=${toast} />`}
+     ${confirmDel && html`<${Confirm} title=${t('Remove') + ' “' + confirmDel.label + '”?'} lines=${confirmDel.pay ? [t('This payment line is taken off the stay.')].concat(confirmDel.got ? [t('It was marked as received. Money received goes down by') + ' ' + fmt(confirmDel.got) + '.'] : []) : [t('It is taken off this stay.')]} confirmLabel=${t('Yes, remove it')} danger onClose=${() => setConfirmDel(null)}
+diff --git a/site/screens.js b/site/screens.js
+index e234f19..ff4b0c6 100644
+--- a/site/screens.js
++++ b/site/screens.js
+@@ -8,6 +8,8 @@ import * as db from './db.js?v7e0ww3chk';
+ import { turnoverFor, stayBundle } from './ops.js?v7e0ww3chk';
+ import { t, tr } from './i18n.js?v7e0ww3chk';
+ import { DepositsCard, DepositAlerts } from './deposit-ui.js?v7e0ww3chk';
++// a payment line read as the sums read it (Still owed: an amount that is no number, a day that is no day)
++import { lineOf } from './assistant/totals.js';
+ function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
+ 
+ const live = list => list.filter(x => !x.deleted_at);
+@@ -370,7 +372,9 @@ export function Accounts({ S, open, toast, initialFilter }) {
+       ${(() => { const rows = []; live(S.bookings).filter(b => b.status !== 'cancelled' && (!hs || b.house_id === hs)).forEach(b => (b.payments || []).forEach(p => { if (p.received && p.received >= r.from && p.received <= r.to) rows.push({ b, p }); })); rows.sort((x, y) => x.p.received < y.p.received ? 1 : -1); return rows.length ? rows.map(({ b, p }) => html`<div class="row" key=${p.id} style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><div class="grow"><div class="t">${b.guest_name} · ${p.label}</div><div class="m">${(houseOf(S, b.house_id) || {}).short_name} · ${fmtDay(p.received)}${p.method ? ' · ' + p.method : ''}</div></div><span class="amt" style="color:#2E4F3E;">+${fmt(p.amount)}</span></div>`) : html`<p class="muted" style="margin:0;">${t('Nothing received in this period.')}</p>`; })()}
+     </section>
+     <section class="card owed"><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;"><h2 class="eyebrow">Still owed</h2>${owed.total ? html`<span class="amt owed-total">${fmt(owed.total)}</span>` : null}</div>
+-      ${owed.stays.length ? owed.stays.map(({ booking: b, owed: left, received: got, lines }) => { const late = lines.some(p => p.due && p.due < T); return html`<div class="row" key=${b.id} style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><div class="grow"><div class="t">${b.guest_name}</div><div class="m">${(houseOf(S, b.house_id) || {}).short_name} · ${fmtDay(b.arrival)} – ${fmtDay(b.departure)}${got ? ' · ' + fmt(got) + ' received' : ''}</div>${lines.map((p, i) => html`<div class="m" key=${p.id || i}>${p.label} ${fmt(p.amount)} · due ${p.due ? fmtDay(p.due) : 'no date'}${p.due && p.due < T ? ' · overdue' : ''}</div>`)}</div><span class=${'amt' + (late ? ' bad' : '')}>${fmt(left)}</span></div>`; }) : html`<p class="muted" style="margin:0;">Nothing outstanding.</p>`}
++      ${/* a line that cannot be read (an amount that is no number, a day that is no day) shows what can be read and "check
++        this line": it counts as the sums count it (lib.js lineOf), never "€NaN" or "due no date" */ null}
++      ${owed.stays.length ? owed.stays.map(({ booking: b, owed: left, received: got, lines }) => { const late = lines.some(p => { const d = lineOf(p).due; return d && d < T; }); return html`<div class="row" key=${b.id} style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><div class="grow"><div class="t">${b.guest_name}</div><div class="m">${(houseOf(S, b.house_id) || {}).short_name} · ${fmtDay(b.arrival)} – ${fmtDay(b.departure)}${got ? ' · ' + fmt(got) + ' ' + t('received') : ''}</div>${lines.map((p, i) => { const L = lineOf(p); return html`<div class="m" key=${p.id || i}>${L.odd ? html`${p.label}${L.amount !== null ? ' ' + fmt(L.amount) : ''}${L.due ? ' · due ' + fmtDay(L.due) : ''} · <span class="warn" style="font-size:inherit;">${t('check this line')}</span>` : html`${p.label} ${fmt(L.amount)} · due ${L.due ? fmtDay(L.due) : 'no date'}${L.due && L.due < T ? ' · overdue' : ''}`}</div>`; })}</div><span class=${'amt' + (late ? ' bad' : '')}>${fmt(left)}</span></div>`; }) : html`<p class="muted" style="margin:0;">Nothing outstanding.</p>`}
+     </section>
+     <${DepositsCard} S=${S} open=${open} />
+     <section class="card"><h2 class="eyebrow">Needs review</h2>
+diff --git a/tests/owed-follow-ups.test.mjs b/tests/owed-follow-ups.test.mjs
+new file mode 100644
+index 0000000..390ad5e
+--- /dev/null
++++ b/tests/owed-follow-ups.test.mjs
+@@ -0,0 +1,174 @@
++// James, 5 December 2026 (decision 31, "Still owed"): what the two checks of that change found left to do.
++//   1  The live chat (/ai/intake) could not answer "what does Sa Punta still owe?": it was told the all-villa total and
++//      the five biggest stays only. It is now told each villa's own figure (still_owed.by_villa, worked out by
++//      owedStays for that villa), and with one villa chosen on screen its "still owed" is that villa's, as Accounts
++//      shows it. Kept short: a longer list pushes stays out of the Worker's context budget.
++//   2  A payment line that cannot be read (amount "oops", received "not-a-date", due "soon") showed "x €NaN · due no
++//      date" in the Still owed card, and opening that stay's sheet threw (forms.js fmtDay) and froze the app. It now
++//      shows what can be read and "check this line", and counts exactly as the sums count it (assistant/totals.js).
++//   3  " · €X received" in the card goes through t(): French and Spanish.
++import { test, after } from 'node:test';
++import assert from 'node:assert/strict';
++import * as lib from '../site/lib.js';
++import { villaData } from './fixtures-villas.mjs';
++import { bootApp, WS, answer, sleep } from './helpers/app.mjs';
++
++const T = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
++const PLUS = n => { const d = new Date(T + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
++// three large villas (tests/fixtures-villas.mjs), with security deposits as on live, and two lines that cannot be read:
++// the checker's own (Mr Volkov, Sa Talaia) and one with a due day that is no day (the Henderson party, Xumeu; the old
++// screen showed it as "due 14 Feb")
++const R = villaData(WS, PLUS, { deposits: true });
++R.bookings.find(b => b.id === 'b7').payments.push({ id: 'vo4', label: 'x', amount: 'oops', received: 'not-a-date' });
++R.bookings.find(b => b.id === 'b4').payments.push({ id: 'h9', label: 'Late fee', amount: '12,5', due: '2026-13-45', received: null });
++const SA_PUNTA = R.H(2);
++const owed = (houseId, bookings) => lib.owedStays(bookings || R.bookings, R.guest_services, houseId);
++const summary = houseId => lib.moneySummary(R.bookings, R.expenses, R.houses, T, R.guest_services, houseId).still_owed;
++const cents = s => { const m = String(s).match(/(−)?€([\d.]+)(?:,(\d{2}))?/); assert.ok(m, 'a figure in "' + s + '"'); return (Number(m[2].replace(/\./g, '')) * 100 + Number(m[3] || 0)) * (m[1] ? -1 : 1); };
++
++test('1. the chat is told what each villa still owes: by_villa, worked out by owedStays for that villa', () => {
++  const s = summary(null);
++  assert.deepEqual(s.by_villa, R.houses.map(h => { const o = owed(h.id); return { villa: h.short_name, total: o.total / 100, stays_owing: o.stays.length }; }), 'every villa, in the order of the villas, each its own figure');
++  assert.deepEqual(s.by_villa.map(v => v.villa), ['Xumeu', 'Sa Punta', 'Sa Talaia']);
++  assert.equal(Math.round(s.total * 100), owed(null).total, 'total is still every villa');
++  assert.equal(s.by_villa.reduce((n, v) => n + Math.round(v.total * 100), 0), owed(null).total, '(worked out by code: the villas add up to the total)');
++  assert.ok(!('villa' in s) && !('all_villas' in s), 'no villa chosen: nothing says one is');
++  assert.match(s.how_to_read, /say total, never add up/);
++  assert.match(s.how_to_read, /by_villa: each villa on its own/);
++  // a villa with nothing owed is said to owe nothing, not left out
++  const none = lib.moneySummary(R.bookings.filter(b => b.house_id !== SA_PUNTA), R.expenses, R.houses, T, R.guest_services).still_owed;
++  assert.deepEqual(none.by_villa.find(v => v.villa === 'Sa Punta'), { villa: 'Sa Punta', total: 0, stays_owing: 0 });
++  // kept short: a longer list here pushes stays out of the Worker's context budget (deposit row r9-2 broke on it)
++  for (const h of [null].concat(R.houses.map(x => x.id))) {
++    const n = JSON.stringify(summary(h)).length;
++    assert.ok(n <= 960, 'still_owed for ' + (h || 'all villas') + ' is ' + n + ' characters');
++  }
++});
++
++test('1. one villa chosen on screen: "still owed" is that villa\'s, as the card on Accounts shows it; all_villas is every villa', () => {
++  const s = summary(SA_PUNTA), o = owed(SA_PUNTA);
++  assert.equal(s.villa, 'Sa Punta');
++  assert.equal(Math.round(s.total * 100), o.total);
++  assert.equal(s.stays_owing, o.stays.length);
++  assert.deepEqual(s.biggest.map(x => [x.guest, Math.round(x.owed * 100)]), o.stays.slice(0, 5).map(x => [x.booking.guest_name, x.owed]), 'only Sa Punta\'s stays');
++  assert.deepEqual(s.all_villas, { total: owed(null).total / 100, stays_owing: owed(null).stays.length });
++  assert.deepEqual(s.by_villa, summary(null).by_villa);
++  assert.match(s.how_to_read, /Still owed for Sa Punta, the villa open on screen/);
++  assert.match(s.how_to_read, /say total, never add up/);
++  // an id that is no villa: every villa, never a guess
++  const z = summary('00000000-0000-4000-8000-0000000000ff');
++  assert.equal(Math.round(z.total * 100), owed(null).total);
++  assert.ok(!('villa' in z) && !('all_villas' in z));
++});
++
++test('2. a payment line is read as the sums read it (lib.js lineOf): what cannot be read is null, and says so', () => {
++  assert.equal(typeof lib.lineOf, 'function', 'lib.js lineOf');
++  assert.deepEqual(lib.lineOf({ id: 'vo4', label: 'x', amount: 'oops', received: 'not-a-date' }), { amount: null, received: null, due: null, odd: true });
++  assert.deepEqual(lib.lineOf({ label: 'Late fee', amount: '12,5', due: 'soon', received: null }), { amount: null, received: null, due: null, odd: true });
++  assert.deepEqual(lib.lineOf({ label: 'Late fee', amount: 1250, due: '2026-13-45', received: null }), { amount: 1250, received: null, due: null, odd: true });
++  assert.deepEqual(lib.lineOf({ label: 'Balance', amount: 6650000, due: PLUS(-14), received: null }), { amount: 6650000, received: null, due: PLUS(-14), odd: false });
++  assert.deepEqual(lib.lineOf({ label: 'Deposit', amount: 100000, received: PLUS(-2) + 'T10:00:00Z' }), { amount: 100000, received: PLUS(-2), due: null, odd: false });
++  assert.deepEqual(lib.lineOf({ label: 'No amount yet', amount: null, due: null, received: null }), { amount: null, received: null, due: null, odd: false });
++  // what a screen shows as received adds up to the stay's money received, for every stay (assistant/totals.js)
++  for (const b of R.bookings) {
++    const L = (b.payments || []).map(lib.lineOf), m = lib.stayMoney(b, R.guest_services);
++    assert.equal(L.filter(l => l.received).reduce((n, l) => n + (l.amount || 0), 0), m.received, b.guest_name + ': received');
++    assert.equal(L.filter(l => !l.received).reduce((n, l) => n + (l.amount || 0), 0), m.unpaid, b.guest_name + ': not received');
++  }
++});
++
++// ---- the real site, on these records ----
++let asked = null;
++const app = await bootApp({ tab: 'money', house: 'all', tables: R, intake: body => { asked = body; return answer('Sa Punta still owes what Accounts shows.'); } });
++after(() => app.close());
++const card = () => app.$('.main section.card.owed');
++const rowOf = re => [...card().querySelectorAll('.row')].find(r => re.test(r.querySelector('.t').textContent));
++const villa = async label => { app.click(app.byText('.pill', new RegExp('^' + label + '$'))); await sleep(80); };
++const nav = async name => { app.click(app.byText('.nav button', new RegExp('^' + name + '$'))); await sleep(80); };
++// each test starts on Accounts, all villas, in English
++const toAccounts = async () => { await nav('Accounts'); await villa('All villas'); return app.until(() => card() && card().querySelector('.owed-total'), 'the Still owed card'); };
++
++test('2. Accounts > Still owed: a line that cannot be read shows what can be read and "check this line", never €NaN or "due no date"; the figures are the sums', async () => {
++  await toAccounts();
++  const text = card().textContent;
++  assert.doesNotMatch(text, /NaN|undefined/);
++  const volkov = rowOf(/^Mr Volkov$/);
++  assert.match(volkov.textContent, /x · check this line/, 'the label, and that the line needs a look');
++  assert.doesNotMatch(volkov.textContent, /due no date/, 'its "received" is written, only not a day: it is not a line with no date');
++  const hend = rowOf(/^Henderson party$/);
++  assert.match(hend.textContent, /Late fee · check this line/);
++  assert.match(hend.textContent, /Balance €120\.400 · due \d+ \w+/, 'a line that can be read shows as before');
++  assert.match(rowOf(/Ashcombe/).textContent, /Balance €66\.500 · due \d+ \w+ · overdue/);
++  assert.equal(rowOf(/Ashcombe/).querySelector('.amt').className, 'amt bad', 'overdue as before');
++  assert.notEqual(hend.querySelector('.amt').className, 'amt bad', 'a due day that is no day is never overdue');
++  // the figures are those of the sums: every stay, biggest first, and the total
++  const rows = [...card().querySelectorAll('.row')].map(r => [r.querySelector('.t').textContent.trim(), cents(r.querySelector('.amt').textContent)]);
++  assert.deepEqual(rows, owed(null).stays.map(s => [s.booking.guest_name, s.owed]));
++  assert.equal(cents(card().querySelector('.owed-total').textContent), owed(null).total);
++  assert.equal(rows.find(r => r[0] === 'Mr Volkov')[1], 140000000 - 35000000, 'its unreadable amount counts 0 and it is not received');
++  assert.equal(app.log.errors.length, 0, app.log.errors.join('\n'));
++});
++
++test('1. the chat with Sa Punta chosen: its "still owed" is the figure Accounts shows for Sa Punta, with each villa\'s, and the Worker hands it to the model', async () => {
++  await toAccounts(); await villa('Sa Punta');
++  const shown = cents(await app.until(() => card() && card().querySelector('.owed-total') && card().querySelector('.owed-total').textContent, 'Sa Punta\'s Still owed'));
++  await nav('Chat');
++  await app.send('What does Sa Punta still owe?');
++  await app.until(() => asked, 'the request to the assistant');
++  const so = asked.context.money_summary.still_owed;
++  assert.equal(so.villa, 'Sa Punta');
++  assert.equal(Math.round(so.total * 100), shown, 'the figure on Accounts for Sa Punta');
++  assert.equal(Math.round(so.total * 100), owed(SA_PUNTA, app.db.bookings).total);
++  assert.deepEqual(so.by_villa.map(v => [v.villa, Math.round(v.total * 100), v.stays_owing]), R.houses.map(h => { const o = owed(h.id, app.db.bookings); return [h.short_name, o.total, o.stays.length]; }));
++  assert.equal(Math.round(so.all_villas.total * 100), owed(null, app.db.bookings).total);
++  // the Worker (the old /ai/intake) puts it in what the model reads
++  const { fakeNet, call, toolReply } = await import('./helpers/worker.mjs');
++  const net = fakeNet({ model: () => toolReply({ kind: 'answer', reply: 'See Accounts.', summary: '', done: true, confidence: 1, fields: {}, field_sources: [], unresolved: [] }) });
++  let sys;
++  try {
++    const r = await call('/ai/intake', asked);
++    assert.equal(r.status, 200, JSON.stringify(r.json));
++    const sent = net.model().find(c => c.body && c.body.tools && c.body.tools[0] && c.body.tools[0].name === 'file_record').body;
++    sys = Array.isArray(sent.system) ? sent.system.map(b => b.text || '').join('\n') : String(sent.system);
++  } finally { net.restore(); }
++  const money = JSON.parse(sys.match(/^MONEY SUMMARY \(.*?\): (\{.*\})$/m)[1]);
++  assert.deepEqual(money.still_owed, so, 'still_owed reaches the model as the app worked it out');
++});
++
++test('3. " · €X received" in the card is said in French and Spanish, and so is "check this line"', async () => {
++  await toAccounts();
++  const lang = async l => { app.win.localStorage.setItem('casa.lang', l); app.win.dispatchEvent(new app.win.Event('casa:lang')); await sleep(150); };
++  try {
++    for (const [l, got, check] of [['fr', /€350\.000 reçus/, /ligne à vérifier/], ['es', /€350\.000 recibidos/, /revisa esta línea/], ['en', /€350\.000 received/, /check this line/]]) {
++      await lang(l);
++      const row = rowOf(/^Mr Volkov$/);
++      assert.match(row.textContent, got, l + ': ' + row.textContent);
++      assert.match(row.textContent, check, l);
++    }
++  } finally { await lang('en'); }
++});
++
++// last: on the old site, opening this sheet threw and froze the app
++test('2. that stay\'s sheet opens: the line shows what can be read, money received is the sum of the lines that are received', async () => {
++  await toAccounts();
++  app.click(rowOf(/^Mr Volkov$/));
++  const sheet = await app.until(() => app.$$('.sheet').find(s => /Mr Volkov/.test(s.textContent) && /Payments/.test(s.textContent)), 'the sheet of Mr Volkov');
++  const text = sheet.textContent.replace(/\s+/g, ' ');
++  assert.doesNotMatch(text, /NaN|undefined/);
++  assert.match(text, /€350\.000 \/ €1\.400\.000 received/, 'money received: the line received on a day, not the unreadable one');
++  assert.match(text, /€1\.050\.000 still owed/, 'the same as Accounts');
++  assert.match(text, /Received — · check this line/, 'its "received" is written but is no day');
++  assert.equal(app.log.errors.length, 0, app.log.errors.join('\n'));
++  // and the stay's Operations sheet
++  app.click([...sheet.querySelectorAll('button')].find(b => /^Operations$/.test(b.textContent.trim())));
++  const ops = await app.until(() => app.$$('.sheet').find(s => /Mr Volkov/.test(s.textContent) && /Payments · /.test(s.textContent)), 'the Operations sheet of Mr Volkov');
++  const otext = ops.textContent.replace(/\s+/g, ' ');
++  assert.doesNotMatch(otext, /NaN|undefined/);
++  assert.match(otext, /Payments · €350\.000 \/ €1\.400\.000/);
++  assert.match(otext, /Received — · check this line/);
++  assert.match(otext, /€1\.050\.000 still owed/);
++  assert.equal(app.log.errors.length, 0, app.log.errors.join('\n'));
++  const close = [...ops.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Close' || /^Close$/.test(b.textContent.trim()));
++  if (close) app.click(close);
++  await sleep(80);
++});

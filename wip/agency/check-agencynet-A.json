@@ -1,0 +1,15 @@
+{
+ "fix": "agencynet",
+ "checker": "A (regressions)",
+ "verdict": "ship",
+ "blocking": [],
+ "minor": [
+  "An agency stay where the guest paid the owner the full rent directly and extras are unpaid now owes 0: the unpaid extras are netted against the commission he must pass on to the agency. The stay leaves Still owed and its sheet says 'Paid in full'. Examples: fixtures-villas Al-Rashid family €17.600 -> Paid in full; my Van der Berg (300,000 via Le Collectionist 18%, full rent from the guest, 6,000 chef unpaid) €6.000 -> Paid in full. This follows the decision's formula (never below zero), but the fixer's list of changes does not mention it. Neither the unpaid extra nor the commission owed to the agency shows anywhere. Worth telling James.",
+  "Agency stay where the guest pays the owner on his own schedule (Weber, Hartmann): owed is rent - commission - received (Hartmann €78.000) while the guest's open Balance line is €105.000. In the parked assistant, marking that line adds the warning 'more than the stay still owes'. In the LIVE old chat, the model sees owed 78,000 next to the open line 105,000, and worker/worker.js has no rule like the registry's new sentence ('the rest' = the open payment line). So a 'they paid the rest' card could come out at the owed figure. This depends on the model, Confirm shows the amount, and I could not reproduce it without a model. Suggest adding that registry sentence to the old prompt.",
+  "Accounts card row of an agency stay shows the guest's gross open line beside the net figure (Al-Thani 'Balance €392.000 · due 1 Jun' ... €280.000; Al-Rashid 'Second half €98.000 · overdue' ... €71.100); the sheet's 'Payments €160.000 / €200.000 received' still measures against gross rent while the header says '€3.000 still to come'. Wording/layout only.",
+  "Already on HEAD: a malformed payment line (received 'not-a-date', no due) crashes BookingDetail in fmtDay (Mr Volkov in the season). The other fixer's fmtDay change covers it.",
+  "Already on HEAD, unchanged: find_stays owing_only leaves out the no-stay income row ('Payment received', €500) that get_owed and the card count.",
+  "Full npm test: 6 failures, all 'password authentication failed' in starter-cases (shared Postgres). starter-cases rerun alone: 193/193 pass."
+ ],
+ "checked": "See final structured output."
+}

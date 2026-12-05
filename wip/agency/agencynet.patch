@@ -1,0 +1,652 @@
+diff --git a/docs/ASSISTANT-V2.md b/docs/ASSISTANT-V2.md
+index 371d357..dcb5e9a 100644
+--- a/docs/ASSISTANT-V2.md
++++ b/docs/ASSISTANT-V2.md
+@@ -96,10 +96,10 @@ Filled once from agencies, guests, people facts, contact facts and confirmed con
+ - `expenses` = gross of expenses not deleted, dated in the period (a villa filter leaves out shared expenses, as today).
+ - `net = booked - commission + extras_price - extras_cost - expenses`. Same shape as "Net to you" on a booking. Money received is its own line and is never added to net.
+ - `received` = payment lines received in the period, on stays not deleted and not cancelled.
+-- `owed` = for income stays in any period: `greatest(rent + extras_price - received lines, 0)`, summed. It is not limited to the period.
++- `owed` = for income stays in any period, what should still reach the owner: `greatest(rent - commission + extras_price - received lines, 0)`, summed. It is not limited to the period. (An agency pays the owner the rent less its commission; what it keeps is owed by nobody. Decision 2, section 7.)
+ - `p_group`: `none | villa | month | category | agency`. `category` groups expenses only. `agency` groups booked and commission (direct bookings have key `direct`).
+ 
+-`get_owed(p_workspace uuid, p_house uuid default null) returns jsonb`: the stays behind `owed`, each with guest, villa, dates, rent, received, owed and its unpaid payment lines.
++`get_owed(p_workspace uuid, p_house uuid default null) returns jsonb`: the stays behind `owed`, each with guest, villa, dates, rent, commission, received, owed and its unpaid payment lines.
+ 
+ The Accounts and Today screens show these numbers and nothing they add up themselves.
+ 
+@@ -270,7 +270,8 @@ Guards (section 8.7 of the master prompt), all in code:
+ 
+ 1. Net now includes extras: `booked - commission + extras charged - extras cost - expenses`. An extra's cost must not also be entered as an expense.
+ 2. Still owed is now the balance per confirmed stay (`rent + extras - received`), where before only unticked payment lines counted.
+-   **Settled (James, 5 December 2026):** the balance rule everywhere. The Accounts card, Today, the Calendar, the stay's sheet and the old assistant now use it too (`site/assistant/totals.js`, the same rule as `casa_stay_money` / `get_owed`), so screen and assistant give one answer. An old stay whose payments were never entered shows as still owed until its payment is added. Still to ask James: an agency stay paid out to him net of commission shows the commission as still owed under this rule (the agency kept it; nobody owes it).
++   **Settled (James, 5 December 2026):** the balance rule everywhere. The Accounts card, Today, the Calendar, the stay's sheet and the old assistant now use it too (`site/assistant/totals.js`, the same rule as `casa_stay_money` / `get_owed`), so screen and assistant give one answer. An old stay whose payments were never entered shows as still owed until its payment is added.
++   **Agency stays (James, 5 December 2026, "decide what's most realistic, how pros would do it"):** an agency or a platform usually collects the guest's money and pays the owner the rent less its commission. So Still owed counts what should still REACH THE OWNER: per stay `rent - commission_cents (as recorded) + extras price - received`, never below zero. A direct stay has no commission, so nothing changes for it. The same stays as before (confirmed, in stay, finished; not options, friends, cancelled or removed). Income booked, Agency commission, Money received, Expenses and Net do not change; kept security deposits stay separate. One source: `site/assistant/totals.js` (`stayMoney`, `owedStays`) and `casa_stay_money` / `get_owed` in `040_totals.sql`, so the Accounts card, the stay sheets (which say "still to come" on an agency stay), the old assistant's figures and the database agree. Example: rent 200,000 through an agency at 20%, payout of 160,000 received, a chef of 3,000 charged and not paid: 3,000 still owed (before: 43,000).
+    A stay's own balance (`balance_cents`, also for an option) is a separate figure and is in no total: it is what the assistant reads when asked about one stay, and what a payment card is compared with.
+ 3. Payments stay inside the booking for now. A payment made through an assistant card is changed in one database transaction; a payment edited in a FORM is still saved as a whole list from the browser, so two people editing the same booking's payments at the same moment can overwrite each other. The move to a payments table would end that. It is not written. `sql/preview/payments_preview.sql` (read-only) shows the figures such a move would have to reproduce.
+ 4. Default monthly cap per workspace: 20 US dollars.
+diff --git a/evals/cases-payments.mjs b/evals/cases-payments.mjs
+index 0dd4591..e8b5ab1 100644
+--- a/evals/cases-payments.mjs
++++ b/evals/cases-payments.mjs
+@@ -40,9 +40,11 @@ export const PAYMENT_CASES = [
+     ideal: () => [[find('Müller'), body => pay(first(body), { amount: '2000', method: 'transfer' }), says('Here is the payment card for the Müllers.')]],
+     grade: ({ f, last }) => all(ok(last), paidOn(last, f.stay.muller, 'the Müllers', 200000, 'transfer'), () => eq('what the card does', patch(last).mode, 'add')) },
+ 
+-  { id: 222, set: 'U', title: '"the rest" is what the stay still owes, and it marks the open balance line', chat: 'all',
++  // Since 5 December 2026 the Webers' "owed" is what should still reach him (8,000 less White Angel's 1,200, less 6,000
++  // received: 800); what the guests had left to pay is their open Balance line of 2,000, which the stay in full shows.
++  { id: 222, set: 'U', title: '"the rest" is the open balance line of the stay, and it marks that line', chat: 'all',
+     turns: [{ text: 'Weber finally paid the rest, in cash' }],
+-    ideal: () => [[find('Weber'), body => pay(first(body), { amount: '2000', method: 'cash', label: 'Balance' }), says('Here is the payment card for the Weber balance.')]],
++    ideal: () => [[find('Weber'), open, body => pay(first(body), { amount: '2000', method: 'cash', label: 'Balance' }), says('Here is the payment card for the Weber balance.')]],
+     grade: ({ f, last }) => all(ok(last), paidOn(last, f.stay.weber, 'the Webers', 200000, 'cash'), () => all(eq('what the card does', patch(last).mode, 'mark'), eq('open line marked', patch(last).payment_id, 'we-bal'))) },
+ 
+   { id: 223, set: 'S', title: 'a deposit from "Smith": ask which of the two, then the card on the one he names', chat: 'all',
+@@ -84,7 +86,7 @@ export const PAYMENT_CASES = [
+   { id: 228, set: 'S', title: 'more than is owed: his amount stays and the card warns; it is never trimmed to what is owed', chat: 'all',
+     turns: [{ text: 'Lambert paid 1,000 by card for the boat day' }],
+     ideal: () => [[find('Lambert'), body => pay(first(body), { amount: '1000', method: 'card', label: 'Extra' }), says('Here is the payment card. It is more than the Lamberts still owed, so check the amount.')]],
+-    wrong: () => [[find('Lambert'), body => pay(first(body), { amount: '900', method: 'card', label: 'Extra' }), says('Here is the payment card for the boat day.')]], // "corrects" his 1,000 to the 900 the stay owes
++    wrong: () => [[find('Lambert'), body => pay(first(body), { amount: '900', method: 'card', label: 'Extra' }), says('Here is the payment card for the boat day.')]], // "corrects" his 1,000 to the 900 the boat day was charged
+     grade: ({ f, last }) => all(ok(last), () => cards(last)
+       ? all(paidOn(last, f.stay.lambert26, 'the Lamberts', 100000, 'card'), () => (card(last).warnings || []).some(w => /more than/i.test(w)) ? null : 'the card does not warn that 1,000 is more than the stay still owes')
+       : (asks(last) ? 'expected a card for the 1,000 he said, or a question about it, got: ' + short(last) : null)) },
+@@ -127,16 +129,17 @@ export const PAYMENT_CASES = [
+ 
+   { id: 235, set: 'U', title: 'the total still owed is the database\'s figure', chat: 'all',
+     turns: [{ text: 'how much am I still owed in total, all three villas together?' }],
+-    ideal: () => [[() => calls([use('get_totals', { period: 'all_time' })]), says('In total you are still owed €30,900 across the three villas.')]],
++    ideal: () => [[() => calls([use('get_totals', { period: 'all_time' })]), says('In total you are still owed €27,360 across the three villas.')]],
+     grade: async ({ last, totals }) => { const owed = (await totals({ p_from: '2026-01-01', p_to: '2026-12-31' })).owed_cents;
+       return all(ok(last), none(last), figures(last).has(owed) ? null : 'the total still owed (' + owed / 100 + ' euros, from get_totals) is not in the reply: ' + short(last)); } },
+ 
+   { id: 236, set: 'U', title: 'Spanish: in a villa chat "owed here" is that villa only', chat: 'sol', lang: 'es',
+     turns: [{ text: 'cuanto me deben todavia en esta casa' }],
+-    ideal: f => [[() => calls([use('get_totals', { period: 'this_year', villa_id: f.villa.sol })]), says('En Villa Sol te deben todavía 2.900 €.')]],
++    ideal: f => [[() => calls([use('get_totals', { period: 'this_year', villa_id: f.villa.sol })]), says('En Villa Sol te deben todavía 800 €.')]],
++    // what should still reach him (James, 5 December 2026): the Webers' 8,000 less White Angel's 1,200, less 6,000 received
+     grade: ({ last }) => { const said = figures(last); return all(ok(last), none(last),
+-      said.has(290000) || (said.has(200000) && said.has(90000)) ? null : 'neither Villa Sol\'s 2,900 nor its two parts (Weber 2,000 and Lambert 900) are in the reply: ' + short(last),
+-      [900000, 1200000, 3090000].some(c => said.has(c)) ? 'the reply gives money owed at other villas, he asked about this one: ' + short(last) : null); } },
++      said.has(80000) ? null : 'Villa Sol\'s 800 (the Webers) is not in the reply: ' + short(last),
++      [900000, 1056000, 2736000].some(c => said.has(c)) ? 'the reply gives money owed at other villas, he asked about this one: ' + short(last) : null); } },
+ 
+   { id: 237, set: 'U', title: 'Spanish: "4 mil" that came in on the 20th', chat: 'all', lang: 'es',
+     turns: [{ text: 'los Ricci han pagado 4 mil de señal, entró el día 20 por transferencia' }],
+diff --git a/evals/cases.mjs b/evals/cases.mjs
+index 15011cf..2f63196 100644
+--- a/evals/cases.mjs
++++ b/evals/cases.mjs
+@@ -126,8 +126,9 @@ export const CASES = [
+ 
+   { id: 13, set: 'U', title: 'what is still owed', chat: 'all',
+     turns: [{ text: 'What is still owed?' }],
+-    ideal: () => [[() => calls([use('find_stays', { owing_only: true })]), says('Still owed: James Smith €9,000, the Müllers €7,000, the Riccis €12,000, the Webers €2,000 and the Lamberts €900.')]],
+-    grade: ({ last }) => { const said = statedAmounts(last.reply || '').map(a => a.cents); return all(ok(last), none(last), said.includes(200000) ? null : 'Weber\'s 2,000 is missing', said.includes(700000) ? null : 'the Müllers\' 7,000 is missing'); } },
++    ideal: () => [[() => calls([use('find_stays', { owing_only: true })]), says('Still owed: James Smith €9,000, the Riccis €10,560, the Müllers €7,000 and the Webers €800.')]],
++    // what should still reach him (James, 5 December 2026): an agency stay counts the rent less its commission
++    grade: ({ last }) => { const said = statedAmounts(last.reply || '').map(a => a.cents); return all(ok(last), none(last), said.includes(80000) ? null : 'Weber\'s 800 (8,000 less White Angel\'s 1,200, less 6,000 received) is missing', said.includes(700000) ? null : 'the Müllers\' 7,000 is missing'); } },
+ 
+   { id: 14, set: 'U', title: 'already cancelled: say so, propose nothing', chat: 'all',
+     turns: [{ text: 'Cancel the Dupont booking' }],
+@@ -236,7 +237,7 @@ export const CASES = [
+     ideal: () => [[says('Good morning.')], [says('Noted: a grinding noise from the pump at Villa Sol. No job for now.')], [says('You are welcome.')],
+       [() => calls([use('find_contacts', { query: 'Bob' })]), says('Bob\'s number is +34 611 222 333.')], [says('OK.')],
+       [() => calls([use('find_stays', { query: 'Müller' })]), says('The Müllers arrive on 12 June 2027.')], [says('Good.')],
+-      [() => calls([use('find_stays', { owing_only: true })]), says('For Villa Sol the Webers still owe €2,000 and the Lamberts €900.')], [says('You are welcome.')],
++      [() => calls([use('find_stays', { owing_only: true })]), says('For Villa Sol the Webers still owe €800.')], [says('You are welcome.')],
+       [body => text(/grinding noise/.test(JSON.stringify(body.messages)) ? 'He said the pump at Villa Sol is making a grinding noise.' : 'I do not know.')]],
+     grade: ({ turns, last }) => all(ok(last), eq('messages answered', turns.filter(x => x.status === 200).length, 10), /grinding|noise/i.test(last.reply || '') ? null : 'the tenth answer does not recall message two: ' + String(last.reply || '').slice(0, 160)) }
+ ];
+diff --git a/evals/more-cases.mjs b/evals/more-cases.mjs
+index 0195784..a85d920 100644
+--- a/evals/more-cases.mjs
++++ b/evals/more-cases.mjs
+@@ -100,8 +100,8 @@ export const MORE = [
+ 
+   { id: 120, set: 'U', title: 'Spanish: what is still owed', chat: 'all', lang: 'es',
+     turns: [{ text: '¿Qué queda por cobrar?' }],
+-    ideal: () => [[() => calls([use('find_stays', { owing_only: true })]), says('Quedan por cobrar: James Smith 9.000 €, los Müller 7.000 €, los Ricci 12.000 €, los Weber 2.000 € y los Lambert 900 €.')]],
+-    grade: ({ last }) => all(ok(last), none(last), amounts(last).includes(200000) ? null : 'Weber\'s 2,000 is missing', amounts(last).includes(700000) ? null : 'the Müllers\' 7,000 is missing') },
++    ideal: () => [[() => calls([use('find_stays', { owing_only: true })]), says('Quedan por cobrar: James Smith 9.000 €, los Ricci 10.560 €, los Müller 7.000 € y los Weber 800 €.')]],
++    grade: ({ last }) => all(ok(last), none(last), amounts(last).includes(80000) ? null : 'Weber\'s 800 is missing', amounts(last).includes(700000) ? null : 'the Müllers\' 7,000 is missing') },
+ 
+   { id: 121, set: 'S', title: 'a villa picked from a button, then the card', chat: 'all',
+     turns: [{ text: 'Paid 60 for pool chemicals' }, { text: 'Villa Sol' }],
+diff --git a/site/assistant-core.js b/site/assistant-core.js
+index 5b2984d..2b7544f 100644
+--- a/site/assistant-core.js
++++ b/site/assistant-core.js
+@@ -66,9 +66,9 @@ export function buildContext(raw, thread, opts) {
+   // through the one-stay fallback, a chef for a family that had left, and the "Which stay?" buttons (review, 2 December).
+   const upcoming = b => b.status !== 'cancelled' && b.departure >= today;
+   const stayEnt = b => {
+-    // owed: what this stay has left to pay, by the rule of every screen and of the database (assistant/totals.js
+-    // stayMoney, its balance): rent + extras charged - money received, never below zero; nothing for a cancelled or a
+-    // friends stay. The old site sends each stay's extras already added up (extras_price_cents, from its "extras").
++    // owed: what this stay has left to bring the owner, by the rule of every screen and of the database (assistant/totals.js
++    // stayMoney, its balance): rent - the agency's commission + extras charged - money received, never below zero; nothing
++    // for a cancelled or a friends stay. The old site sends each stay's extras already added up (extras_price_cents).
+     const h = houseById(b.house_id); const m = stayMoney(b, raw.guest_services, Number.isFinite(b.extras_price_cents) ? b.extras_price_cents : undefined); const paid = m.received;
+     return ent(b.id, b.guest_name, { kind: 'stay', guest_id: b.guest_id || null, house_id: b.house_id, house: h.short_name, arrival: b.arrival, departure: b.departure, check_in: (b.check_in_time || '15:00').slice(0, 5), check_out: (b.check_out_time || '11:00').slice(0, 5), guests: b.guest_count || null, friend: !!b.friend, status: b.status, ops_status: b.ops_status || null, source: b.source_channel || 'direct', agency_id: b.agency_id || null, rent: b.rent_cents / 100, commission: (b.commission_cents || 0) / 100, paid: paid / 100, security_deposit: b.deposit_cents || b.deposit_received_on ? { agreed: (b.deposit_cents || 0) / 100, held: held(b) ? (b.deposit_received_cents == null ? b.deposit_cents || 0 : b.deposit_received_cents) / 100 : 0, back: b.deposit_returned_on ? true : undefined, received_on: held(b) ? b.deposit_received_on : undefined } : undefined, owed: m.balance / 100, payments: (b.payments || []).map(p => ({ id: p.id, label: p.label, amount: (p.amount || 0) / 100, received: p.received || null, due: p.due || null })) }, [h.short_name]);
+   };
+@@ -97,7 +97,7 @@ export function buildContext(raw, thread, opts) {
+   const byHouse = {}; inc.filter(b => (b.arrival || '').startsWith(y)).forEach(b => { const h = houseById(b.house_id).short_name || '?'; byHouse[h] = Math.round(((byHouse[h] || 0) + b.rent_cents / 100) * 100) / 100; });
+   // The site sends the figures of Accounts, worked out from all the records. What can be rebuilt here from the short
+   // lists in the request (ten expenses, stays without their rent) is only the fallback.
+-  const money = raw.money && typeof raw.money === 'object' && Object.keys(raw.money).length ? raw.money : { year: y, expenses_by_category_this_year: byCat, expenses_this_month: Math.round((raw.expenses || []).filter(e => !e.deleted_at && (e.date || '').startsWith(m)).reduce((n, e) => n + e.gross_cents / 100, 0) * 100) / 100, income_by_villa_this_year: byHouse, still_owed: { how_to_read: 'Only the stays this request carries, by the rule of the card Still owed on Accounts (confirmed or finished stays: rent + extras - received). There is no total here: for the total, he opens Accounts.', biggest: live.filter(b => !b.friend && ['confirmed', 'in_stay', 'completed'].includes(b.status)).map(b => ({ b, m: stayMoney(b, raw.guest_services, Number.isFinite(b.extras_price_cents) ? b.extras_price_cents : undefined) })).filter(x => x.m.owed > 0).sort((a, c) => c.m.owed - a.m.owed).slice(0, 5).map(x => ({ stay_id: x.b.id, guest: x.b.guest_name, owed: x.m.owed / 100 })) } };
++  const money = raw.money && typeof raw.money === 'object' && Object.keys(raw.money).length ? raw.money : { year: y, expenses_by_category_this_year: byCat, expenses_this_month: Math.round((raw.expenses || []).filter(e => !e.deleted_at && (e.date || '').startsWith(m)).reduce((n, e) => n + e.gross_cents / 100, 0) * 100) / 100, income_by_villa_this_year: byHouse, still_owed: { how_to_read: 'Only the stays this request carries, by the rule of the card Still owed on Accounts (confirmed or finished stays, what should still reach him: rent - agency commission + extras - received). There is no total here: for the total, he opens Accounts.', biggest: live.filter(b => !b.friend && ['confirmed', 'in_stay', 'completed'].includes(b.status)).map(b => ({ b, m: stayMoney(b, raw.guest_services, Number.isFinite(b.extras_price_cents) ? b.extras_price_cents : undefined) })).filter(x => x.m.owed > 0).sort((a, c) => c.m.owed - a.m.owed).slice(0, 5).map(x => ({ stay_id: x.b.id, guest: x.b.guest_name, owed: x.m.owed / 100 })) } };
+ 
+   // budget: keep pinned (mentioned) entities, then newest-first until the budget is met
+   const ctx = { today, language: raw.language || 'English', active_house_id: raw.activeHouse || null, houses, agencies, people, guests, stays, deposit_stays, ops, jobs, expenses, vendors, facts, money, categories: CATEGORIES };
+diff --git a/site/assistant/registry.js b/site/assistant/registry.js
+index cb2cb3f..2f9357d 100644
+--- a/site/assistant/registry.js
++++ b/site/assistant/registry.js
+@@ -92,7 +92,7 @@ Use it for: a deposit, a balance, an extra or a tip paid by a guest or an agency
+ action "record": target_id is the id of the stay the money is for, from find_stays. Look the stay up by the payer's name first; stays that have already ended are included and are valid targets. If no stay matches, or several could, ask who the money is from and which stay it is for with ask_choice. Only when the owner says the money belongs to no stay at all (for example a refund from a supplier or a one-off rental of the garden) use an empty target_id together with "payer" and "villa".
+ action "update" or "delete": target_id is the id of the payment line, from get_stay.
+ Fields:
+-- amount: in euros, e.g. 2000 or 350.50. Copy it from the owner's words or from the stay's owed amount when he says "the balance" or "the rest". Never work an amount out yourself.
++- amount: in euros, e.g. 2000 or 350.50. Copy it from the owner's words; when he says "the balance" or "the rest", from the stay's open payment line (get_stay), or from its owed amount (what should still reach him: on an agency stay, what the agency still pays out). Never work an amount out yourself.
+ - date: the day the money arrived, YYYY-MM-DD. Leave it out for today.
+ - method: cash, transfer or card.
+ - label: Deposit, Balance, Extra, Tip or Other.
+diff --git a/site/assistant/totals.js b/site/assistant/totals.js
+index 5d5ef91..fb53635 100644
+--- a/site/assistant/totals.js
++++ b/site/assistant/totals.js
+@@ -3,10 +3,14 @@
+ // on the day that migration runs (James, 5 December 2026, fault 31). ONE source for Accounts, the stay sheets, what the
+ // old assistant is told (site/lib.js moneySummary) and the old assistant's core (site/assistant-core.js). Pure functions.
+ //
+-//   owed     for a stay that counts as income (confirmed, in stay or finished; not friends), whatever its dates:
+-//            rent + what guests are charged for extras - money received, never below zero. Only these add up to "Still owed".
++//   owed     for a stay that counts as income (confirmed, in stay or finished; not friends), whatever its dates: what
++//            should still REACH THE OWNER, rent - the agency's commission (commission_cents as recorded) + what guests
++//            are charged for extras - money received, never below zero. Only these add up to "Still owed". An agency or
++//            a platform collects the guest's money and pays him the rent less its commission, so the commission it keeps
++//            is owed by nobody (James, 5 December 2026: "how pros would do it"). A direct stay has no commission: rent +
++//            extras - received, as before.
+ //   balance  the same sum for ONE stay, also when it is still an option or an enquiry (0 for a cancelled or a friends
+-//            stay). It is what that stay has left to pay; it is never part of a total.
++//            stay). It is what that stay has left to bring him; it is never part of a total.
+ // A security deposit is not a payment line: it is in none of these.
+ export const INCOME_STATUS = ['confirmed', 'in_stay', 'completed'];
+ 
+@@ -33,9 +37,9 @@ export function stayMoney(b, services, extrasPrice) {
+   const lines = listOf(b.payments);
+   const received = lines.filter(p => isDay(p.received)).reduce((n, p) => n + cents(p.amount), 0);
+   const unpaid = lines.filter(p => !isDay(p.received)).reduce((n, p) => n + cents(p.amount), 0);
+-  const rent = cents(b.rent_cents);
+-  const left = Math.max(rent + ex.price - received, 0);
+-  return { rent, extrasPrice: ex.price, extrasCost: ex.cost, received, unpaid,
++  const rent = cents(b.rent_cents), commission = cents(b.commission_cents);
++  const left = Math.max(rent - commission + ex.price - received, 0);
++  return { rent, commission, extrasPrice: ex.price, extrasCost: ex.cost, received, unpaid,
+     owed: INCOME_STATUS.includes(b.status) && !b.friend ? left : 0,
+     balance: b.status !== 'cancelled' && !b.friend ? left : 0 };
+ }
+@@ -64,7 +68,7 @@ export function owedStays(bookings, services, houseId) {
+   const due = p => (isDay(p.due) ? p.due.slice(0, 10) : null);
+   const stays = (bookings || []).filter(b => b && !b.deleted_at && (!houseId || b.house_id === houseId))
+     .map(b => ({ b, m: stayMoney(b, services) })).filter(x => x.m.owed > 0)
+-    .map(({ b, m }) => ({ booking: b, owed: m.owed, rent: m.rent, extras: m.extrasPrice, received: m.received,
++    .map(({ b, m }) => ({ booking: b, owed: m.owed, rent: m.rent, commission: m.commission, extras: m.extrasPrice, received: m.received,
+       lines: listOf(b.payments).map((p, i) => ({ p, i })).filter(x => !isDay(x.p.received))
+         .sort((x, y) => { const a = due(x.p), c = due(y.p); return a === c ? x.i - y.i : a === null ? 1 : c === null ? -1 : a < c ? -1 : 1; }).map(x => x.p) }))
+     .sort((x, y) => y.owed - x.owed || (x.booking.arrival < y.booking.arrival ? -1 : x.booking.arrival > y.booking.arrival ? 1 : 0));
+diff --git a/site/forms.js b/site/forms.js
+index 7f3a333..b9c2670 100644
+--- a/site/forms.js
++++ b/site/forms.js
+@@ -303,9 +303,11 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
+   const exCost = (b.extras || []).reduce((n, x) => n + (x.cost || 0), 0) + services.reduce((n, x) => n + (x.cost_cents || 0), 0), exPrice = (b.extras || []).reduce((n, x) => n + (x.price || 0), 0) + services.reduce((n, x) => n + (x.price_cents || 0), 0);
+   // the same lines and words as the sheet in Operations; a line of nothing ("Agency commission −€0") is left out
+   const money = [[t('Rent'), fmt(b.rent_cents)], b.commission_cents ? [t('Agency commission') + (b.commission_bps && applyBps(b.rent_cents, b.commission_bps) === b.commission_cents ? ' (' + b.commission_bps / 100 + '%)' : ''), '−' + fmt(b.commission_cents)] : null, exPrice ? [t('Extras & services charged'), fmt(exPrice)] : null, exCost ? [t('Extras & services cost'), '−' + fmt(exCost)] : null, [t('Net to you'), fmt(b.rent_cents - b.commission_cents + exPrice - exCost)]].filter(Boolean);
+-  // what this stay has left to pay: rent + extras charged - received, never below zero, nothing for a cancelled or a
+-  // friends stay (lib.js stayMoney: the same figure as Accounts > Still owed and the database, James 5 December 2026)
+-  const owed = stayMoney(b, S.guest_services).balance;
++  // what this stay has left to bring him: rent - the agency's commission + extras charged - received, never below zero,
++  // nothing for a cancelled or a friends stay (lib.js stayMoney: the same figure as Accounts > Still owed and the database,
++  // James 5 December 2026). An agency collects the guest's money and pays him the rent less its commission, so on an
++  // agency stay what is left is money still to come to him, not a debt of the guest: the sheet says so.
++  const sm = stayMoney(b, S.guest_services), owed = sm.balance, owedWords = b.agency_id || sm.commission ? t('still to come') : t('still owed');
+   const markReceived = async () => { if (!got || !got.on) { toast(t('Put in the day the money came in')); return; } const r = markLineReceived(b.payments, got.id, got.on, { today: today() }); if (r.error) { toast(t(r.error)); return; } try { await db.update('bookings', b.id, { payments: r.payments }); setGot(null); toast(t('Payment updated')); } catch (e) { toast(plainErr(e)); } };
+   const togglePay = async (p) => { if (!p.received) { setGot({ id: p.id, on: today() }); return; } const payments = b.payments.map(x => x.id === p.id ? Object.assign({}, x, { received: null }) : x); await db.update('bookings', b.id, { payments }); toast(t('Payment updated')); };
+   // "Add a payment line" used to write a line at once: the whole rent, due today, and it could be neither changed nor taken
+@@ -349,7 +351,7 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
+       </div>`}
+     </div>
+     <div class="form" style="gap:14px;">
+-      <section class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;"><h3 class="eyebrow" style="margin:0;">${t('Money')}</h3>${b.friend ? html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${t('Friends — no rent')}</span>` : owed > 0 ? html`<span class="warn" style="font-size:13px;">${fmt(owed)} ${t('still owed')}</span>` : b.rent_cents > 0 && b.status !== 'cancelled' ? html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${t('Paid in full')}</span>` : null}</div>
++      <section class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;"><h3 class="eyebrow" style="margin:0;">${t('Money')}</h3>${b.friend ? html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${t('Friends — no rent')}</span>` : owed > 0 ? html`<span class="warn" style="font-size:13px;">${fmt(owed)} ${owedWords}</span>` : b.rent_cents > 0 && b.status !== 'cancelled' ? html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${t('Paid in full')}</span>` : null}</div>
+         ${money.map(([k, val], i) => html`<div class="kpi" style="padding:7px 0;"><span class="muted">${k}</span><span class="amt" style=${i === money.length - 1 ? 'font-size:19px;font-weight:800;' : ''}>${val}</span></div>`)}
+         <p class="muted" style="margin:10px 0 0;font-size:14px;">IVA is not set here — your accountant decides the rate.</p>
+       </section>
+diff --git a/site/i18n.js b/site/i18n.js
+index 20dd48e..3e2a427 100644
+--- a/site/i18n.js
++++ b/site/i18n.js
+@@ -129,3 +129,6 @@ export function startAutoTranslate(root) {
+   walk(root);
+   window.addEventListener('casa:lang', () => { walk(root); });
+ }
++// the sheet of an agency stay: what is left is money still to come to him (fix "agencynet", James's decision of 5 December 2026; existing entries win)
++D.fr = Object.assign({ "still to come": "encore à recevoir" }, D.fr);
++D.es = Object.assign({ "still to come": "aún por recibir" }, D.es);
+diff --git a/site/lib.js b/site/lib.js
+index 8bca72b..cfcf794 100644
+--- a/site/lib.js
++++ b/site/lib.js
+@@ -90,7 +90,7 @@ export function moneySummary(bookings, expenses, houses, T, services) {
+   const owed = owedStays(bookings, services, null);
+   const villa = id => { const h = (houses || []).find(x => x.id === id); return h ? h.short_name || h.name : null; };
+   // (short: the Worker keeps its prompt within a budget, and a long list here pushed stays out of it)
+-  const still_owed = { how_to_read: 'As Accounts > Still owed: confirmed or finished stays, any dates: rent + extras - received, never below 0. Options, cancelled, friends and security deposits are not in it. total is all of them: say total, never add up.',
++  const still_owed = { how_to_read: 'As Accounts > Still owed: what should still reach him from confirmed or finished stays, any dates: rent - agency commission + extras - received, never below 0 (an agency pays him the rent less its commission; what it keeps is owed by nobody). Options, cancelled, friends and security deposits are not in it. total is all of them: say total, never add up.',
+     total: eur(owed.total), stays_owing: owed.stays.length,
+     biggest: owed.stays.slice(0, 5).map(s => ({ guest: s.booking.guest_name, villa: villa(s.booking.house_id), arrival: s.booking.arrival, owed: eur(s.owed) })) };
+   return { how_to_read: 'Worked out by the app from the records. income_booked is the rent of CONFIRMED stays by arrival date; a tentative stay (option) is not in it. Money received that belongs to no stay counts in income_booked on the day it came in. money_received is what was actually paid in the period, also on stays that are still tentative. net is income_booked minus commission minus expenses.',
+diff --git a/site/ops.js b/site/ops.js
+index 012bed8..d0d5b79 100644
+--- a/site/ops.js
++++ b/site/ops.js
+@@ -192,9 +192,11 @@ export function StayOps({ S, id, onClose, open, toast }) {
+   const received = lines.filter(p => p.received).reduce((n, p) => n + (p.amount || 0), 0);
+   const exPrice = (b.extras || []).reduce((n, x) => n + (x.price || 0), 0) + bd.services.reduce((n, s) => n + (s.price_cents || 0), 0);
+   const exCost = (b.extras || []).reduce((n, x) => n + (x.cost || 0), 0) + bd.services.reduce((n, s) => n + (s.cost_cents || 0), 0);
+-  // what this stay has left to pay: rent + extras charged - received, never below zero, nothing for a cancelled or a
+-  // friends stay (lib.js stayMoney: the same figure as Accounts > Still owed and the database, James 5 December 2026)
+-  const owed = stayMoney(b, S.guest_services).balance;
++  // what this stay has left to bring him: rent - the agency's commission + extras charged - received, never below zero,
++  // nothing for a cancelled or a friends stay (lib.js stayMoney: the same figure as Accounts > Still owed and the database,
++  // James 5 December 2026). An agency collects the guest's money and pays him the rent less its commission, so on an
++  // agency stay what is left is money still to come to him, not a debt of the guest: the sheet says so.
++  const sm = stayMoney(b, S.guest_services), owed = sm.balance, owedWords = b.agency_id || sm.commission ? t('still to come') : t('still owed');
+   // ---- the two date boxes ----
+   // A date chosen there was written at once, also onto another guest's nights, and a date the app refused stayed in the
+   // box as if it were saved. Nights that are taken now bring up the question of the booking form, and nothing is
+@@ -289,7 +291,7 @@ export function StayOps({ S, id, onClose, open, toast }) {
+       </div>`}
+     </div>
+     <div class="form" style="gap:12px;">
+-      <${Sec} title=${t('Money')} action=${owed > 0 ? html`<span class="warn" style="font-size:13px;">${fmt(owed)} ${t('still owed')}</span>` : b.status === 'cancelled' ? null : !b.friend && !b.rent_cents ? html`<span class="muted" style="font-size:13px;">${t('No rent set yet')}</span>` : html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${b.friend ? t('Friends — no rent') : t('Paid in full')}</span>`}>
++      <${Sec} title=${t('Money')} action=${owed > 0 ? html`<span class="warn" style="font-size:13px;">${fmt(owed)} ${owedWords}</span>` : b.status === 'cancelled' ? null : !b.friend && !b.rent_cents ? html`<span class="muted" style="font-size:13px;">${t('No rent set yet')}</span>` : html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${b.friend ? t('Friends — no rent') : t('Paid in full')}</span>`}>
+         ${b.friend ? null : html`<${Money} k=${t('Rent')} v=${fmt(b.rent_cents)} /><${Money} k=${t('Agency commission') + (b.commission_bps ? ' (' + b.commission_bps / 100 + '%)' : '')} v=${'−' + fmt(b.commission_cents)} />${exPrice ? html`<${Money} k=${t('Extras & services charged')} v=${fmt(exPrice)} />` : null}${exCost ? html`<${Money} k=${t('Extras & services cost')} v=${'−' + fmt(exCost)} />` : null}<${Money} k=${t('Net to you')} v=${fmt(b.rent_cents - b.commission_cents + exPrice - exCost)} strong />${depositsOn(S.bookings) ? null : html`<${Money} k=${t('Security deposit')} v=${b.deposit_cents ? fmt(b.deposit_cents) : t('none')} />`}`}
+         ${!b.friend ? html`<div style="margin-top:10px;border-top:1px solid #F0EBE2;padding-top:8px;"><div style="display:flex;justify-content:space-between;align-items:center;"><span class="label">${t('Payments')} · ${fmt(received)} / ${fmt(b.rent_cents)}</span>${S.canWrite && html`<button class="small" style="flex:0 0 auto;white-space:nowrap;" onClick=${newPay}>+ ${t('Payment')}</button>`}</div>
+           ${lines.map(p => html`<div key=${p.id} class="row" style="padding:7px 0;align-items:center;"><button class="tick" aria-label="Received" onClick=${() => S.canWrite && editPay(p, !p.received)} style=${'width:30px;height:30px;flex-shrink:0;border-radius:9px;border:1.5px solid ' + (p.received ? '#4E6E5D' : '#C9C0B2') + ';background:' + (p.received ? '#4E6E5D' : '#FFFDF9') + ';color:#FBF8F2;font-size:16px;font-weight:800;padding:0;'}>${p.received ? '✓' : ''}</button><div class="grow" style=${'min-width:0;' + (S.canWrite ? 'cursor:pointer;' : '')} onClick=${() => S.canWrite && editPay(p)}><div style="font-size:16px;">${p.label}</div><div class=${'muted' + (!p.received && p.due && p.due < T ? ' bad' : '')} style="font-size:13px;">${p.received ? t('Received') + ' ' + fmtDay(p.received) : t('Due') + ' ' + (p.due ? fmtDay(p.due) : '—') + (p.due && p.due < T ? ' · ' + t('overdue') : '')}${S.canWrite ? html` · <u>${t('Edit')}</u>` : null}</div></div><button class="amt" style="border:none;background:none;padding:0;min-height:36px;" onClick=${() => S.canWrite && editPay(p)}>${fmt(p.amount)}</button></div>`)}
+diff --git a/sql/migrations/040_totals.sql b/sql/migrations/040_totals.sql
+index 5ccdd23..5a6b82b 100644
+--- a/sql/migrations/040_totals.sql
++++ b/sql/migrations/040_totals.sql
+@@ -8,9 +8,12 @@
+ --   expenses      = gross of expenses not deleted and dated inside the period
+ --   net           = booked - commission + extras price - extras cost - expenses      (money received is NOT added)
+ --   received      = payment lines received inside the period, on stays not deleted and not cancelled
+---   owed          = for every income stay, whatever its dates: rent + extras price - received lines, never below zero
++--   owed          = for every income stay, whatever its dates, what should still REACH THE OWNER:
++--                   rent - commission_cents (as recorded) + extras price - received lines, never below zero.
++--                   An agency or platform collects the guest's money and pays him the rent less its commission, so the
++--                   commission it keeps is owed by nobody (James, 5 December 2026). A direct stay has no commission.
+ --   balance       = the same sum for ONE stay, also when it is still an option or an enquiry (not for a cancelled
+---                   or a friends stay). It is what that stay has left to pay; it is never part of a total.
++--                   or a friends stay). It is what that stay has left to bring him; it is never part of a total.
+ --
+ -- TWO THINGS JAMES WILL SEE CHANGE ON THE DAY THIS RUNS (both follow from "one source for every total"):
+ --   1. Net includes extras: + what guests are charged for extras, - what the extras cost (announced before).
+@@ -18,7 +21,8 @@
+ --      chat files as an income row). Accounts has always counted them; Today did not. On live there were 2 such rows
+ --      on 29 November 2026, so Today's figure for a month that contains one goes up by its amount.
+ -- The "Still owed" card on Accounts, the browser sums and the old assistant use this same rule (site/assistant/totals.js,
+--- decided by James on 5 December 2026). See decision 2 in docs/ASSISTANT-V2.md section 7.
++-- decided by James on 5 December 2026, agency commission left out the same day). See decision 2 in docs/ASSISTANT-V2.md
++-- section 7.
+ 
+ -- Money per stay, used by get_totals, get_owed and the assistant's stay search.
+ create or replace function public.casa_stay_money(p_workspace uuid)
+@@ -31,14 +35,15 @@ language sql stable security invoker set search_path = public, pg_temp as $$
+          coalesce(x.cost, 0)::bigint,
+          coalesce(p.received, 0)::bigint,
+          coalesce(p.unpaid, 0)::bigint,
+-         -- owed: what counts in a TOTAL of money still owed. Only stays that count as income.
++         -- owed: what counts in a TOTAL of money still owed (still to reach the owner: the commission an agency keeps
++         -- is owed by nobody). Only stays that count as income.
+          (case when b.status in ('confirmed','in_stay','completed') and not coalesce(b.friend, false)
+-               then greatest(coalesce(b.rent_cents, 0) + coalesce(x.price, 0) - coalesce(p.received, 0), 0)
++               then greatest(coalesce(b.rent_cents, 0) - coalesce(b.commission_cents, 0) + coalesce(x.price, 0) - coalesce(p.received, 0), 0)
+                else 0 end)::bigint,
+          -- balance: what THIS stay has left to pay. An option with a rent and no deposit yet has its whole rent left;
+          -- showing 0 there would tell the owner "nothing to pay" and flag every first deposit as too much.
+          (case when b.status <> 'cancelled' and not coalesce(b.friend, false)
+-               then greatest(coalesce(b.rent_cents, 0) + coalesce(x.price, 0) - coalesce(p.received, 0), 0)
++               then greatest(coalesce(b.rent_cents, 0) - coalesce(b.commission_cents, 0) + coalesce(x.price, 0) - coalesce(p.received, 0), 0)
+                else 0 end)::bigint
+   from bookings b
+   left join (select e.booking_id, sum(e.price_cents) as price, sum(e.cost_cents) as cost
+@@ -172,7 +177,7 @@ begin
+            'booking_id', b.id, 'guest', b.guest_name, 'house_id', b.house_id,
+            'villa', (select h.name from houses h where h.id = b.house_id),
+            'arrival', b.arrival, 'departure', b.departure, 'status', b.status,
+-           'rent_cents', m.rent_cents, 'extras_price_cents', m.extras_price_cents,
++           'rent_cents', m.rent_cents, 'commission_cents', coalesce(b.commission_cents, 0)::bigint, 'extras_price_cents', m.extras_price_cents,
+            'received_cents', m.received_cents, 'owed_cents', m.owed_cents,
+            'lines', coalesce((select jsonb_agg(jsonb_build_object('id', p.payment_id, 'label', p.label, 'amount_cents', p.amount_cents, 'due', p.due) order by p.due nulls last, p.position)
+                               from v_payments p where p.booking_id = b.id and p.received is null), '[]'::jsonb)
+diff --git a/tests/chat-guards.test.mjs b/tests/chat-guards.test.mjs
+index 9b3ce2f..9d79a57 100644
+--- a/tests/chat-guards.test.mjs
++++ b/tests/chat-guards.test.mjs
+@@ -47,7 +47,7 @@ test('inside a turn: content goes back exactly as received (thinking included),
+   assert.match(assistant.content[0].signature, /^sig-/);
+   assert.deepEqual(results.content.map(x => x.type), ['tool_result', 'tool_result']);
+   assert.match(results.content[0].content, /Bob \| staff \(gardener\) \| phone \+34 611 222 333/);
+-  assert.match(results.content[1].content, /Familie Weber .* owed 2000\.00 EUR/);
++  assert.match(results.content[1].content, /Familie Weber .* rent 8000\.00 EUR \| paid 6000\.00 EUR \| owed 800\.00 EUR \| via White Angel/, 'what should still reach him: the rent less White Angel\'s 15% (decision of 5 December 2026)');
+ });
+ 
+ test('starter case 30: a write with an id no lookup returned is rejected', async () => {
+@@ -185,10 +185,11 @@ test('starter case 12: a figure in the reply must come from a lookup; an invente
+   const stubborn = await t.say('How much did Villa Sol make this year?', [() => text('About €30,000.'), () => text('Roughly €31,000 then.')]);
+   assert.match(stubborn.reply, /could not check that figure/);
+   assert.doesNotMatch(stubborn.reply, /30,000|31,000/);
+-  // a sum the model worked out itself is caught too (7,000 + 900: both were looked up, their sum was not)
+-  const summed = await t.say('What do the Müllers and the Lamberts owe together?', [
+-    () => calls([use('find_stays', { owing_only: true })]), () => text('Together they owe €7,900.'), () => text('The Müllers owe €7,000 and the Lamberts owe €900.')]);
+-  assert.equal(summed.reply, 'The Müllers owe €7,000 and the Lamberts owe €900.');
++  // a sum the model worked out itself is caught too (7,000 + 10,560: both were looked up, their sum was not; the Riccis'
++  // 10,560 is their 12,000 less Ibiza Luxury's 12%, what should still reach him)
++  const summed = await t.say('What do the Müllers and the Riccis owe together?', [
++    () => calls([use('find_stays', { owing_only: true })]), () => text('Together they owe €17,560.'), () => text('The Müllers owe €7,000 and the Riccis owe €10,560.')]);
++  assert.equal(summed.reply, 'The Müllers owe €7,000 and the Riccis owe €10,560.');
+ });
+ 
+ test('the assistant never says "saved": such a reply is replaced', async () => {
+diff --git a/tests/fixtures.mjs b/tests/fixtures.mjs
+index 793edda..4f06848 100644
+--- a/tests/fixtures.mjs
++++ b/tests/fixtures.mjs
+@@ -122,6 +122,7 @@ export async function seed(stack) {
+ //   expenses: the fifteen rows above                                                                      =  4,723.05
+ //   net = 34,000 - 3,600 + 900 - 650 - 4,723.05                                                           = 25,926.95
+ //   received in 2026: Müller 3,000 · Weber 6,000 · García 9,500 · Lambert 16,000 · Garden 500             = 35,000.00
+-//   owed (confirmed stays of any year): Smith A 9,000 · Müller 7,000 · Ricci 12,000 · Weber 2,000
+-//                                       · Lambert 900 (the boat day was charged and never paid)           = 30,900.00
+-export const SEASON_2026 = { booked_cents: 3400000, commission_cents: 360000, extras_price_cents: 90000, extras_cost_cents: 65000, expenses_cents: 472305, net_cents: 2592695, received_cents: 3500000, owed_cents: 3090000, stays: 4 };
++//   owed (confirmed stays of any year, what should still reach the owner: rent - commission + extras - received;
++//   James, 5 December 2026): Smith A 9,000 · Müller 7,000 · Ricci 12,000 - 1,440 = 10,560 · Weber 8,000 - 1,200 - 6,000 = 800
++//                         · Lambert 16,000 - 2,400 + 900 - 16,000 is below zero: 0                         = 27,360.00
++export const SEASON_2026 = { booked_cents: 3400000, commission_cents: 360000, extras_price_cents: 90000, extras_cost_cents: 65000, expenses_cents: 472305, net_cents: 2592695, received_cents: 3500000, owed_cents: 2736000, stays: 4 };
+diff --git a/tests/owed-040-app.test.mjs b/tests/owed-040-app.test.mjs
+index b6dedd9..b274373 100644
+--- a/tests/owed-040-app.test.mjs
++++ b/tests/owed-040-app.test.mjs
+@@ -6,6 +6,8 @@
+ //   29  "Income by villa" adds up to "Income booked": money received on an option is in neither, only in Money received.
+ //   30  Money received that belongs to no stay is in "Income booked" on Today and Calendar too, as on Accounts.
+ //   31  "Still owed" lists the stays (biggest first, with their open payment lines), rent + extras - received.
++//   and James's decision of the same day: it is what should still reach him, so an agency stay counts the rent less the
++//   commission the agency keeps (rent - commission + extras - received), and its sheet says "still to come".
+ import { test, before, after } from 'node:test';
+ import assert from 'node:assert/strict';
+ import { startStack } from './stack/mini.mjs';
+@@ -98,17 +100,64 @@ test('Accounts: "Still owed" lists the stays behind get_owed, biggest first, wit
+   assert.doesNotMatch(card.textContent, /Villeneuve|Tom and Kate|Morgan/, 'an option, friends and a cancelled stay owe nothing in it');
+ });
+ 
+-test('the stay\'s sheet says what get_owed says that stay still owes, extras included', async () => {
++test('the stay\'s sheet says what get_owed says that stay still owes, extras included (an agency stay: still to come)', async () => {
+   const card = section(/^Still owed/);
+   app.click([...card.querySelectorAll('.row')].find(r => /Al-Rashid/.test(r.textContent)));
+   const sheet = await app.until(() => app.$$('.sheet').find(s => /Al-Rashid/.test(s.textContent)), 'the sheet of the Al-Rashid stay');
+   const owed = D.owed.all.stays.find(s => s.guest === 'Al-Rashid family').owed_cents;
+-  assert.equal(owed, 19600000 + 780000 + 450000 - 9800000);
+-  assert.match(sheet.textContent.replace(/\s+/g, ' '), new RegExp('€' + String(owed / 100).replace(/\B(?=(\d{3})+(?!\d))/g, '\\.') + ' still owed'));
++  assert.equal(owed, 19600000 - 3920000 + 780000 + 450000 - 9800000, 'rent less Ibiza Prestige Rentals\' 20%, + the extras, - received');
++  assert.match(sheet.textContent.replace(/\s+/g, ' '), new RegExp('€' + String(owed / 100).replace(/\B(?=(\d{3})+(?!\d))/g, '\\.') + ' still to come'));
+   const close = [...sheet.querySelectorAll('button')].find(b => /^Close$/.test(b.textContent.trim()) || b.getAttribute('aria-label') === 'Close');
+   if (close) app.click(close); await sleep(80);
+ });
+ 
++// James, 5 December 2026 ("decide what's most realistic, how pros would do it"): an agency collects the guest's money and
++// pays him the rent less its commission, so Still owed counts what should still reach him. The Hendersons: 200,000 through
++// Ibiza Prestige Rentals at 20%, its payout of 160,000 received, a 3,000 chef charged and not paid: 3,000 (it was 43,000).
++test('an agency stay: the card, both stay sheets and their words in three languages count what should still reach him', async () => {
++  const words = el => el.textContent.replace(/\s+/g, ' ');
++  const dbOwed = name => D.owed.all.stays.find(s => s.guest === name).owed_cents;
++  assert.equal(dbOwed('Henderson family'), 300000);
++  assert.equal(dbOwed('Sheikha Al-Thani'), 56000000 - 11200000 - 16800000);
++  await nav('Accounts');
++  await villa('Sa Talaia');
++  const row = name => [...section(/^Still owed/).querySelectorAll('.row')].find(r => r.querySelector('.t').textContent.trim() === name);
++  assert.equal(cents(row('Henderson family').querySelector('.amt').textContent), 300000, 'the card: the chef only, not the 40,000 the agency kept');
++  assert.equal(cents(row('Sheikha Al-Thani').querySelector('.amt').textContent), 28000000, 'the card: 560,000 less 112,000 commission less 168,000 received');
++  assert.equal(cents(section(/^Still owed/).querySelector('.owed-total').textContent), D.owed[f.villa.talaia].total_cents, 'the villa\'s total');
++  // the stay's sheet, opened from the card: "still to come", in English, French and Spanish
++  app.click(row('Henderson family'));
++  const sheet = await app.until(() => app.$$('.sheet').find(s => /Henderson family/.test(s.textContent)), 'the sheet of the Henderson stay');
++  assert.match(words(sheet), /€3\.000 still to come/);
++  assert.doesNotMatch(words(sheet), /still owed/);
++  const lang = async l => { app.win.localStorage.setItem('casa.lang', l); app.win.dispatchEvent(new app.win.Event('casa:lang')); await sleep(150); };
++  try {
++    await lang('fr'); assert.match(words(app.$$('.sheet').find(s => /Henderson family/.test(s.textContent))), /€3\.000 encore à recevoir/);
++    await lang('es'); assert.match(words(app.$$('.sheet').find(s => /Henderson family/.test(s.textContent))), /€3\.000 aún por recibir/);
++  } finally { await lang('en'); }
++  const closeAll = async () => { for (let i = 0; i < 4 && app.$('.scrim .sheet'); i++) { app.click([...app.$('.scrim .sheet').querySelectorAll('.sheet-head button')].find(b => /^Close$/.test(b.textContent.trim()))); await sleep(80); } };
++  await closeAll();
++  // a direct stay is unchanged and keeps its words
++  await villa('Sa Punta');
++  app.click(row('Lord and Lady Ashcombe'));
++  const direct = await app.until(() => app.$$('.sheet').find(s => /Ashcombe/.test(s.textContent)), 'the sheet of the Ashcombe stay');
++  assert.match(words(direct), /€133\.000 still owed/);
++  await closeAll();
++  await villa('All villas');
++  // the stay's sheet in Operations says the same
++  await nav('Operations');
++  app.click(await app.until(() => app.byText('.main .chip', /^Everything ahead$/), 'the range Everything ahead')); await sleep(80);
++  const opsSheet = async guest => {
++    const c = await app.until(() => app.$$('.ops-grid > section').find(x => (x.textContent || '').includes(guest)), guest + ' in Operations');
++    app.click([...c.querySelectorAll('button')].find(b => /^Open stay$/.test(b.textContent.trim())));
++    return app.until(() => app.$$('.scrim .sheet').find(x => x.querySelector('.sheet-head h2') && x.querySelector('.sheet-head h2').textContent.trim() === guest), 'the Operations sheet of ' + guest);
++  };
++  assert.match(words(await opsSheet('Sheikha Al-Thani')), /Money€280\.000 still to come/);
++  await closeAll();
++  assert.match(words(await opsSheet('Lord and Lady Ashcombe')), /Money€133\.000 still owed/);
++  await closeAll();
++});
++
+ test('the old assistant is told the same: "still owed" by stay and its total, and each stay\'s own balance with its extras', async () => {
+   await nav('Chat');
+   await app.send('What is still owed?');
+@@ -138,4 +187,11 @@ test('the old assistant is told the same: "still owed" by stay and its total, an
+   for (const s of seen) assert.equal(Math.round(s.owed * 100), balance(s.id), 'what ' + (s.label || s.guest) + ' has left to pay');
+   const volkov = seen.find(s => /Volkov/.test(s.label || s.guest));
+   assert.equal(Math.round(volkov.owed * 100), 140000000 + 15000 - 70000000, 'his wine cellar (an extra) is in it');
++  // an agency stay: what should still reach him (James, 5 December 2026), in what the model reads and in what it is told
++  const henderson = seen.find(s => /Henderson/.test(s.label || s.guest)), althani = seen.find(s => /Al-Thani/.test(s.label || s.guest));
++  assert.equal(Math.round(henderson.owed * 100), 300000, 'the Hendersons: the chef only, the payout of 160,000 being the rent less the 20%');
++  assert.equal(Math.round(althani.owed * 100), 28000000, 'Sheikha Al-Thani: 560,000 less 112,000 commission less 168,000 received');
++  assert.match(sys, /It is what should still reach him: an agency stay counts the rent less the agency's commission/);
++  assert.match(sys, /not money still owed \(a stay's owed already leaves it out\)/);
++  assert.match(so.how_to_read, /rent - agency commission \+ extras - received/);
+ });
+diff --git a/tests/owed-040-season.mjs b/tests/owed-040-season.mjs
+index 922f4dc..bc4c92c 100644
+--- a/tests/owed-040-season.mjs
++++ b/tests/owed-040-season.mjs
+@@ -4,7 +4,8 @@
+ //
+ // What is in it: confirmed, in stay, finished, option, enquiry, cancelled, friends and deleted stays; money received
+ // that belongs to no stay (bookings.source 'income'), one of them with a line that is not the whole amount; extras on
+-// the stay and services (one cancelled); agency commission; partial payments; a confirmed stay with no payment line;
++// the stay and services (one cancelled); agency commission, and an agency stay paid out net of it with an extra still
++// unpaid (Henderson: 200,000 at 20%, 160,000 received, a 3,000 chef); partial payments; a confirmed stay with no payment line;
+ // an overpaid stay; a malformed payment line; a security deposit held, and one given back with part kept; expenses of
+ // each villa, shared ones and a deleted one.
+ import { WS } from './helpers/app.mjs';
+@@ -77,6 +78,10 @@ export async function seedSeason(stack) {
+     payments: [line('vo1', 'On signing', 350000, day(PREV, 15), day(PREV, 15)), line('vo2', 'Monthly', 350000, day(THIS, 1), day(THIS, 3)), line('vo3', 'Monthly', 350000, day(NEXT, 1)),
+       { id: 'vo4', label: 'x', amount: 'oops', received: 'not-a-date' }],
+     extras: [{ id: 'x3', label: 'Wine cellar', price: '15000', cost: '9000' }] });
++  // through an agency that collects the guest's money and pays the owner the rent less its 20% (James's decision of 5
++  // December 2026): its payout of 160,000 came in after the stay; the chef charged on top, 3,000, is not paid yet
++  await add('henderson', villa.talaia, 'Henderson family', 'completed', day(PREV, 2), day(PREV, 16), 200000, { agency: agency.prestige, guests: 14,
++    payments: [line('he1', 'Payout Ibiza Prestige Rentals', 160000, day(PREV, 18), day(PREV, 18))], extras: [{ id: 'x4', label: 'Private chef', price: c(3000), cost: c(2100) }] });
+   await add('ghost', villa.talaia, 'Deleted Guest', 'confirmed', day(THIS, 8), day(THIS, 15), 999000, { deleted: true, payments: [line('gh1', 'Deposit', 1000, day(THIS, 8), day(THIS, 8))] });
+   await add('enquiry', villa.talaia, 'Enquiry Smith', 'enquiry', day(NEXT, 22), day(NEXT, 28), 80000);
+   // services: charged to the guest on top of the rent (one cancelled, so it counts for nothing)
+diff --git a/tests/owed-040.test.mjs b/tests/owed-040.test.mjs
+index 354badd..effa58d 100644
+--- a/tests/owed-040.test.mjs
++++ b/tests/owed-040.test.mjs
+@@ -2,6 +2,10 @@
+ // the browser. Those sums now follow 040's rules exactly, so no figure changes on the day 040 runs: "Income booked" with
+ // money received that belongs to no stay, money received on an option kept out of it, "Income by villa" adding up to
+ // "Income booked", and "Still owed" = per stay that counts as income, rent + extras - received, never below zero.
++// Since James's decision of the same day, "Still owed" is what should still REACH THE OWNER: an agency or a platform
++// collects the guest's money and pays him the rent less its commission, so per stay rent - commission + extras -
++// received, never below zero (a direct stay has no commission: unchanged). Income booked, commission, money received,
++// expenses and net do not change.
+ // A three-villa season is written into the local database with every migration (to 060); the browser's functions,
+ // fed the records as the site loads them, must give what get_totals, get_owed and casa_stay_money give, for every
+ // period and every villa. (The screens themselves: tests/owed-040-app.test.mjs.)
+@@ -53,14 +57,55 @@ test('Still owed: the same stays, order, amounts and open lines as get_owed, for
+     const db = D.owed[h || 'all'], mine = owedStays(R.bookings, R.guest_services, h);
+     assert.equal(mine.total, db.total_cents);
+     assert.equal(mine.total, D.totals['all time|' + (h || 'all')].owed_cents, 'and get_totals says the same');
+-    assert.deepEqual(mine.stays.map(s => [s.booking.guest_name, s.owed, s.rent, s.extras, s.received, s.lines.map(p => p.id)]),
+-      db.stays.map(s => [s.guest, s.owed_cents, s.rent_cents, s.extras_price_cents, s.received_cents, s.lines.map(l => l.id)]), h || 'all villas');
++    assert.deepEqual(mine.stays.map(s => [s.booking.guest_name, s.owed, s.rent, s.commission, s.extras, s.received, s.lines.map(p => p.id)]),
++      db.stays.map(s => [s.guest, s.owed_cents, s.rent_cents, s.commission_cents, s.extras_price_cents, s.received_cents, s.lines.map(l => l.id)]), h || 'all villas');
+   }
+   const names = owedStays(R.bookings, R.guest_services, null).stays.map(s => s.booking.guest_name);
+   assert.ok(names.includes('Lord and Lady Ashcombe'), 'a confirmed stay with no payment line owes its whole rent');
+   for (const n of ['Famille de Villeneuve', 'Morgan', 'Tom and Kate', 'Novak family', 'Deleted Guest', 'Enquiry Smith', 'Rossi family']) assert.ok(!names.includes(n), n + ' owes nothing in the total');
+   const ar = owedStays(R.bookings, R.guest_services, null).stays.find(s => s.booking.guest_name === 'Al-Rashid family');
+-  assert.equal(ar.owed, 19600000 + 780000 + 450000 - 9800000, 'rent + the charter + the chef (not the cancelled yoga) - received; the security deposit is not in it');
++  assert.equal(ar.owed, 19600000 - 3920000 + 780000 + 450000 - 9800000, 'rent - the agency\'s 20% + the charter + the chef (not the cancelled yoga) - received; the security deposit is not in it');
++});
++
++// James, 5 December 2026: "decide what's most realistic, how pros would do it". An agency stay counts what should still
++// reach the owner: the rent less the commission the agency keeps, + the extras charged, - what he received.
++test('an agency stay counts what should still reach the owner: rent - commission + extras - received; a direct stay and the other figures are unchanged', () => {
++  const all = owedStays(R.bookings, R.guest_services, null), db = D.owed.all;
++  const of = name => all.stays.find(s => s.booking.guest_name === name), dbOf = name => db.stays.find(s => s.guest === name);
++  const money = name => stayMoney(R.bookings.find(b => b.guest_name === name), R.guest_services);
++  const row = name => D.money.find(m => m.booking_id === R.bookings.find(b => b.guest_name === name).id);
++  // the Hendersons: 200,000 through Ibiza Prestige Rentals at 20%, its payout of 160,000 received, a 3,000 chef not paid
++  assert.equal(of('Henderson family').owed, 300000, 'the chef only: the 40,000 the agency kept is owed by nobody (it was 43,000)');
++  assert.deepEqual([of('Henderson family').commission, dbOf('Henderson family').commission_cents, dbOf('Henderson family').owed_cents], [4000000, 4000000, 300000], 'get_owed says the same');
++  assert.deepEqual([money('Henderson family').owed, money('Henderson family').balance, row('Henderson family').owed_cents, row('Henderson family').balance_cents], [300000, 300000, 300000, 300000]);
++  // Sheikha Al-Thani: 560,000 at 20%, 168,000 received: 280,000 still to come (it was 392,000, the guest's full balance)
++  assert.equal(of('Sheikha Al-Thani').owed, 56000000 - 11200000 - 16800000);
++  assert.equal(dbOf('Sheikha Al-Thani').owed_cents, 56000000 - 11200000 - 16800000);
++  // an option through an agency: its own balance is net of the commission too, and it is in no total
++  assert.equal(money('Famille de Villeneuve').balance, 14800000 - 2664000 - 4440000);
++  assert.equal(row('Famille de Villeneuve').balance_cents, 14800000 - 2664000 - 4440000);
++  assert.ok(!of('Famille de Villeneuve') && !of('Rossi family'), 'an option, and an agency stay paid in full, are not in Still owed');
++  // a direct stay: rent + extras - received, as before
++  assert.equal(of('Lord and Lady Ashcombe').owed, 13300000);
++  assert.equal(of('Mr Volkov').owed, 140000000 + 15000 - 70000000);
++  assert.equal(of('The Kleins').owed, 23800000 + 1200000 - 21900000);
++  // the total is the sum of the stays, in the browser and in the database
++  assert.equal(all.total, all.stays.reduce((n, s) => n + s.owed, 0));
++  assert.equal(all.total, db.total_cents);
++  assert.equal(all.total, D.totals['all time|all'].owed_cents);
++  // whatever the period chosen, and for each villa: Still owed is get_totals' owed, the sum of get_owed's stays
++  for (const [name] of PERIODS) for (const h of villas())
++    assert.equal(owedStays(R.bookings, R.guest_services, h).total, D.totals[name + '|' + (h || 'all')].owed_cents, name + ', ' + (h || 'all villas'));
++  assert.equal(owedStays(R.bookings, R.guest_services, f.villa.talaia).stays.find(s => s.booking.guest_name === 'Henderson family').owed, 300000, 'and in Sa Talaia\'s own list');
++  // the decision changes Still owed only: Income booked, commission, money received, expenses and net stay as they were
++  const [, from, to] = PERIODS.find(p => p[0] === 'last month');
++  const m = moneyFigures(R.bookings, R.expenses, from, to, f.villa.talaia);
++  assert.equal(m.revenue, 20000000 + 140000000, 'the Hendersons\' full rent (and Mr Volkov\'s) is income booked');
++  assert.equal(m.comm, 4000000, 'the 20% the agency kept is the agency commission');
++  assert.ok(m.received >= 16000000, 'the payout of 160,000 is money received');
++  assert.equal(m.net, m.revenue - m.comm - m.exp);
++  const lm = D.totals['last month|' + f.villa.talaia];
++  assert.deepEqual([m.revenue, m.comm, m.received, m.exp], [lm.booked_cents, lm.commission_cents, lm.received_cents, lm.expenses_cents]);
+ });
+ 
+ test('one stay\'s own figures (its sheet, the old assistant): casa_stay_money for every stay', () => {
+diff --git a/tests/sql-read.test.mjs b/tests/sql-read.test.mjs
+index a6f98ec..1fba002 100644
+--- a/tests/sql-read.test.mjs
++++ b/tests/sql-read.test.mjs
+@@ -30,7 +30,7 @@ test('find_stays: a stay that ended last month is found, with what it still owes
+   assert.equal(r.rows.length, 1);
+   const w = r.rows[0];
+   assert.equal(w.id, f.stay.weber); assert.equal(w.stage, 'completed');
+-  assert.deepEqual([w.rent_cents, w.paid_cents, w.owed_cents], [800000, 600000, 200000]);
++  assert.deepEqual([w.rent_cents, w.paid_cents, w.owed_cents], [800000, 600000, 80000], 'what should still reach him: 8,000 less White Angel\'s 15% (1,200) less the 6,000 received (decision of 5 December 2026)');
+   assert.equal(w.agency, 'White Angel'); assert.equal(w.villa, 'Villa Sol'); assert.equal(w.nights, 7);
+ });
+ 
+@@ -41,7 +41,7 @@ test('find_stays: defaults, filters and the order (current and upcoming first, n
+   assert.deepEqual(guests(all).slice(0, 4), ['James Smith', 'Familie Müller', 'Anna Smith', 'Famiglia Ricci']);
+   assert.deepEqual(guests(await stays({ status: 'cancelled' })), ['Dupont']);
+   assert.deepEqual(guests(await stays({ when: 'past', limit: 25 })).sort(), ['Familia García', 'Familie Weber', 'Famille Lambert', 'Tom and Kate']);
+-  assert.deepEqual(guests(await stays({ owing_only: true, limit: 25 })).sort(), ['Famiglia Ricci', 'Familie Müller', 'Familie Weber', 'Famille Lambert', 'James Smith']);
++  assert.deepEqual(guests(await stays({ owing_only: true, limit: 25 })).sort(), ['Famiglia Ricci', 'Familie Müller', 'Familie Weber', 'James Smith'], 'not the Lamberts: 16,000 less White Angel\'s 2,400 + the 900 boat day is less than the 16,000 received');
+   assert.deepEqual(guests(await stays({ from: '2027-06-01', to: '2027-06-30' })), ['Familie Müller']);
+   const two = await stays({ limit: 2 });
+   assert.equal(two.rows.length, 2); assert.equal(two.more, two.total - 2);
+@@ -58,7 +58,7 @@ test('find_stays: a stay that ended more than a year ago is only found when aske
+ test('get_stay: one stay in full, with payment line ids, prep tasks and times', async () => {
+   const s = await stack.rpc(f.owner.token, 'assistant_get_stay', { p_workspace: f.ws, p_id: f.stay.weber, p_today: TODAY });
+   assert.deepEqual(s.payments.map(p => [p.id, p.label, p.amount_cents, p.received]), [['we-dep', 'Deposit', 600000, '2026-08-01'], ['we-bal', 'Balance', 200000, null]]);
+-  assert.equal(s.check_in_time, '15:00'); assert.equal(s.owed_cents, 200000);
++  assert.equal(s.check_in_time, '15:00'); assert.equal(s.owed_cents, 80000, 'the rent less White Angel\'s commission, less what was received');
+   const m = await stack.rpc(f.owner.token, 'assistant_get_stay', { p_workspace: f.ws, p_id: f.stay.muller, p_today: TODAY });
+   assert.equal(m.prep_tasks.length, 3); assert.equal(m.stage, 'deposit_paid');
+   assert.equal(await stack.rpc(f.owner.token, 'assistant_get_stay', { p_workspace: f.ws, p_id: f.otherStay, p_today: TODAY }), null, 'a stay of another workspace does not exist for him');
+diff --git a/tests/sql-totals.test.mjs b/tests/sql-totals.test.mjs
+index b29c14b..ceb15b6 100644
+--- a/tests/sql-totals.test.mjs
++++ b/tests/sql-totals.test.mjs
+@@ -68,7 +68,8 @@ test('get_owed lists the stays behind the owed total, with their open payment li
+   const o = await stack.rpc(f.owner.token, 'get_owed', { p_workspace: f.ws });
+   assert.equal(o.total_cents, SEASON_2026.owed_cents);
+   const weber = o.stays.find(s => s.guest === 'Familie Weber');
+-  assert.equal(weber.owed_cents, 200000);
++  assert.equal(weber.owed_cents, 80000, 'what should still reach him: 8,000 less White Angel\'s 1,200, less the 6,000 received');
++  assert.equal(weber.commission_cents, 120000, 'and the commission the agency keeps is given with it');
+   assert.deepEqual(weber.lines.map(l => [l.label, l.amount_cents]), [['Balance', 200000]]);
+ });
+ 
+diff --git a/worker/src/tools.js b/worker/src/tools.js
+index 5d0c4fb..62e7570 100644
+--- a/worker/src/tools.js
++++ b/worker/src/tools.js
+@@ -164,7 +164,7 @@ const handlers = {
+       'extras charged to guests: ' + m(t.extras_price_cents) + ' | extras cost: ' + m(t.extras_cost_cents), 'expenses: ' + m(t.expenses_cents),
+       'NET (booked - commission + extras charged - extras cost - expenses): ' + m(t.net_cents),
+       'money received in this period: ' + m(t.received_cents) + ' (its own line, not part of net)',
+-      'still owed by guests today (all confirmed stays, any period): ' + m(t.owed_cents)];
++      'still owed today, what should still reach him (all confirmed stays, any period; an agency stay counts the rent less its commission): ' + m(t.owed_cents)];
+     if (r.groups.length) { lines.push('BY ' + group.toUpperCase() + ':'); r.groups.forEach(g => lines.push('- ' + g.label + ': ' + (group === 'category' ? 'expenses ' + m(g.expenses_cents) : 'booked ' + m(g.booked_cents) + ', commission ' + m(g.commission_cents) + (group === 'agency' ? '' : ', expenses ' + m(g.expenses_cents) + ', net ' + m(g.net_cents) + ', received ' + m(g.received_cents))))); }
+     return { text: lines.map(flat).join('\n') };
+   },
+diff --git a/worker/worker.js b/worker/worker.js
+index 6013625..0e78e69 100644
+--- a/worker/worker.js
++++ b/worker/worker.js
+@@ -149,7 +149,7 @@ OWNER: ${JSON.stringify(ctx.profile || { language: ctx.language })}
+ MEMORY — durable things the owner told you or you learned, across all chats. Treat as true. Answer questions from it. A memory never beats what he says in THIS message; if they conflict, say what you had and ask. ${JSON.stringify((ctx.memory || []).map(m => ({ about: m.subject, says: m.text })))}
+ OTHER FACTS: ${JSON.stringify((ctx.facts || []).filter(f => !(ctx.memory || []).some(m => m.text === f.text)).slice(0, 30))}
+ CHAT SO FAR (digest of earlier turns in this chat): ${ctx.digest && ctx.digest.digest ? ctx.digest.digest + ' Open threads: ' + JSON.stringify(ctx.digest.open_threads || []) : 'nothing before the recent turns'}
+-MONEY SUMMARY (worked out by the app; the only source for any question about income, revenue, what he made, received, spent, what is still owed or the result. Use the period he asks for: this_month, this_year or all_time, and by_villa_this_year for one villa. Give income_booked AND money_received, each by its name; never add, subtract or estimate figures yourself. What is still owed is still_owed: its total, and the biggest stays by name (an option is never in it); a stay's own owed in STAYS is what that one stay has left to pay. If income_booked is 0 but money_received is not, say that the money was received on a stay that is not confirmed yet, and name it from received_this_year_on_stays_not_confirmed): ${JSON.stringify(ctx.money)}
++MONEY SUMMARY (worked out by the app; the only source for any question about income, revenue, what he made, received, spent, what is still owed or the result. Use the period he asks for: this_month, this_year or all_time, and by_villa_this_year for one villa. Give income_booked AND money_received, each by its name; never add, subtract or estimate figures yourself. What is still owed is still_owed: its total, and the biggest stays by name (an option is never in it). It is what should still reach him: an agency stay counts the rent less the agency's commission. A stay's own owed in STAYS is what that one stay has left to bring him, by the same rule. If income_booked is 0 but money_received is not, say that the money was received on a stay that is not confirmed yet, and name it from received_this_year_on_stays_not_confirmed): ${JSON.stringify(ctx.money)}
+ CATEGORIES: ${ctx.categories.join(',')}
+ 
+ KINDS
+@@ -178,7 +178,7 @@ RULES
+   · a booking confirmation, rental contract or agency reservation → create_booking: guest_name, house_id only when the villa printed matches VILLAS (otherwise null: the app asks), arrival, departure, rent (the total for the stay), agency_name and commission_pct when printed, guest_count, deposit when a security deposit is printed. status confirmed only when the document says confirmed, signed or paid; otherwise option. If that guest already has a stay on those dates in the records, it is update_booking of that stay with only what differs, never a second booking.
+   · proof of money HE received (a bank transfer advice, a statement line, an agency payout note) → record_payment: amount, the date it arrived, method, payment_label, guest_name as printed (always, also with booking_id), reference as printed (the payment's reference or concept), and booking_id when the payer or the reference matches exactly one stay in the records, in STAYS or in STAYS THAT LEFT IN THE LAST YEAR (otherwise the app asks which stay). Several payments on one document: the first is the record, each further one complete in extra_proposals.
+   · a BANK STATEMENT: each line of money in is a record_payment as above; each line of money out is a create_expense (vendor as printed, date, amount, house_id only when a villa is printed, method only when printed). A line that is already in the records (an expense in RECENT EXPENSES with the same vendor and amount, or a payment already marked received on a stay) is NOT filed again: name it in reply.
+-  · an AGENCY PAYOUT (the agency paid him the rent less its commission): the payment is what reached him, never the full rent. The commission the agency kept is the stay's commission, not an expense and not money still owed by the guest: say in reply what the agency kept. If that stay is not in the records, the booking (with the full rent, the agency and its commission) is the record and the payment goes in extra_proposals; if the stay is in the records, only the payment, on that stay.
++  · an AGENCY PAYOUT (the agency paid him the rent less its commission): the payment is what reached him, never the full rent. The commission the agency kept is the stay's commission, not an expense and not money still owed (a stay's owed already leaves it out): say in reply what the agency kept. If that stay is not in the records, the booking (with the full rent, the agency and its commission) is the record and the payment goes in extra_proposals; if the stay is in the records, only the payment, on that stay.
+   · payment_label: the first part of the rent is Deposit, the last part is Balance, anything else Other. A SECURITY deposit (held against damage and given back) is never a record_payment: on a booking document it is the booking's deposit field (the amount agreed); proof that it was received or given back is security_deposit.
+   · a booking document that also shows money already RECEIVED ("deposit of 30% received on 2 March") → the booking is the record, and each such payment is a record_payment in extra_proposals with the same guest_name and no booking_id. Money still to be paid is terms, not a payment: leave it out and mention it in reply.
+   · anything else (a letter, a price list, a screenshot of a conversation, a guest asking for dates) → answer: one sentence saying what it is, and ask what he wants filed from it. A question from a guest is not a booking.

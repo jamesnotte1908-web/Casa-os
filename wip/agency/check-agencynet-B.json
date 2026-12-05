@@ -1,0 +1,12 @@
+{
+ "verdict": "ship",
+ "blocking": [],
+ "minor": [
+  "Pre-existing, same on HEAD: the old assistant's payment-card warning (pay10, site/assistant-core.js ~1823) compares money received with rent - commission and leaves out extras. So the realistic case gets a false 'more than the 160,000 left after the agency's commission' warning when the Hendersons pay the 3,000 chef their sheet calls 'still to come'. The same happens when the Al-Rashids pay exactly their 71,100. Only the warning is wrong; the amount on the card is right. Suggested fix: compare with stayMoney().balance.",
+  "Pre-existing, same on HEAD: 'Add a payment line' fills in rent minus the planned lines (forms.js addPayment, ops.js uncovered). On an agency stay paid out net, that is the agency's commission (40,000 on the Hendersons), which the decision says nobody owes.",
+  "A side effect of the decision with old payment plans: an agency stay whose payment lines add up to the full rent now shows open lines bigger than what is owed on the Still owed card (Al-Thani: Balance 392,000 due, owed 280,000; Al-Rashid: Second half 98,000 overdue, owed 71,100). When the guest paid the full rent directly, unpaid extras up to the commission no longer show (Lambert's 900 boat day: 0). This is correct by the decision's formula. Tell James about it; it is not a bug.",
+  "Parked /ai/chat (off on live): 'Weber paid the rest' for 2,000 is now refused unless the model calls get_stay, because find_stays shows owed 800 and the guard only accepts amounts it has seen. The refusal tells the model to use a looked-up amount, and 800 is one, which would be the wrong amount if the guest paid the open 2,000 line. Eval 222 was updated to call get_stay. Its warning 'more than the stay still owes (800)' when marking the 2,000 line is consistent with the decision.",
+  "Merge risk only: the site/lib.js still_owed how_to_read line sits right next to the total/biggest lines that the other fixer is changing (adding by_villa). Git treats changes on adjacent lines as a conflict, so expect a small manual merge."
+ ],
+ "checked": "see StructuredOutput"
+}

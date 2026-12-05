@@ -1,0 +1,29 @@
+{
+ "step": "done",
+ "verdict": "fix_needed",
+ "blocking": [
+  {
+   "kind": "wrong IVA rate written (regression vs HEAD v70 and round 5): a rate he states or takes back in a message that leaves no base or IVA is replaced by read.last's rate when the total comes back",
+   "where": "site/assistant/invoices.js settleRead (read.last is replaced only when the draft has a base or an IVA, so a rate he states at a typo total never reaches it) + totalByHand (for how.last only opts.rateNow, a rate in THIS message, overrides); site/assistant-core.js finalize",
+   "input": "O5: typed 'Agua O5 SL invoice 121, base 100, IVA 21' (card 121/100/21 at 21%) -> 'the IVA rate was 10%' (card IVA 10% 21,00) -> 'the total was 1210 and the IVA 21% after all' (card 1210, IVA rate 21%) -> 'no, 121' -> Confirm. O1: same opening -> 'the base was 110 and the IVA 11' -> 'the total was 125, IVA at 10%' -> 'sorry, 121' -> Confirm.",
+   "happened": "O5: card 'IVA 10% 21,00', written 12100/10000/2100/1000 (the 10% he took back; 21 is not 10% of 100). HEAD and round 5 write 12100/10000/2100/2100. O1: card 'IVA 21% 11,00', written 12100/11000/1100/2100 (the rate as read he replaced; 11 is not 21% of 110). HEAD writes 12100/11000/1100/1000. Both model modes. Worker: O4 ('IVA at 10%: base 110 and IVA 11', 'the total was 125, and the IVA was 21%, not 10%', 'sorry, 121') -> 121/110/11/10 (HEAD 21); typed plumber R2 ('Plumber 300 with IVA 21% included', 'paid by card', 'no, it was 350 with IVA at 10%', 'sorry, 300 after all') -> 21 (HEAD and round 5: 10).",
+   "should": "the rate he stated last, as HEAD. Sketch tried: settleRead(read, f, rateNow) puts a rate he states in a message that leaves no base or IVA into read.last.vat_pct (finalize passes rateNow): fixes O1 O4 O5 O6, all 97 iva tests pass, earlier attacks unchanged (check-iva6-B/fixsketch.py, tree check-iva6-B/r6fix).",
+   "script": "node .../check-iva6-B/w6.mjs <tree>; node .../check-iva6-B/w6b.mjs <tree>; ROOT=<tree>/ node --test .../check-iva6-B/e6.test.mjs"
+  },
+  {
+   "kind": "his own base and IVA lost (null where HEAD writes them): given again at a typo total, they become read.last of the typo total; back at the right total (f) misses and the (c) gate empties them",
+   "where": "site/assistant/invoices.js settleRead + ivaFor (f)/(c) + totalByHand (a draft base + IVA that make the new total are kept only when given in this very message)",
+   "input": "H4: photo 'Agua invoice 121, base 100, IVA 21' -> 'the base was 110, not 100' -> 121 tapped -> 'and the IVA was 11' (121/110/11) -> 'the total was 125' (card empties base and IVA) -> 'base 110 and IVA 11, as I said' (125/110/11) -> 'sorry, the total was 121' (or 121 in the card's Total) -> Confirm. H1: 'the base was 110 and the IVA 11' -> 125 -> 'and yes, the IVA was 11' -> 'sorry, the total was 121'.",
+   "happened": "written 12100/null/null/null, export ;\"\";\"\";\"121,00\"; HEAD writes 12100/11000/1100/2100, export 110,00;11,00;121,00. Both modes, chat and card.",
+   "should": "his base 110 + IVA 11, which make 121. Sketch: in totalByHand, when the draft's own base and IVA make the new total, they stay (fixes H4; H1 still needs the older figures or a question).",
+   "script": "node .../check-iva6-B/w6c.mjs <tree> (H1); node .../check-iva6-B/w6d.mjs <tree> (H4); ROOT=<tree>/ node --test .../check-iva6-B/e6b.test.mjs"
+  }
+ ],
+ "minor": [
+  "p6 T1: IVA 31, question, 'no wait, IVA 21 is right' (dropped by the re-ask path, as on HEAD), then 121 writes 121/100/31 flagged; same as HEAD (round 5 had 121/100/21).",
+  "The new iva-turn-e2e (f) rows and the (b) Q2 S1 rows pass on HEAD (HEAD was right there); they fail on round 5. Not marked GUARD.",
+  "Still as live: a base and IVA corrected at the same total keep the old rate beside them (tests assert 'IVA 21% 11,00', 'IVA 21% 31,00').",
+  "Null by design, not wrong: base changed then the total as read (N2/X1/X7 -> 121/null/null), a third total and then the offered one (N10)."
+ ],
+ "checked": "see StructuredOutput"
+}

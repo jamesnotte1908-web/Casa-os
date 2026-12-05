@@ -1,16 +1,18 @@
 // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
-import { html } from './h.js?v7e0ww3chk';
+import { html } from './h.js?v2n1h248xp';
 import { useState, useEffect } from 'preact/hooks';
-import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS, stayMoney } from './lib.js?v7e0ww3chk';
-import { shrinkImage } from './ai.js?v7e0ww3chk';
-import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?v7e0ww3chk';
+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS, stayMoney } from './lib.js?v2n1h248xp';
+import { shrinkImage } from './ai.js?v2n1h248xp';
+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?v2n1h248xp';
 // the ONE test for "those nights are taken" and its question (forms.js uses this file too; each only calls the other from inside a function, so the order of loading does not matter)
-import { clashesFor, ClashSheet } from './forms.js?v7e0ww3chk';
-import { t } from './i18n.js?v7e0ww3chk';
-import * as db from './db.js?v7e0ww3chk';
-import { DepositSection } from './deposit-ui.js?v7e0ww3chk';
-import { depositsOn } from './deposits.js?v7e0ww3chk';
+import { clashesFor, ClashSheet } from './forms.js?v2n1h248xp';
+import { t } from './i18n.js?v2n1h248xp';
+import * as db from './db.js?v2n1h248xp';
+import { DepositSection } from './deposit-ui.js?v2n1h248xp';
+import { depositsOn } from './deposits.js?v2n1h248xp';
 import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
+// a payment line read as the sums read it: the sheet opens with a line whose amount or day cannot be read
+import { lineOf } from './assistant/totals.js';
 const plainErr = e => db.plainError(e);
 const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
 
@@ -189,7 +191,8 @@ export function StayOps({ S, id, onClose, open, toast }) {
   const done = x => upd('stay_tasks', x.id, { status: x.status === 'completed' ? 'pending' : 'completed' });
   const flag = x => upd('stay_tasks', x.id, { status: x.status === 'problem' ? 'pending' : 'problem' });
   const lines = b.payments || [];
-  const received = lines.filter(p => p.received).reduce((n, p) => n + (p.amount || 0), 0);
+  // money received: the lines with a real day, as every sum counts them (lib.js stayMoney), never "€NaN"
+  const received = stayMoney(b, S.guest_services).received;
   const exPrice = (b.extras || []).reduce((n, x) => n + (x.price || 0), 0) + bd.services.reduce((n, s) => n + (s.price_cents || 0), 0);
   const exCost = (b.extras || []).reduce((n, x) => n + (x.cost || 0), 0) + bd.services.reduce((n, s) => n + (s.cost_cents || 0), 0);
   // what this stay has left to bring him: rent - the agency's commission + extras charged - received, never below zero,
@@ -241,7 +244,7 @@ export function StayOps({ S, id, onClose, open, toast }) {
   const uncovered = Math.max(0, (b.rent_cents || 0) - lines.reduce((n, p) => n + (p.amount || 0), 0));
   const newPay = () => { setAdding('payment'); setForm({ id: null, label: lines.length ? 'Balance' : 'Deposit', amount: uncovered ? String(uncovered / 100) : '', due: '', got: false, received: T }); };
   // got: what a tap on the tick asks for (the other state than the saved one); without it the line opens as it is saved
-  const editPay = (p, got) => { setAdding('payment'); setForm({ id: p.id, label: p.label, amount: String((p.amount || 0) / 100), due: p.due || '', got: got === undefined ? !!p.received : got, received: String(p.received || T).slice(0, 10) }); };
+  const editPay = (p, got) => { const L = lineOf(p); setAdding('payment'); setForm({ id: p.id, label: p.label, amount: String((L.amount || 0) / 100), due: L.due || '', got: got === undefined ? !!p.received : got, received: L.received || T }); };
   async function save() {
     try {
       if (adding === 'payment') {
@@ -294,7 +297,7 @@ export function StayOps({ S, id, onClose, open, toast }) {
       <${Sec} title=${t('Money')} action=${owed > 0 ? html`<span class="warn" style="font-size:13px;">${fmt(owed)} ${owedWords}</span>` : b.status === 'cancelled' ? null : !b.friend && !b.rent_cents ? html`<span class="muted" style="font-size:13px;">${t('No rent set yet')}</span>` : html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${b.friend ? t('Friends — no rent') : t('Paid in full')}</span>`}>
         ${b.friend ? null : html`<${Money} k=${t('Rent')} v=${fmt(b.rent_cents)} /><${Money} k=${t('Agency commission') + (b.commission_bps ? ' (' + b.commission_bps / 100 + '%)' : '')} v=${'−' + fmt(b.commission_cents)} />${exPrice ? html`<${Money} k=${t('Extras & services charged')} v=${fmt(exPrice)} />` : null}${exCost ? html`<${Money} k=${t('Extras & services cost')} v=${'−' + fmt(exCost)} />` : null}<${Money} k=${t('Net to you')} v=${fmt(b.rent_cents - b.commission_cents + exPrice - exCost)} strong />${depositsOn(S.bookings) ? null : html`<${Money} k=${t('Security deposit')} v=${b.deposit_cents ? fmt(b.deposit_cents) : t('none')} />`}`}
         ${!b.friend ? html`<div style="margin-top:10px;border-top:1px solid #F0EBE2;padding-top:8px;"><div style="display:flex;justify-content:space-between;align-items:center;"><span class="label">${t('Payments')} · ${fmt(received)} / ${fmt(b.rent_cents)}</span>${S.canWrite && html`<button class="small" style="flex:0 0 auto;white-space:nowrap;" onClick=${newPay}>+ ${t('Payment')}</button>`}</div>
-          ${lines.map(p => html`<div key=${p.id} class="row" style="padding:7px 0;align-items:center;"><button class="tick" aria-label="Received" onClick=${() => S.canWrite && editPay(p, !p.received)} style=${'width:30px;height:30px;flex-shrink:0;border-radius:9px;border:1.5px solid ' + (p.received ? '#4E6E5D' : '#C9C0B2') + ';background:' + (p.received ? '#4E6E5D' : '#FFFDF9') + ';color:#FBF8F2;font-size:16px;font-weight:800;padding:0;'}>${p.received ? '✓' : ''}</button><div class="grow" style=${'min-width:0;' + (S.canWrite ? 'cursor:pointer;' : '')} onClick=${() => S.canWrite && editPay(p)}><div style="font-size:16px;">${p.label}</div><div class=${'muted' + (!p.received && p.due && p.due < T ? ' bad' : '')} style="font-size:13px;">${p.received ? t('Received') + ' ' + fmtDay(p.received) : t('Due') + ' ' + (p.due ? fmtDay(p.due) : '—') + (p.due && p.due < T ? ' · ' + t('overdue') : '')}${S.canWrite ? html` · <u>${t('Edit')}</u>` : null}</div></div><button class="amt" style="border:none;background:none;padding:0;min-height:36px;" onClick=${() => S.canWrite && editPay(p)}>${fmt(p.amount)}</button></div>`)}
+          ${lines.map(p => { const L = lineOf(p); return html`<div key=${p.id} class="row" style="padding:7px 0;align-items:center;"><button class="tick" aria-label="Received" onClick=${() => S.canWrite && editPay(p, !p.received)} style=${'width:30px;height:30px;flex-shrink:0;border-radius:9px;border:1.5px solid ' + (p.received ? '#4E6E5D' : '#C9C0B2') + ';background:' + (p.received ? '#4E6E5D' : '#FFFDF9') + ';color:#FBF8F2;font-size:16px;font-weight:800;padding:0;'}>${p.received ? '✓' : ''}</button><div class="grow" style=${'min-width:0;' + (S.canWrite ? 'cursor:pointer;' : '')} onClick=${() => S.canWrite && editPay(p)}><div style="font-size:16px;">${p.label}</div><div class=${'muted' + (!p.received && L.due && L.due < T ? ' bad' : '')} style="font-size:13px;">${p.received ? t('Received') + ' ' + (L.received ? fmtDay(L.received) : '—') : t('Due') + ' ' + (L.due ? fmtDay(L.due) : '—') + (L.due && L.due < T ? ' · ' + t('overdue') : '')}${L.odd ? html` · <span class="warn" style="font-size:inherit;">${t('check this line')}</span>` : null}${S.canWrite ? html` · <u>${t('Edit')}</u>` : null}</div></div><button class="amt" style="border:none;background:none;padding:0;min-height:36px;" onClick=${() => S.canWrite && editPay(p)}>${fmt(L.amount)}</button></div>`; })}
           ${!lines.length ? html`<p class="muted" style="margin:6px 0 0;font-size:14px;">${t('No payment lines yet. Add a deposit and a balance.')}</p>` : null}</div>` : null}
       <//>
       <${DepositSection} S=${S} b=${b} toast=${toast} />
@@ -331,7 +334,7 @@ export function StayOps({ S, id, onClose, open, toast }) {
         ${adding === 'request' && html`<${Field} label=${t('What did they ask for?')}><input class="input" autoFocus value=${form.text || ''} onInput=${e => set('text', e.target.value)} placeholder="Two extra towels" /><//><${Field} label=${t('Who handles it')}><input class="input" value=${form.assignee || ''} onInput=${e => set('assignee', e.target.value)} placeholder="Marisol" /><//>`}
         ${(adding === 'task-checkin' || adding === 'task-checkout') && html`<${Field} label=${t('Task')}><input class="input" autoFocus value=${form.title || ''} onInput=${e => set('title', e.target.value)} /><//><${Field} label=${t('Who')}><input class="input" value=${form.assignee || ''} onInput=${e => set('assignee', e.target.value)} /><//>`}
         <button class="btn primary" onClick=${save}>${t('Save')}</button>
-        ${adding === 'payment' && form.id ? html`<button class="btn danger" onClick=${() => { const p = lines.find(x => x.id === form.id); if (p) setConfirmDel({ pay: p.id, label: p.label + ' ' + fmt(p.amount), got: p.received ? p.amount : 0 }); }}>${t('Remove this line')}</button>` : null}
+        ${adding === 'payment' && form.id ? html`<button class="btn danger" onClick=${() => { const p = lines.find(x => x.id === form.id); if (p) { const L = lineOf(p); setConfirmDel({ pay: p.id, label: p.label + ' ' + fmt(L.amount), got: L.received ? L.amount : 0 }); } }}>${t('Remove this line')}</button>` : null}
       </div></div></div>`}
     ${profile && html`<${GuestProfile} S=${S} booking=${b} onClose=${() => setProfile(false)} toast=${toast} />`}
     ${confirmDel && html`<${Confirm} title=${t('Remove') + ' “' + confirmDel.label + '”?'} lines=${confirmDel.pay ? [t('This payment line is taken off the stay.')].concat(confirmDel.got ? [t('It was marked as received. Money received goes down by') + ' ' + fmt(confirmDel.got) + '.'] : []) : [t('It is taken off this stay.')]} confirmLabel=${t('Yes, remove it')} danger onClose=${() => setConfirmDel(null)}

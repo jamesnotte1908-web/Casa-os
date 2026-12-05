@@ -1,13 +1,15 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?v7e0ww3chk';
+import { html } from './h.js?v2n1h248xp';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?v7e0ww3chk';
-import { Chips, KpiRows, DateField, fitText } from './ui.js?v7e0ww3chk';
-import { clashesFor, statusWord } from './forms.js?v7e0ww3chk';
-import * as db from './db.js?v7e0ww3chk';
-import { turnoverFor, stayBundle } from './ops.js?v7e0ww3chk';
-import { t, tr } from './i18n.js?v7e0ww3chk';
-import { DepositsCard, DepositAlerts } from './deposit-ui.js?v7e0ww3chk';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?v2n1h248xp';
+import { Chips, KpiRows, DateField, fitText } from './ui.js?v2n1h248xp';
+import { clashesFor, statusWord } from './forms.js?v2n1h248xp';
+import * as db from './db.js?v2n1h248xp';
+import { turnoverFor, stayBundle } from './ops.js?v2n1h248xp';
+import { t, tr } from './i18n.js?v2n1h248xp';
+import { DepositsCard, DepositAlerts } from './deposit-ui.js?v2n1h248xp';
+// a payment line read as the sums read it (Still owed: an amount that is no number, a day that is no day)
+import { lineOf } from './assistant/totals.js';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 
 const live = list => list.filter(x => !x.deleted_at);
@@ -370,7 +372,9 @@ export function Accounts({ S, open, toast, initialFilter }) {
       ${(() => { const rows = []; live(S.bookings).filter(b => b.status !== 'cancelled' && (!hs || b.house_id === hs)).forEach(b => (b.payments || []).forEach(p => { if (p.received && p.received >= r.from && p.received <= r.to) rows.push({ b, p }); })); rows.sort((x, y) => x.p.received < y.p.received ? 1 : -1); return rows.length ? rows.map(({ b, p }) => html`<div class="row" key=${p.id} style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><div class="grow"><div class="t">${b.guest_name} · ${p.label}</div><div class="m">${(houseOf(S, b.house_id) || {}).short_name} · ${fmtDay(p.received)}${p.method ? ' · ' + p.method : ''}</div></div><span class="amt" style="color:#2E4F3E;">+${fmt(p.amount)}</span></div>`) : html`<p class="muted" style="margin:0;">${t('Nothing received in this period.')}</p>`; })()}
     </section>
     <section class="card owed"><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;"><h2 class="eyebrow">Still owed</h2>${owed.total ? html`<span class="amt owed-total">${fmt(owed.total)}</span>` : null}</div>
-      ${owed.stays.length ? owed.stays.map(({ booking: b, owed: left, received: got, lines }) => { const late = lines.some(p => p.due && p.due < T); return html`<div class="row" key=${b.id} style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><div class="grow"><div class="t">${b.guest_name}</div><div class="m">${(houseOf(S, b.house_id) || {}).short_name} · ${fmtDay(b.arrival)} – ${fmtDay(b.departure)}${got ? ' · ' + fmt(got) + ' received' : ''}</div>${lines.map((p, i) => html`<div class="m" key=${p.id || i}>${p.label} ${fmt(p.amount)} · due ${p.due ? fmtDay(p.due) : 'no date'}${p.due && p.due < T ? ' · overdue' : ''}</div>`)}</div><span class=${'amt' + (late ? ' bad' : '')}>${fmt(left)}</span></div>`; }) : html`<p class="muted" style="margin:0;">Nothing outstanding.</p>`}
+      ${/* a line that cannot be read (an amount that is no number, a day that is no day) shows what can be read and "check
+        this line": it counts as the sums count it (lib.js lineOf), never "€NaN" or "due no date" */ null}
+      ${owed.stays.length ? owed.stays.map(({ booking: b, owed: left, received: got, lines }) => { const late = lines.some(p => { const d = lineOf(p).due; return d && d < T; }); return html`<div class="row" key=${b.id} style="cursor:pointer;" onClick=${() => open({ kind: 'booking', id: b.id })}><div class="grow"><div class="t">${b.guest_name}</div><div class="m">${(houseOf(S, b.house_id) || {}).short_name} · ${fmtDay(b.arrival)} – ${fmtDay(b.departure)}${got ? ' · ' + fmt(got) + ' ' + t('received') : ''}</div>${lines.map((p, i) => { const L = lineOf(p); return html`<div class="m" key=${p.id || i}>${L.odd ? html`${p.label}${L.amount !== null ? ' ' + fmt(L.amount) : ''}${L.due ? ' · due ' + fmtDay(L.due) : ''} · <span class="warn" style="font-size:inherit;">${t('check this line')}</span>` : html`${p.label} ${fmt(L.amount)} · due ${L.due ? fmtDay(L.due) : 'no date'}${L.due && L.due < T ? ' · overdue' : ''}`}</div>`; })}</div><span class=${'amt' + (late ? ' bad' : '')}>${fmt(left)}</span></div>`; }) : html`<p class="muted" style="margin:0;">Nothing outstanding.</p>`}
     </section>
     <${DepositsCard} S=${S} open=${open} />
     <section class="card"><h2 class="eyebrow">Needs review</h2>

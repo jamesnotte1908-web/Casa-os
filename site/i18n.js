@@ -132,3 +132,7 @@ export function startAutoTranslate(root) {
 // the sheet of an agency stay: what is left is money still to come to him (fix "agencynet", James's decision of 5 December 2026; existing entries win)
 D.fr = Object.assign({ "still to come": "encore à recevoir" }, D.fr);
 D.es = Object.assign({ "still to come": "aún por recibir" }, D.es);
+// Accounts > Still owed and the stay's sheets: a payment line whose amount or day cannot be read (owedplus, James's
+// decision 31 follow-up, 5 December 2026; existing entries win)
+D.fr = Object.assign({ "check this line": "ligne à vérifier" }, D.fr);
+D.es = Object.assign({ "check this line": "revisa esta línea" }, D.es);

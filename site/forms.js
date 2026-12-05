@@ -1,20 +1,22 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?v7e0ww3chk';
-import { DefaultTasksSettings } from './ops.js?v7e0ww3chk';
+import { html } from './h.js?v2n1h248xp';
+import { DefaultTasksSettings } from './ops.js?v2n1h248xp';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney } from './lib.js?v7e0ww3chk';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v7e0ww3chk';
-import { t, getLang, setLang } from './i18n.js?v7e0ww3chk';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v7e0ww3chk';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney } from './lib.js?v2n1h248xp';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v2n1h248xp';
+import { t, getLang, setLang } from './i18n.js?v2n1h248xp';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v2n1h248xp';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?v7e0ww3chk';
-import * as db from './db.js?v7e0ww3chk';
-import { DepositSection } from './deposit-ui.js?v7e0ww3chk';
-import { depositsOn } from './deposits.js?v7e0ww3chk';
+import { applyTheme } from './theme.js?v2n1h248xp';
+import * as db from './db.js?v2n1h248xp';
+import { DepositSection } from './deposit-ui.js?v2n1h248xp';
+import { depositsOn } from './deposits.js?v2n1h248xp';
 // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
 import { markLineReceived } from './assistant/payments.js';
-import { runningVersion } from './update.js?v7e0ww3chk';
-import { shrinkImage } from './ai.js?v7e0ww3chk';
+// a payment line read as the sums read it: the stay's sheet opens with a line whose amount or day cannot be read
+import { lineOf } from './assistant/totals.js';
+import { runningVersion } from './update.js?v2n1h248xp';
+import { shrinkImage } from './ai.js?v2n1h248xp';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -294,7 +296,9 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
   if (!b) return null;
   const h = S.houses.find(x => x.id === b.house_id) || {};
   const ag = S.agencies.find(x => x.id === b.agency_id);
-  const received = (b.payments || []).filter(p => p.received).reduce((n, p) => n + (p.amount || 0), 0);
+  // money received: the lines with a real day, as every sum counts them (lib.js stayMoney); a line whose amount or day
+  // cannot be read showed "€NaN" here, and its day stopped the sheet opening
+  const received = stayMoney(b, S.guest_services).received;
   // What the guest is charged on top of the rent, and what that costs the owner: the extras written on the stay AND the
   // services added to it in Operations that are not cancelled. The same sum as the stay's sheet in Operations (ops.js,
   // StaySheet) and as the database's totals (sql/migrations/040_totals.sql). This sheet used to leave the services out,
@@ -357,7 +361,7 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
       </section>
       <section class="card"><h3 class="eyebrow" style="margin-bottom:4px;">${t('Payments')}</h3>
         <p class="muted" style="margin:0 0 8px;">${fmt(received)} / ${fmt(b.rent_cents)} ${t('received')}</p>
-        ${(b.payments || []).map(p => html`<div key=${p.id}><div class="row"><div class="grow"><div class="t">${p.label}</div><div class=${'m' + (!p.received && p.due && p.due < today() ? ' bad' : '')} style=${!p.received && p.due && p.due < today() ? 'font-weight:700;' : ''}>${p.received ? t('Received') + ' ' + fmtDay(p.received) : t('Due') + ' ' + (p.due ? fmtDay(p.due) : '—') + (p.due && p.due < today() ? ' · ' + t('overdue') : '')}</div>${S.canWrite && html`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"><button class="small" onClick=${() => togglePay(p)}>${p.received ? 'Mark as not received' : 'Mark as received'}</button><button class="small" onClick=${() => setPay(pay && pay.id === p.id ? null : { id: p.id, amount: String((p.amount || 0) / 100), due: p.due || '' })}>${t('Edit')}</button></div>`}</div><span class="amt">${fmt(p.amount)}</span></div>${pay && pay.id === p.id ? payBox() : null}${got && got.id === p.id ? html`<div class="card" style="padding:12px;margin-top:10px;"><${Field} label=${t('Received on')}><${DateField} past value=${got.on} onChange=${x => setGot(y => Object.assign({}, y, { on: x }))} /><//><div style="display:flex;gap:8px;margin-top:10px;"><button class="btn primary" style="flex:1;min-height:46px;" onClick=${markReceived}>${t('Save')}</button><button class="btn soft" style="min-height:46px;" onClick=${() => setGot(null)}>${t('Cancel')}</button></div></div>` : null}</div>`)}
+        ${(b.payments || []).map(p => { const L = lineOf(p), late = !p.received && L.due && L.due < today(); return html`<div key=${p.id}><div class="row"><div class="grow"><div class="t">${p.label}</div><div class=${'m' + (late ? ' bad' : '')} style=${late ? 'font-weight:700;' : ''}>${p.received ? t('Received') + ' ' + (L.received ? fmtDay(L.received) : '—') : t('Due') + ' ' + (L.due ? fmtDay(L.due) : '—') + (late ? ' · ' + t('overdue') : '')}${L.odd ? html` · <span class="warn" style="font-size:inherit;">${t('check this line')}</span>` : null}</div>${S.canWrite && html`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"><button class="small" onClick=${() => togglePay(p)}>${p.received ? 'Mark as not received' : 'Mark as received'}</button><button class="small" onClick=${() => setPay(pay && pay.id === p.id ? null : { id: p.id, amount: String((L.amount || 0) / 100), due: L.due || '' })}>${t('Edit')}</button></div>`}</div><span class="amt">${fmt(L.amount)}</span></div>${pay && pay.id === p.id ? payBox() : null}${got && got.id === p.id ? html`<div class="card" style="padding:12px;margin-top:10px;"><${Field} label=${t('Received on')}><${DateField} past value=${got.on} onChange=${x => setGot(y => Object.assign({}, y, { on: x }))} /><//><div style="display:flex;gap:8px;margin-top:10px;"><button class="btn primary" style="flex:1;min-height:46px;" onClick=${markReceived}>${t('Save')}</button><button class="btn soft" style="min-height:46px;" onClick=${() => setGot(null)}>${t('Cancel')}</button></div></div>` : null}</div>`; })}
         ${pay && !pay.id ? payBox() : null}
         ${S.canWrite && !b.friend && !(pay && !pay.id) && html`<button class="small" style="margin-top:10px;" onClick=${addPayment}>Add a payment line</button>`}
         ${depositsOn(S.bookings) ? null : html`<p class="muted" style="margin:10px 0 0;">Security deposit: ${b.deposit_cents ? fmt(b.deposit_cents) : 'none'}</p>`}
@@ -373,8 +377,8 @@ export function BookingDetail({ S, id, onClose, onEdit, onOps, toast }) {
       note=${t('Nothing is wiped. You can put it back from Settings.')}
       onConfirm=${async () => { await db.softDelete('bookings', b.id); toast(t('Removed. You can put it back from Settings.')); onClose(); }} />`}
     ${drop && html`<${Confirm} title=${t('Remove this payment line?')} danger confirmLabel="Yes, remove it" onClose=${() => setDrop(null)}
-      lines=${[drop.label + ' · ' + fmt(drop.amount)]}
-      note=${drop.received ? t('It is marked as received. Removing it takes that amount off the money received.') : null}
+      lines=${[drop.label + ' · ' + fmt(lineOf(drop).amount)]}
+      note=${lineOf(drop).received ? t('It is marked as received. Removing it takes that amount off the money received.') : null}
       onConfirm=${() => removePay(drop)} />`}
   <//>`;
 }

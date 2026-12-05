@@ -1,14 +1,14 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?v7e0ww3chk';
+import { html } from './h.js?v2n1h248xp';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?v7e0ww3chk';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v7e0ww3chk';
-import { clashesFor, ClashSheet } from './forms.js?v7e0ww3chk';
-import * as db from './db.js?v7e0ww3chk';
-import * as ai from './ai.js?v7e0ww3chk';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v7e0ww3chk';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v7e0ww3chk';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v7e0ww3chk';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?v2n1h248xp';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v2n1h248xp';
+import { clashesFor, ClashSheet } from './forms.js?v2n1h248xp';
+import * as db from './db.js?v2n1h248xp';
+import * as ai from './ai.js?v2n1h248xp';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v2n1h248xp';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v2n1h248xp';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v2n1h248xp';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
@@ -49,7 +49,8 @@ function context(S) {
     ops: S.bookings.filter(b => !b.deleted_at && b.source !== 'income' && b.status !== 'cancelled' && b.departure >= today()).slice(0, 12).map(b => { const bd = stayBundle(S, b); const tv = turnoverFor(S, b); return { booking_id: b.id, guest: b.guest_name, checkin_pending: bd.checkin.filter(x => x.status !== 'completed').map(x => x.title), checkout_pending: bd.checkout.filter(x => x.status !== 'completed').map(x => x.title), problems: bd.tasks.filter(x => x.status === 'problem').map(x => x.title), services: bd.services.map(s => ({ id: s.id, name: s.name, date: s.date, time: s.time, status: s.status })), events: bd.events.map(e => ({ id: e.id, name: e.name, date: e.date, time: e.start_time })), open_requests: bd.requests.filter(r => r.status !== 'completed').map(r => ({ id: r.id, text: r.text, status: r.status })), turnover_hours: tv && tv.hours !== null ? tv.hours : null }; }),
     // the expenses of the last 120 days with their invoice numbers: an invoice photographed twice is found (inv4)
     expenses: S.expenses.filter(e => !e.deleted_at && (e.date || '') >= addDays(today(), -120)).sort((a, b) => (a.date || '') < (b.date || '') ? 1 : (a.date || '') > (b.date || '') ? -1 : 0).slice(0, 150).map(e => ({ id: e.id, vendor: e.vendor, amount: e.gross_cents / 100, date: e.date, invoice: e.invoice_number || null, house: (S.houses.find(h => h.id === e.house_id) || {}).short_name || null })),
-    money_summary: moneySummary(S.bookings, S.expenses, S.houses, today(), S.guest_services)
+    // with one villa chosen on screen, "still owed" answers for that villa, as Accounts does
+    money_summary: moneySummary(S.bookings, S.expenses, S.houses, today(), S.guest_services, S.activeHouse === 'all' ? null : S.activeHouse)
   };
 }
 

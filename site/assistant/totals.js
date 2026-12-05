@@ -15,10 +15,23 @@
 export const INCOME_STATUS = ['confirmed', 'in_stay', 'completed'];
 
 // a line's amount as the database reads it (casa_cents): a whole number of cents, anything unreadable is 0
-const cents = v => { const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN; return Number.isFinite(n) ? Math.round(n) : 0; };
+const readCents = v => { const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN; return Number.isFinite(n) ? Math.round(n) : null; };
+const cents = v => { const c = readCents(v); return c === null ? 0 : c; };
 // a line counts as received when it carries a real day (casa_date): "not-a-date" is not received
 const isDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) && !Number.isNaN(Date.parse(v.slice(0, 10) + 'T00:00:00Z'));
 const listOf = v => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object');
+
+// One payment line as the sums below read it, for a screen to show. amount: whole cents, or null when no number can be
+// read (it then counts as 0); received, due: the day (YYYY-MM-DD) or null (a line counts as received only with a real
+// day). odd: something is written on the line that cannot be read (an amount that is no number, a day that is no day):
+// the screen says "check this line" instead of "€NaN" or "due no date", and the stay's sheet opens (James, 5 December).
+export function lineOf(p) {
+  const x = p && typeof p === 'object' ? p : {};
+  const written = v => v !== null && v !== undefined && v !== '' && v !== false;
+  const amount = readCents(x.amount), day = v => (isDay(v) ? v.slice(0, 10) : null);
+  return { amount, received: day(x.received), due: day(x.due),
+    odd: (written(x.amount) && amount === null) || (written(x.received) && !isDay(x.received)) || (written(x.due) && !isDay(x.due)) };
+}
 
 // What the guest is charged on top of the rent, and what it costs the owner: the extras written on the stay and the
 // services added to it that are not cancelled (the database's v_extras).

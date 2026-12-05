@@ -72,14 +72,17 @@ export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'x' + Math.r
 // ---- money figures, one place ----
 // A stay counts as income booked once it is confirmed, in stay or completed. Friends never count. The figures of Today,
 // Calendar and Accounts, and what a stay has left to pay, follow the database's rules (migration 040): assistant/totals.js.
-import { INCOME_STATUS, moneyFigures, stayMoney, owedStays } from './assistant/totals.js';
-export { INCOME_STATUS, moneyFigures, stayMoney, owedStays };
+import { INCOME_STATUS, moneyFigures, stayMoney, owedStays, lineOf } from './assistant/totals.js';
+export { INCOME_STATUS, moneyFigures, stayMoney, owedStays, lineOf };
 // What the old assistant is told about money, in euros: the same figures as Accounts, for this month, this year and
 // all time, and per villa. It used to be told only the rent of confirmed stays, and even that was lost on the way, so
 // "what did I make this year" was answered with "no recorded revenue" while Accounts showed money received.
 // still_owed is the card "Still owed" on Accounts, worked out the same way (services: the stays' services, whose price is
 // charged to the guest). It used to be the payment lines not yet ticked, so a confirmed stay with no lines owed nothing.
-export function moneySummary(bookings, expenses, houses, T, services) {
+// houseId: the villa chosen on screen (null: all villas). still_owed then answers for that villa, as the card does, and
+// all_villas says every villa together. by_villa: each villa's own (owedStays of that villa), so "what does Sa Punta
+// still owe?" has its answer worked out by code (James, 5 December 2026).
+export function moneySummary(bookings, expenses, houses, T, services, houseId) {
   const eur = c => Math.round(c) / 100;
   const of = (period, houseId) => { const r = periodRange(period, T); const f = moneyFigures(bookings, expenses, r.from, r.to, houseId); return { period: r.label, income_booked: eur(f.revenue), money_received: eur(f.received), commission: eur(f.comm), expenses: eur(f.exp), net: eur(f.net) }; };
   const y = periodRange('year', T);
@@ -87,12 +90,15 @@ export function moneySummary(bookings, expenses, houses, T, services) {
   const byVilla = {}; (houses || []).forEach(h => { const f = of('year', h.id); byVilla[h.short_name || h.name] = { income_booked: f.income_booked, money_received: f.money_received, expenses: f.expenses }; });
   const notConfirmed = liveB.filter(b => !INCOME_STATUS.includes(b.status) || b.friend).map(b => ({ guest: b.guest_name, status: b.friend ? 'friends' : b.status, received: eur((b.payments || []).filter(p => p.received && p.received >= y.from && p.received <= y.to).reduce((n, p) => n + (p.amount || 0), 0)) })).filter(x => x.received > 0);
   const byCat = {}; liveE.filter(e => e.date >= y.from && e.date <= y.to).forEach(e => { byCat[e.category] = eur(((byCat[e.category] || 0) * 100) + (e.gross_cents || 0)); });
-  const owed = owedStays(bookings, services, null);
   const villa = id => { const h = (houses || []).find(x => x.id === id); return h ? h.short_name || h.name : null; };
+  const chosen = houseId && villa(houseId) ? houseId : null;
+  const owed = owedStays(bookings, services, chosen), all = chosen ? owedStays(bookings, services, null) : owed;
   // (short: the Worker keeps its prompt within a budget, and a long list here pushed stays out of it)
-  const still_owed = { how_to_read: 'As Accounts > Still owed: what should still reach him from confirmed or finished stays, any dates: rent - agency commission + extras - received, never below 0 (an agency pays him the rent less its commission; what it keeps is owed by nobody). Options, cancelled, friends and security deposits are not in it. total is all of them: say total, never add up.',
-    total: eur(owed.total), stays_owing: owed.stays.length,
-    biggest: owed.stays.slice(0, 5).map(s => ({ guest: s.booking.guest_name, villa: villa(s.booking.house_id), arrival: s.booking.arrival, owed: eur(s.owed) })) };
+  const still_owed = { how_to_read: (chosen ? 'As Accounts > Still owed for ' + villa(chosen) + ', the villa open on screen: ' : 'As Accounts > Still owed: ') + 'what should reach him from confirmed or finished stays, any dates: rent - agency commission + extras - received, never below 0. Not in: options, cancelled, friends, security deposits. total is all of them: say total, never add up.' + (chosen ? ' all_villas: every villa together.' : '') + ' by_villa: each villa on its own.',
+    ...(chosen ? { villa: villa(chosen) } : {}), total: eur(owed.total), stays_owing: owed.stays.length,
+    biggest: owed.stays.slice(0, 5).map(s => ({ guest: s.booking.guest_name, ...(chosen ? {} : { villa: villa(s.booking.house_id) }), arrival: s.booking.arrival, owed: eur(s.owed) })),
+    ...(chosen ? { all_villas: { total: eur(all.total), stays_owing: all.stays.length } } : {}),
+    by_villa: (houses || []).map(h => { const o = owedStays(bookings, services, h.id); return { villa: villa(h.id), total: eur(o.total), stays_owing: o.stays.length }; }) };
   return { how_to_read: 'Worked out by the app from the records. income_booked is the rent of CONFIRMED stays by arrival date; a tentative stay (option) is not in it. Money received that belongs to no stay counts in income_booked on the day it came in. money_received is what was actually paid in the period, also on stays that are still tentative. net is income_booked minus commission minus expenses.',
     this_month: of('this_month', null), this_year: of('year', null), all_time: of('all', null), by_villa_this_year: byVilla, received_this_year_on_stays_not_confirmed: notConfirmed,
     expenses_by_category_this_year: byCat, still_owed };

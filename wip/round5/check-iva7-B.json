@@ -1,0 +1,41 @@
+{
+  "step": "final: full npm test 2594 pass 0 fail 4 todo; smoke:layout all passed; wrangler dry-run ok; records DB tests (db.test, db4.test) pass on 5603; records fuzz 14.9M rows 0 differences vs r6; earlier blocking scripts give his figures",
+  "verdict": "fix_needed",
+  "blocking": [
+    {
+      "kind": "figure taken back is written / his figures lost (root A)",
+      "input": "Typed or photo 121 / base 100 / IVA 21; 'the base was 110 and the IVA 11'; 'the total was 125' (or card Total 125, with or without reload); 'forget all that, everything as printed on the invoice' (model gives 121/100/21/21); Confirm",
+      "happened": "Round 7 writes 12100/11000/1100/2100 (export 110,00;11,00;121,00) in both model modes and in Chromium with a reload; Z9 ('the base was 110' then 'forget all that, everything as printed') writes 12100/null/null/null with card 'Left empty: 110 and 21 make 131'; worker T131 R10BV ASP writes 121/110/11/10; R10 B110 ASP writes 121/null/null/10",
+      "should": "12100/10000/2100/2100 as HEAD writes: the invoice as printed, which he restored; never the 110 + 11 he took back",
+      "where": "site/assistant/invoices.js figuresTurn: makes requires !moved, and otherwise only figures his words carry (said via centsIn) are taken; 'as printed' carries no figure, so the model's printed base/IVA are dropped and the held 110/11 (or null) stays",
+      "script": "check-iva7-B/scripts/e7.test.mjs (Z3, Z3b), check-iva7-B/scripts/e7c.test.mjs (Z8, Z9), check-iva7-B/scripts/b7browser.mjs (Z3card), check-iva7-B/scripts/b7.mjs"
+    },
+    {
+      "kind": "rate taken back is written (root B)",
+      "input": "'the IVA was at 10%: base 110 and IVA 11' then 'sorry, the rate is 21% after all' (model vat_pct 21); also 'the IVA was 10%' then 'sorry, the rate is 21%, as printed' then 'the total was 131 actually' or card Total 131; also 'no, 21%, base 100 and 21 as printed' then 'the total was 140'",
+      "happened": "Z10 writes 12100/11000/1100/1000 and the card still shows IVA 10%; Z1/Z1card write 13100/null/null/1000; Z7 writes 14000/null/null/1000",
+      "should": "rate 21 (what he said last), as HEAD writes",
+      "where": "site/assistant-core.js finalize rateNow uses rateSaid, which needs a tax word next to the percent, so rate_said keeps 10; site/assistant/invoices.js figuresTurn adopts the model's rate only if rateFits(held.net, held.vat), and figuresFor puts rate_said in the null branch",
+      "script": "check-iva7-B/scripts/e7c.test.mjs (Z10), check-iva7-B/scripts/e7.test.mjs (Z1, Z1card, Z7)"
+    },
+    {
+      "kind": "null where his figures fit (root C)",
+      "input": "Photo 121, IVA 21 at 21%, no base; 'the IVA was 11' (model vat 11, vat_pct 10)",
+      "happened": "Round 7 writes 121/null/null/null; card says 'Left empty: they do not fit this total'",
+      "should": "121/null/11/10 as HEAD worker writes: IVA 11 at 10% fits 121 under figuresFit (round((121-11)*10/100) = 11); the total never changed",
+      "where": "site/assistant/invoices.js figuresTurn: rateFits needs a held base, so the model's fitting 10% is not adopted for an IVA alone, and figuresFor then empties both",
+      "script": "check-iva7-B/scripts/e7.test.mjs (Z4b)"
+    }
+  ],
+  "minor": [
+    "Pre-existing on live: typed base/IVA corrections are swallowed while 'Is the total X?' is open; round 7 asks at other moments, so e.g. T125 BV11 BV21 T121 writes 121/110/11/null (HEAD 121/100/21/21); about 49 other sequences now write null where HEAD wrote inconsistent figures",
+    "Inconsistent printed invoice 130/100/21 confirmed at 130 keeps base + IVA != total (same on HEAD and r6; intended by the 'as read' clause)",
+    "After the one question, later mismatches get no question; left empty with card notice (HEAD also asked once)",
+    "C3: he restates figures that do not fit the typo total: no question now, card notice shown (HEAD and r6 asked)",
+    "Z4, Z4c, Z5: his figure with no fitting rate is left empty; matches intended null",
+    "Z6: rate from first message used at a non-fitting total after the model implied 10% (borderline)",
+    "Rates in words ('ten percent VAT') not recognized",
+    "UN flag gone while the question is asked"
+  ],
+  "checked": "patch applied 3way + stamp; all earlier blocking scripts rounds 2-6; worker /ai/intake with model played (complete and changed); happy-dom screens and Chromium with reload; 3- and 4-message exploration both modes, photo and typed, vs HEAD; records fuzz 14.9M rows; local Postgres DB tests; full npm test 2594 pass; smoke:layout; wrangler dry-run"
+}

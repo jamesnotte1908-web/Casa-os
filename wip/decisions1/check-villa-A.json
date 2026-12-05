@@ -1,0 +1,22 @@
+{
+  "verdict": "fix_needed",
+  "blocking": [
+    {
+      "kind": "figure that changes that should not",
+      "input": "Three villas plus Can Vell (fixtures-villas + check-villa-A/harness.mjs). After 008 (schema 8 and 60) Can Vell is closed on 4 Dec 2026; it had stays in Jul 2026 and Nov/Dec 2026 but none in Aug 2026. Calendar, All villas, August 2026.",
+      "happened": "The All villas line reads '14 of 93 nights booked' (HEAD with the same rows: '14 of 124'). The same in every past month in which the closed villa had no stay (Sep 2025-Jun 2026: 120->90, 124->93, 112->84). Calendar hides the closed villa in such months, and cap = sum of daysIn over the villas shown, so the nights it had open in those months leave the past total.",
+      "should": "Closing a villa must not change a past month's figures (decision 19: kept in every past total). The villa was open in Aug 2026; the line should stay '14 of 124'. Only the euro line is unchanged (rev comes from monthBk).",
+      "where": "site/screens.js Calendar: const houses = all ? S.houses.filter(h => !isClosed(h) || villaMonth(S, h.id, month).monthBk.length) : ...; cap = figs.reduce(... f.daysIn). Fix: keep a closed villa in All villas (and in cap/occ) for every month that starts before its closed_at, and leave it out after that only when it has no stay that month.",
+      "script": "node check-villa-A/harness.mjs <root> s8closed out.json; node check-villa-A/cmp.mjs head-s8closed.json fix-s8closed.json"
+    }
+  ],
+  "minor": [
+    "New assistant (only after 052 and the assistant_v2 switch, not live): propose_payment with a payer and no target_id, where the owner names a closed villa ('The Garcias paid another 500 for their July stay at Can Roca'), is REJECTED with 'Can Roca is closed... tell him he can reopen it' before find_stays runs (worker/src/propose.js payment(): villaFor() is called before assistant_find_stays, and villaFor refuses on closedNamed). So the model tells him to reopen the villa to record a late payment on an old stay, which the decision and 008's own comment allow. With target_id it works. Checked on the chat stack. Nothing is written wrongly.",
+    "Same cause in villaFor: in a villa chat, a passing mention of the closed villa's name ('same cleaner as at Can Vell, 300 for the pool here') refuses the expense, because closedNamed is checked before ctx.chatVilla.",
+    "A closed villa has no pill, so its own Accounts view (its Net, expenses and per-villa export) and its old villa-chat messages can no longer be opened from the screens. Its money is still in All villas, Income by villa, the all-villas export and the Calendar.",
+    "Old chat, after 008: money with no stay can still be put on a closed villa's card. At Confirm the database refuses ('this villa is closed...'), the error shows and nothing is written.",
+    "Reopen writes on one tap, with no question (it can be undone, and no money is involved).",
+    "The fixer's line 'No sum or rule of calculation changed' is wrong about the Calendar occupancy sum (see blocking). Its other claims check out."
+  ],
+  "checked": "see final StructuredOutput"
+}

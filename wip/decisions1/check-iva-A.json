@@ -1,0 +1,17 @@
+{"step":"done",
+ "verdict":"fix_needed",
+ "blocking":[
+  {"kind":"figure wrong under decision (4/24); not a regression, same on live",
+   "input":"Old chat on live (/ai/intake): an invoice read as total 130, base 100, IVA 21. The app asks 'The base of 100 EUR and the IVA of 21 EUR make 121 EUR, not 130 EUR. Is the total 121 EUR?' (buttons 121 / 130). The owner types his own total, 125.",
+   "happened":"The card holds total 125, base 100, IVA 21 at 21% (HEAD and the fix give the same result). Confirm writes them (site/chat.js create_expense insert), and the accountant's file shows Base 100,00 / IVA 21,00 / Total 125,00.",
+   "should":"(4/24) A total corrected by hand empties base, IVA and rate (null) unless they make the new total. The fix's own PROGRESS line says this holds for every typed correction.",
+   "where":"site/assistant-core.js finalize: ivaKept(c100(d.amount), ...) reads d.amount = null as 'no total before (the app was asking for it)'. But ivaAsk (inv5) set amount to null itself, over the 130 it read, before asking. A typed answer that is neither option keeps the old base and IVA.",
+   "script":"node /tmp/claude-0/-home-user-Casa-os/f579bdef-3540-5809-afa5-fa360294907f/scratchpad/dec1/check-iva-A/scen2.mjs <treeRoot>"}
+ ],
+ "minor":[
+  "Not in the fixer's list of changes: after a typed correction of an open expense card ('the total was 130, not 121'), the old chat used to ask the inv5 question 'base 100 and IVA 21 make 121, not 130: is the total 121?'. It no longer asks: it takes his figure and empties base and IVA. This matches (4/24), and the card still needs Confirm.",
+  "A typed correction that also gives the rate ('the total was 130, IVA 21%') empties the rate he just gave too (vat_pct null), because the rate matches the old one and does not count as new.",
+  "The same on live, and the decision is unclear here: a reading with base and IVA but no total makes the app ask 'How much was it?'. The total he types is kept beside a base and IVA that do not make it. This is not a correction.",
+  "New strings have no fr/es translations: 'The base and IVA read for {x} will be left empty.', the card row 'Base and IVA' / 'Left empty: they were read for ...', and the Undo field names 'Base', 'IVA', 'IVA rate'."
+ ],
+ "checked":"see StructuredOutput"}

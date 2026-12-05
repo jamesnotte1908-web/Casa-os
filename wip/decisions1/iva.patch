@@ -1,0 +1,561 @@
+diff --git a/PROGRESS.md b/PROGRESS.md
+index d309722..a479b53 100644
+--- a/PROGRESS.md
++++ b/PROGRESS.md
+@@ -356,3 +356,4 @@ and refuses what `claude-sonnet-5-5` refuses. It proves the code. It does not pr
+   - Part of a security deposit kept for damage: stays separate, as today. Not income, not in Net; shown on its own.
+   - The four smaller ones, defaults taken: (4/24) when an invoice total is corrected by hand, base and IVA are cleared instead of kept; (19) a villa is closed instead of deleted, so past years keep its income (needs a migration; James runs it); (33) the commission stays a percentage, and an amount agreed by hand is kept as recorded; (29, 30) money received with no stay or on an option is counted the same on Today, Calendar and Accounts, by the rule of migration 040.
+   - Being built now; each change with its tests and an independent check before it goes live.
++  - Built (4/24, 33; not live yet): a total corrected by hand (expense form, chat card, typed correction, new assistant) empties base, IVA and rate unless they make the new total; Undo puts them back. (33) checked: kept as recorded; the Operations sheet no longer prints "(15%)" beside an agreed amount, and a chat change that repeats the rent keeps it. Tests: `tests/iva-total-corrected*.test.mjs`, `tests/commission-as-recorded.test.mjs`.
+diff --git a/docs/ASSISTANT-V2.md b/docs/ASSISTANT-V2.md
+index c269b68..81040c7 100644
+--- a/docs/ASSISTANT-V2.md
++++ b/docs/ASSISTANT-V2.md
+@@ -245,7 +245,7 @@ Guards (section 8.7 of the master prompt), all in code:
+ | Several matches | A read result with several same-name matches says so and lists them as `ask_choice` options. A write against an id that was only ever seen among several same-name matches is refused. |
+ | Create or change | `propose_stay` create is refused when a stay with the same guest name or overlapping dates exists in that villa, with an instruction to ask. `allow_overlap=yes` is accepted only when the previous turn of this chat was a question. The card always shows the clash. |
+ | Dates | Departure after arrival. A new stay arriving before today is refused with a question, unless the owner's own text contains that year, or the previous turn was a question and `allow_past=yes`. |
+-| Money | Above zero. Every amount in a proposal must be traceable: it appears in the owner's recent text, in the invoice reading, or in a read result of this turn. Base plus IVA equals total within one cent. A second invoice with the same number from the same vendor is refused. |
++| Money | Above zero. Every amount in a proposal must be traceable: it appears in the owner's recent text, in the invoice reading, or in a read result of this turn. Base plus IVA equals total within one cent; a new total on a change empties the base, IVA and rate read with the old one unless they make it (James, 5 December 2026, 4/24). A second invoice with the same number from the same vendor is refused. |
+ | Villa | In a villa chat the villa defaults to that villa; another villa must be named and the card says so. In All villas a missing villa is refused with a question. |
+ | Totals | Every money figure in the reply must appear in a tool result of this turn or in the owner's text. If not, one corrective round, then a safe fallback sentence. |
+ | Saved | A reply that claims something was saved is replaced by the standard "check the card and confirm" sentence in the owner's language. |
+diff --git a/site/assistant-core.js b/site/assistant-core.js
+index 80cabc2..21024b1 100644
+--- a/site/assistant-core.js
++++ b/site/assistant-core.js
+@@ -7,7 +7,7 @@ import { isDate, nextOccurrence } from './assistant/dates.js';
+ // with the new assistant (worker/src/documents.js) and with the stay sheet and Confirm (site/forms.js, site/chat.js)
+ import { namesFit, linePoints, payeeIsGuest } from './assistant/names.js';
+ import { openLineFor, paymentTwin, lineSource } from './assistant/payments.js';
+-import { findInvoice } from './assistant/invoices.js';
++import { findInvoice, ivaKept } from './assistant/invoices.js';
+ 
+ export const CATEGORIES = ['garden','pool','gas','electricity','water','internet_tv','cleaning','laundry_linen','maintenance_repairs','appliances','pest_control','security_alarm','staff_wages','staff_social_security','chef_catering','concierge_services','transport_fuel','supplies_consumables','furniture_decor','insurance','property_tax_ibi','community_fees','licences_permits','professional_fees','agency_commission','bank_fees','marketing_photography','guest_refund','other'];
+ export const OPS_STATUS = ['inquiry','tentative','confirmed','deposit_paid','preparing','checked_in','checked_out','completed','cancelled'];
+@@ -1510,6 +1510,15 @@ export function finalize(parsed, state, ctx, thread, opts) {
+   opts = opts || {}; const lang = ctx.language;
+   const merged = Object.assign({}, state.draft || {});
+   const fresh = parsed.fields || {}; Object.keys(fresh).forEach(k => { if (has(fresh[k])) merged[k] = fresh[k]; });
++  // (4/24, James, 5 December 2026) the total of an expense card corrected in words ("the total was 1,300"): the base and
++  // IVA read with the old total go (null, never 0; the rate with them), unless he gives new ones or they make the new
++  // total (assistant/invoices.js ivaKept). They were kept from the card, and Confirm wrote a base and an IVA that did not
++  // add up to the total into the accountant's file. (A total the app asked for had none before: nothing goes.)
++  if (parsed.kind === 'create_expense' && state.draft) {
++    const d = state.draft, c100 = x => typeof x === 'number' && Number.isFinite(x) ? Math.round(x * 100) : null;
++    const newSplit = ['net', 'vat', 'vat_pct'].some(k => has(fresh[k]) && c100(fresh[k]) !== c100(d[k]));
++    if (!newSplit && !ivaKept(c100(d.amount), c100(merged.amount), c100(merged.net), c100(merged.vat))) { merged.net = null; merged.vat = null; merged.vat_pct = null; }
++  }
+   let kind = parsed.kind;
+   // boo6: what he means to do is read from his own words. With a document, those are his messages since the photo, never
+   // the message the app sends with it ("...when the document does not name one: ask me" read as "not", an edit verb, so a
+diff --git a/site/assistant/invoices.js b/site/assistant/invoices.js
+index 19ba070..d99f57a 100644
+--- a/site/assistant/invoices.js
++++ b/site/assistant/invoices.js
+@@ -45,3 +45,22 @@ export function findInvoice(list, x, opts) {
+   for (const e of list || []) { const m = invoiceMatch(e, x, opts); if (m === 'same') return Object.assign({}, e, { sure: true }); if (m && !maybe) maybe = Object.assign({}, e, { sure: false }); }
+   return maybe;
+ }
++
++// (4/24, James, 5 December 2026) The base and the IVA of an expense belong to the total they were read with. A total
++// corrected by hand (the expense form, a chat card or a typed correction of it, the assistant's change card) empties
++// them, and the IVA rate with them: null, never 0, so the accountant's file never shows a base and an IVA that do not
++// make the total. They stay when the total did not change, when there was no total before (the app was asking for it),
++// or when they make the new total to the cent. Integer cents; null or undefined: not known.
++export function ivaKept(oldTotal, newTotal, base, iva) {
++  const n = x => typeof x === 'number' && Number.isFinite(x);
++  if (!n(oldTotal) || !n(newTotal) || oldTotal === newTotal) return true;
++  return n(base) && n(iva) && base + iva === newTotal;
++}
++// the same for a row of expenses (gross_cents, net_cents, vat_cents, vat_bps) whose total becomes newGross: the columns to
++// write beside it, each null ({} when nothing goes; only the columns that hold something)
++export function ivaCleared(row, newGross) {
++  const r = row || {}, num = x => x === null || x === undefined || x === '' ? null : Number(x);
++  if (ivaKept(num(r.gross_cents), num(newGross), num(r.net_cents), num(r.vat_cents))) return {};
++  const out = {}; for (const k of ['net_cents', 'vat_cents', 'vat_bps']) if (r[k] !== null && r[k] !== undefined) out[k] = null;
++  return out;
++}
+diff --git a/site/chat.js b/site/chat.js
+index a25a85a..6fd516e 100644
+--- a/site/chat.js
++++ b/site/chat.js
+@@ -12,7 +12,7 @@ import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack,
+ // the lines of money on a stay: one source with the stay sheet and the assistant's core
+ import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
+ // is this invoice already filed: one source with the assistant's core (inv4)
+-import { findInvoice } from './assistant/invoices.js';
++import { findInvoice, ivaKept, ivaCleared } from './assistant/invoices.js';
+ 
+ function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
+ const MAX_Q = 6;
+@@ -210,7 +210,7 @@ function fieldRows(S, p, fromDoc, newStay, newOpts, picked) {
+   } else if (p.kind === 'update_expense' || p.kind === 'delete_expense') {
+     const e = S.expenses.find(x => x.id === f.expense_id);
+     add('target', 'Expense', e ? (e.vendor || 'Expense') + ' · ' + fmt(e.gross_cents) + ' · ' + fmtDay(e.date) : 'Not found', 'readonly');
+-    if (p.kind === 'update_expense') { if (f.amount != null) add('amount', 'New total', fmt(Math.round(f.amount * 100), true), 'money'); if (f.vendor) add('vendor', 'Paid to', f.vendor, 'text'); if (f.category) add('category', 'Category', cat(f.category).l, 'choice', Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }))); if (f.date) add('date', 'Date', fmtFull(f.date), 'date'); if (f.method) add('method', 'Paid by', f.method, 'text'); }
++    if (p.kind === 'update_expense') { if (f.amount != null) add('amount', 'New total', fmt(Math.round(f.amount * 100), true), 'money'); if (e && f.amount != null && Object.keys(ivaCleared(e, Math.round(f.amount * 100))).length) add('iva_cleared', 'Base and IVA', 'Left empty: they were read for ' + fmt(e.gross_cents, true), 'readonly'); if (f.vendor) add('vendor', 'Paid to', f.vendor, 'text'); if (f.category) add('category', 'Category', cat(f.category).l, 'choice', Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }))); if (f.date) add('date', 'Date', fmtFull(f.date), 'date'); if (f.method) add('method', 'Paid by', f.method, 'text'); }
+   } else if (p.kind === 'remember_fact') {
+     add('fact_label', 'Remember', f.fact_label || p.summary, 'text');
+     if (f.people_name) add('people_role', f.people_name + ' is', f.people_role || 'unknown', 'text');
+@@ -907,7 +907,9 @@ export function Chat({ S, open, toast }) {
+       } else if (p.kind === 'update_booking') {
+         const b = S.bookings.find(x => x.id === f.booking_id); if (!b) { toast(t('I could not find that booking')); return; }
+         const patchB = {}; ['guest_name', 'arrival', 'departure', 'status', 'house_id', 'guest_count'].forEach(k => { if (f[k] != null) patchB[k] = f[k]; });
+-        if (f.rent != null) { patchB.rent_cents = Math.round(f.rent * 100); patchB.commission_cents = b.commission_bps ? applyBps(patchB.rent_cents, b.commission_bps) : 0; }
++        // (33) the commission is worked out again only when the rent changes: a card that repeats the rent as it is keeps
++        // an amount agreed with the agency as recorded (it became rent x percent, or 0 with no percent, without a word)
++        if (f.rent != null) { patchB.rent_cents = Math.round(f.rent * 100); if (patchB.rent_cents !== (b.rent_cents || 0)) patchB.commission_cents = b.commission_bps ? applyBps(patchB.rent_cents, b.commission_bps) : 0; }
+         if (f.friend != null) patchB.friend = f.friend;
+         // Times were on the assistant's card but never sent: "Change Alexander's check-in to 8 am" sent an empty change,
+         // and the database answered "Cannot coerce the result to a single JSON object" (James, 1 December 2026).
+@@ -924,6 +926,8 @@ export function Chat({ S, open, toast }) {
+       } else if (p.kind === 'update_expense') {
+         const e = S.expenses.find(x => x.id === f.expense_id); if (!e) { toast(t('I could not find that expense')); return; }
+         const patchE = {}; if (f.amount != null) patchE.gross_cents = Math.round(f.amount * 100); if (f.vendor) patchE.vendor = f.vendor; if (f.category) patchE.category = f.category; if (f.date) patchE.date = f.date; if (f.method) patchE.method = f.method; if (f.house_id) patchE.house_id = f.house_id; if (f.description) patchE.description = f.description;
++        // (4/24) a new total empties the base and IVA read with the old one, as the card says (Undo puts them back)
++        if (patchE.gross_cents != null) Object.assign(patchE, ivaCleared(e, patchE.gross_cents));
+         await db.update('expenses', e.id, patchE);
+         ref = { type: 'expense', id: e.id, undo: Object.fromEntries(Object.keys(patchE).map(k => [k, e[k]])), redo: patchE }; chip = 'Changed · ' + (e.vendor || 'expense') + ' · ' + fmt(patchE.gross_cents || e.gross_cents);
+       } else if (p.kind === 'delete_booking' || p.kind === 'delete_task' || p.kind === 'delete_expense') {
+@@ -993,6 +997,11 @@ export function Chat({ S, open, toast }) {
+       await patch(msg.id, { body: Object.assign({}, msg.body, { proposal: p, newStay: k }) });
+       return;
+     }
++    // (4/24, James, 5 December 2026) a total he types over an invoice's: the base and IVA read with the old total go with
++    // it (and the rate), unless they make the new total (assistant/invoices.js ivaKept). Kept, Confirm wrote a base and an
++    // IVA that did not add up to the total into the accountant's file.
++    const c100 = x => typeof x === 'number' && Number.isFinite(x) ? Math.round(x * 100) : null;
++    if (p.kind === 'create_expense' && key === 'amount' && !ivaKept(c100(p.fields.amount), c100(value), c100(p.fields.net), c100(p.fields.vat))) { p.fields.net = null; p.fields.vat = null; p.fields.vat_pct = null; }
+     p.fields[key] = value; p.field_sources = (p.field_sources || []).filter(x => x.field !== key).concat([{ field: key, source: 'explicit' }]);
+     p.summary_edited = true;                                  // the model's headline would still show the old figure
+     if (key === 'amount') delete p.fields.currency;          // a total he types himself is in euros
+@@ -1028,7 +1037,7 @@ export function Chat({ S, open, toast }) {
+   const empty = x => x === null || x === undefined || x === '';
+   const same = (a, b) => empty(a) ? empty(b) : !empty(b) && (String(a) === String(b) || (/^\d\d:\d\d/.test(String(a)) && String(a).slice(0, 5) === String(b).slice(0, 5)));
+   const tableOf = ref => ref.type === 'booking' ? 'bookings' : ref.type === 'task' ? 'tasks' : 'expenses';
+-  const FIELD_NAME = { arrival: 'First night', departure: 'Last day', status: 'Status', house_id: 'Villa', guest_name: 'Name', guest_count: 'Guests', rent_cents: 'Rent', commission_cents: 'Commission', check_in_time: 'Check-in time', check_out_time: 'Check-out time', title: 'Job', due: 'Due', assignee: 'Who', category: 'Type', gross_cents: 'Total', vendor: 'Paid to', date: 'Date', method: 'Paid by', description: 'Description', friend: 'Friends or family' };
++  const FIELD_NAME = { arrival: 'First night', departure: 'Last day', status: 'Status', house_id: 'Villa', guest_name: 'Name', guest_count: 'Guests', rent_cents: 'Rent', commission_cents: 'Commission', check_in_time: 'Check-in time', check_out_time: 'Check-out time', title: 'Job', due: 'Due', assignee: 'Who', category: 'Type', gross_cents: 'Total', net_cents: 'Base', vat_cents: 'IVA', vat_bps: 'IVA rate', vendor: 'Paid to', date: 'Date', method: 'Paid by', description: 'Description', friend: 'Friends or family' };
+   const recordNow = (ref, cur, expected) => {
+     if (!cur) return t('That record is no longer there. Nothing was changed.');
+     if (ref.type === 'booking' && Object.keys(expected).some(k => /^deposit_/.test(k))) {
+@@ -1038,7 +1047,7 @@ export function Chat({ S, open, toast }) {
+         : t('No security deposit is recorded as arrived for it.');
+       return t('This stay was changed after this line.') + ' ' + what + ' ' + t('Nothing was changed.');
+     }
+-    const show = (k, v) => empty(v) ? t('not set') : /_cents$/.test(k) ? fmt(v) : k === 'house_id' ? ((S.houses.find(h => h.id === v) || {}).short_name || String(v)) : /^(arrival|departure|due|date)$/.test(k) ? fmtDay(v) : String(v);
++    const show = (k, v) => empty(v) ? t('not set') : /_cents$/.test(k) ? fmt(v) : k === 'vat_bps' ? Number(v) / 100 + '%' : k === 'house_id' ? ((S.houses.find(h => h.id === v) || {}).short_name || String(v)) : /^(arrival|departure|due|date)$/.test(k) ? fmtDay(v) : String(v);
+     const now = Object.keys(expected).filter(k => !same(expected[k], cur[k])).map(k => t(FIELD_NAME[k] || k.replace(/_/g, ' ')) + ': ' + show(k, cur[k]));
+     return (now.length ? t('This was changed after this line. Now') + ' ' + now.join(', ') + '.' : t('This was changed after this line.')) + ' ' + t('Nothing was changed.');
+   };
+diff --git a/site/forms.js b/site/forms.js
+index a27c118..f539716 100644
+--- a/site/forms.js
++++ b/site/forms.js
+@@ -13,6 +13,8 @@ import { DepositSection } from './deposit-ui.js?vttepmb3m5';
+ import { depositsOn } from './deposits.js?vttepmb3m5';
+ // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
+ import { markLineReceived } from './assistant/payments.js';
++// (4/24) a total corrected by hand empties the base and IVA read with the old one: one rule with the chat and the Worker
++import { ivaCleared } from './assistant/invoices.js';
+ import { runningVersion } from './update.js?vttepmb3m5';
+ import { shrinkImage } from './ai.js?vttepmb3m5';
+ 
+@@ -250,10 +252,14 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
+   const [lock] = useState({ on: false });
+   // one test for the line under the box and for Save (the line said "Saving −€50", and Save then refused it)
+   const gross = parseMoney(v.amount); const ok = gross > 0;
++  // (4/24, James, 5 December 2026) the base and IVA of an invoice belong to the total they were read with: a total
++  // corrected here empties them (and the rate), unless they make the new total. They were kept as read, and the
++  // accountant's file showed a base and an IVA that did not add up to the total. The line under the box says so first.
++  const cleared = e0 && ok ? ivaCleared(e0, gross) : {}; const clears = Object.keys(cleared).length > 0;
+   async function save() {
+     if (lock.on) return;
+     if (!ok) { toast(t('Put in an amount first')); return; }
+-    const row = { workspace_id: S.ws.id, house_id: v.house_id || null, category: v.category, vendor: v.vendor || null, description: v.description || cat(v.category).l, gross_cents: gross, method: v.method || null, date: v.date, invoice_number: v.invoice_number || null };
++    const row = Object.assign({ workspace_id: S.ws.id, house_id: v.house_id || null, category: v.category, vendor: v.vendor || null, description: v.description || cat(v.category).l, gross_cents: gross, method: v.method || null, date: v.date, invoice_number: v.invoice_number || null }, v.id ? cleared : {});
+     lock.on = true; setSaving(true);
+     try {
+       // where an expense came from is written once, when it is made: a photographed invoice that is corrected is still that invoice
+@@ -263,7 +269,7 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
+   }
+   return html`<${Sheet} title=${v.id ? 'Edit this expense' : 'New expense'} onClose=${onClose}>
+     <div class="form">
+-      <${Field} label="Total on the invoice" hint=${ok ? 'Saving ' + fmt(gross) : v.amount.trim() ? t('Type the total as an amount above zero, like 1.234,56') : 'Put the total in, exactly as the invoice shows it'}><input class="input" inputmode="decimal" value=${v.amount} onInput=${e => set('amount', e.target.value)} placeholder="1.234,56" /><//>
++      <${Field} label="Total on the invoice" hint=${ok ? 'Saving ' + fmt(gross) + (clears ? '. ' + t('The base and IVA read for {x} will be left empty.').replace('{x}', fmt(e0.gross_cents)) : '') : v.amount.trim() ? t('Type the total as an amount above zero, like 1.234,56') : 'Put the total in, exactly as the invoice shows it'}><input class="input" inputmode="decimal" value=${v.amount} onInput=${e => set('amount', e.target.value)} placeholder="1.234,56" /><//>
+       <${Field} label="Villa"><${Chips} options=${[{ value: '', label: 'Shared' }].concat(S.houses.map(h => ({ value: h.id, label: h.short_name })))} value=${v.house_id} onChange=${x => set('house_id', x)} /><//>
+       <${Field} label="Paid to"><input class="input" value=${v.vendor} onInput=${e => set('vendor', e.target.value)} placeholder="Antonio Torres" /><//>
+       <${Field} label="What it was for"><input class="input" value=${v.description} onInput=${e => set('description', e.target.value)} placeholder="Hedge trimming" /><//>
+diff --git a/site/ops.js b/site/ops.js
+index 4394f4a..8841443 100644
+--- a/site/ops.js
++++ b/site/ops.js
+@@ -11,6 +11,7 @@ import * as db from './db.js?vttepmb3m5';
+ import { DepositSection } from './deposit-ui.js?vttepmb3m5';
+ import { depositsOn } from './deposits.js?vttepmb3m5';
+ import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
++import { applyBps } from './assistant/money.js';
+ const plainErr = e => db.plainError(e);
+ const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
+ 
+@@ -288,7 +289,7 @@ export function StayOps({ S, id, onClose, open, toast }) {
+     </div>
+     <div class="form" style="gap:12px;">
+       <${Sec} title=${t('Money')} action=${owed > 0 ? html`<span class="warn" style="font-size:13px;">${fmt(owed)} ${t('still owed')}</span>` : !b.friend && !b.rent_cents ? html`<span class="muted" style="font-size:13px;">${t('No rent set yet')}</span>` : html`<span style="font-size:13px;font-weight:800;color:#2E4F3E;">${b.friend ? t('Friends — no rent') : t('Paid in full')}</span>`}>
+-        ${b.friend ? null : html`<${Money} k=${t('Rent')} v=${fmt(b.rent_cents)} /><${Money} k=${t('Agency commission') + (b.commission_bps ? ' (' + b.commission_bps / 100 + '%)' : '')} v=${'−' + fmt(b.commission_cents)} />${exPrice ? html`<${Money} k=${t('Extras & services charged')} v=${fmt(exPrice)} />` : null}${exCost ? html`<${Money} k=${t('Extras & services cost')} v=${'−' + fmt(exCost)} />` : null}<${Money} k=${t('Net to you')} v=${fmt(b.rent_cents - b.commission_cents + exPrice - exCost)} strong />${depositsOn(S.bookings) ? null : html`<${Money} k=${t('Security deposit')} v=${b.deposit_cents ? fmt(b.deposit_cents) : t('none')} />`}`}
++        ${b.friend ? null : html`<${Money} k=${t('Rent')} v=${fmt(b.rent_cents)} /><${Money} k=${t('Agency commission') + (b.commission_bps && applyBps(b.rent_cents, b.commission_bps) === b.commission_cents ? ' (' + b.commission_bps / 100 + '%)' : '')} v=${'−' + fmt(b.commission_cents)} />${exPrice ? html`<${Money} k=${t('Extras & services charged')} v=${fmt(exPrice)} />` : null}${exCost ? html`<${Money} k=${t('Extras & services cost')} v=${'−' + fmt(exCost)} />` : null}<${Money} k=${t('Net to you')} v=${fmt(b.rent_cents - b.commission_cents + exPrice - exCost)} strong />${depositsOn(S.bookings) ? null : html`<${Money} k=${t('Security deposit')} v=${b.deposit_cents ? fmt(b.deposit_cents) : t('none')} />`}`}
+         ${!b.friend ? html`<div style="margin-top:10px;border-top:1px solid #F0EBE2;padding-top:8px;"><div style="display:flex;justify-content:space-between;align-items:center;"><span class="label">${t('Payments')} · ${fmt(received)} / ${fmt(b.rent_cents)}</span>${S.canWrite && html`<button class="small" style="flex:0 0 auto;white-space:nowrap;" onClick=${newPay}>+ ${t('Payment')}</button>`}</div>
+           ${lines.map(p => html`<div key=${p.id} class="row" style="padding:7px 0;align-items:center;"><button class="tick" aria-label="Received" onClick=${() => S.canWrite && editPay(p, !p.received)} style=${'width:30px;height:30px;flex-shrink:0;border-radius:9px;border:1.5px solid ' + (p.received ? '#4E6E5D' : '#C9C0B2') + ';background:' + (p.received ? '#4E6E5D' : '#FFFDF9') + ';color:#FBF8F2;font-size:16px;font-weight:800;padding:0;'}>${p.received ? '✓' : ''}</button><div class="grow" style=${'min-width:0;' + (S.canWrite ? 'cursor:pointer;' : '')} onClick=${() => S.canWrite && editPay(p)}><div style="font-size:16px;">${p.label}</div><div class=${'muted' + (!p.received && p.due && p.due < T ? ' bad' : '')} style="font-size:13px;">${p.received ? t('Received') + ' ' + fmtDay(p.received) : t('Due') + ' ' + (p.due ? fmtDay(p.due) : '—') + (p.due && p.due < T ? ' · ' + t('overdue') : '')}${S.canWrite ? html` · <u>${t('Edit')}</u>` : null}</div></div><button class="amt" style="border:none;background:none;padding:0;min-height:36px;" onClick=${() => S.canWrite && editPay(p)}>${fmt(p.amount)}</button></div>`)}
+           ${!lines.length ? html`<p class="muted" style="margin:6px 0 0;font-size:14px;">${t('No payment lines yet. Add a deposit and a balance.')}</p>` : null}</div>` : null}
+diff --git a/tests/commission-as-recorded.test.mjs b/tests/commission-as-recorded.test.mjs
+new file mode 100644
+index 0000000..8111aa1
+--- /dev/null
++++ b/tests/commission-as-recorded.test.mjs
+@@ -0,0 +1,53 @@
++// (33) James, 5 December 2026: the commission stays a percentage; an amount agreed by hand (not rent x percent) is kept
++// as recorded and shown, and the percentage is the rule again once the rent, the percent or the agency changes. The
++// booking form and the Calendar's stay sheet already do this (tests/fix-booking-commission.test.mjs). Checked here, on
++// the two other places that showed or rewrote it, both wrong on the code before:
++// - the stay's sheet in Operations printed "Agency commission (15%)" beside an agreed 4.000 on a rent of 30.000;
++// - the chat's "Change a booking" card that repeats the rent as it is (with another change) wrote rent x percent over the
++//   agreed amount (4.500 for 4.000), or 0 for an amount agreed with no percent.
++import { test, after } from 'node:test';
++import assert from 'node:assert/strict';
++import { bootApp, card, WS } from './helpers/app.mjs';
++import { stay, hands, HOUSES } from './fix-operations-kit.mjs';
++
++const agencies = [{ id: 'ag1', workspace_id: WS, name: 'Ibiza Luxury', commission_bps: 1500 }];
++const bookings = [
++  stay('b-odd', 'Hohenlohe', 2, 9, 3000000, { agency_id: 'ag1', commission_bps: 1500, commission_cents: 400000 }),   // agreed: 4.000, not 15 %
++  stay('b-pct', 'Plain Percent', 11, 14, 800000, { agency_id: 'ag1', commission_bps: 1200, commission_cents: 96000 }), // 12 % of 8.000
++  stay('b-amt', 'Amount Only', 16, 19, 1000000, { agency_id: 'ag1', commission_bps: null, commission_cents: 250000 })  // an amount, no percent
++];
++let next = null;
++const app = await bootApp({ tab: 'ops', tables: { houses: HOUSES, agencies, bookings }, intake: () => next() });
++after(() => app.close());
++const h = hands(app);
++const money = id => { const b = app.db.bookings.find(x => x.id === id); return [b.rent_cents, b.commission_bps, b.commission_cents]; };
++const moneyText = () => h.moneyCard().textContent.replace(/\s+/g, ' ');
++
++test("Operations, the stay's sheet: an agreed amount is shown as recorded, with no percent beside it that it is not", async () => {
++  await h.openStay('Hohenlohe');
++  assert.match(moneyText(), /Agency commission−€4\.000/, 'the recorded amount');
++  assert.doesNotMatch(moneyText(), /\(15%\)/, '4.000 is not 15 % of 30.000');
++  assert.match(moneyText(), /Net to you€26\.000/, 'and the net follows the recorded amount');
++  await h.close();
++  await h.openStay('Plain Percent');
++  assert.match(moneyText(), /Agency commission \(12%\)−€960/, 'an amount that is its percent still says the percent');
++  await h.close();
++});
++
++test('the chat\'s "Change a booking" card: the rent repeated as it is keeps the agreed amount; a new rent is rent x percent', async () => {
++  app.click(app.byText('.nav button', /^Chat$/));
++  const apply = async (fields, said) => {
++    next = () => card('update_booking', fields, said); const n = app.cards().length;
++    await app.send(said); await app.until(() => app.cards().length > n, 'the card'); await app.idle();
++    const c = app.cards().slice(-1)[0], w = h.writes().length;
++    app.click([...c.querySelectorAll('button')].find(b => /^Apply the change$/.test(b.textContent.trim())));
++    await app.until(() => h.writes().length > w, 'the change to be written'); await app.sleep(60);
++  };
++  await apply({ booking_id: 'b-odd', rent: 30000, guest_count: 9 }, 'Hohenlohe: 9 guests, rent 30,000 as agreed');
++  assert.equal(app.db.bookings.find(b => b.id === 'b-odd').guest_count, 9, 'the change was written');
++  assert.deepEqual(money('b-odd'), [3000000, 1500, 400000], 'the agreed 4.000 is kept (it became 4.500)');
++  await apply({ booking_id: 'b-amt', rent: 10000, guest_count: 4 }, 'Amount Only: 4 guests, rent 10,000');
++  assert.deepEqual(money('b-amt'), [1000000, null, 250000], 'an amount agreed with no percent is kept (it became 0)');
++  await apply({ booking_id: 'b-odd', rent: 20000 }, 'Hohenlohe: the rent is now 20,000');
++  assert.deepEqual(money('b-odd'), [2000000, 1500, 300000], 'a new rent: the percentage is the rule again');
++});
+diff --git a/tests/fix-expense-settings-expense-form.test.mjs b/tests/fix-expense-settings-expense-form.test.mjs
+index f4fad09..95d142c 100644
+--- a/tests/fix-expense-settings-expense-form.test.mjs
++++ b/tests/fix-expense-settings-expense-form.test.mjs
+@@ -3,8 +3,8 @@
+ // 2. Saving an edit always wrote "Typed in by hand" over where the expense came from, also for a photographed invoice
+ //    whose photo is still attached.
+ // 3. With "-50" in the box the line under it said "Saving −€50" and Save then answered "Put in an amount first".
+-// What happens to the base and the IVA when the total of a photographed invoice is corrected is NOT decided here:
+-// that is the owner's decision (how the accountant's figures are worked out).
++// What happens to the base and the IVA when the total of a photographed invoice is corrected was the owner's decision
++// (James, 5 December 2026: they are emptied): tests/iva-total-corrected.test.mjs.
+ import { test, after } from 'node:test';
+ import assert from 'node:assert/strict';
+ import { bootApp, HOUSE, WS, sleep } from './helpers/app.mjs';
+diff --git a/tests/iva-total-corrected-worker.test.mjs b/tests/iva-total-corrected-worker.test.mjs
+new file mode 100644
+index 0000000..b826e63
+--- /dev/null
++++ b/tests/iva-total-corrected-worker.test.mjs
+@@ -0,0 +1,92 @@
++// (4/24) James, 5 December 2026: when the total of an expense is corrected by hand, its base and IVA are cleared
++// (empty, never 0) instead of kept as read; when the total did not change, nothing changes. The Worker's two ways:
++// 1. the chat on live (/ai/intake): a typed correction of an open expense card ("the total was 130") is merged into the
++//    card by the shared core (site/assistant-core.js finalize), which kept the base and IVA of the old total;
++// 2. the new assistant (/ai/chat, propose_expense update) on the local database: a new total for an expense in the
++//    records kept its base, IVA and rate.
++// The screens (form, card tapped, "Change an expense" card, the accountant's file): iva-total-corrected.test.mjs.
++// Both tests fail on the code before.
++import { test, before, after } from 'node:test';
++import assert from 'node:assert/strict';
++import { fakeNet, call, intakeBody, toolReply } from './helpers/worker.mjs';
++import { chatStack } from './helpers/chat.mjs';
++import { text, use, calls, lastResults, idsIn } from './stack/fake-anthropic.mjs';
++
++// ---------- 1. the chat on live: a typed correction of the open card ----------
++const draft = { amount: 121, net: 100, vat: 21, vat_pct: 21, vendor: 'Endesa', category: 'electricity', house_id: 'h1', date: '2026-11-20', method: 'transfer', invoice_number: 'FE-9', description: 'Electricity' };
++const toolName = body => body && body.tools && body.tools[0] && body.tools[0].name;
++async function correct(words, fields) {
++  const net = fakeNet({ model: body => toolReply(toolName(body) === 'file_record'
++    ? { kind: 'create_expense', revises_draft: true, reply: '', summary: 'Endesa', done: true, confidence: 0.95, fields, field_sources: [], unresolved: [] }
++    : { candidates: [] }) });
++  try {
++    const r = await call('/ai/intake', intakeBody(words, { messages: [{ role: 'user', text: 'Endesa invoice' }, { role: 'assistant', text: '(showed a card to confirm: Endesa, 121)' }, { role: 'user', text: words }],
++      draft, draftKind: 'create_expense', state: { mode: 'confirming', kind: 'create_expense', draft, asked: [], skipped: [], field: null, questions: 0 } }));
++    assert.equal(r.status, 200, JSON.stringify(r.json));
++    return r.json.proposal;
++  } finally { net.restore(); }
++}
++
++test('the chat: a total corrected in words empties the base and IVA of the open card; new ones or another line keep them', async () => {
++  const p = await correct('the total was 130, not 121', { amount: 130 });
++  assert.equal(p.kind, 'create_expense'); assert.equal(p.revises_open_card, true, 'it replaces the open card');
++  assert.equal(p.question, null, 'no question: he gave the total');
++  assert.deepEqual([p.fields.amount, p.fields.net, p.fields.vat, p.fields.vat_pct], [130, null, null, null], 'null, never 0');
++  assert.equal(p.fields.vendor, 'Endesa', 'the rest of the card stays');
++  // the model copies the old base and IVA back beside the new total: not new ones, they still go
++  const copied = await correct('the total was 130', { amount: 130, net: 100, vat: 21, vat_pct: 21 });
++  assert.deepEqual([copied.fields.amount, copied.fields.net, copied.fields.vat, copied.fields.vat_pct], [130, null, null, null]);
++  // new base and IVA given with the new total: those are kept
++  const given = await correct('the total was 130: base 107,44 and IVA 22,56', { amount: 130, net: 107.44, vat: 22.56 });
++  assert.deepEqual([given.fields.amount, given.fields.net, given.fields.vat], [130, 107.44, 22.56]);
++  // another line changed, the total as read: base and IVA as read
++  const cash = await correct('it was paid in cash', { method: 'cash' });
++  assert.deepEqual([cash.fields.amount, cash.fields.net, cash.fields.vat, cash.fields.vat_pct, cash.fields.method], [121, 100, 21, 21, 'cash']);
++});
++
++// ---------- 2. the new assistant: propose_expense update ----------
++let t, f, id;
++before(async () => {
++  t = await chatStack({ name: 'iva_total' }); f = t.f;
++  id = (await t.stack.sql(`insert into expenses (workspace_id, house_id, category, vendor, description, gross_cents, net_cents, vat_cents, vat_bps, method, date, invoice_number, source, created_by)
++    values ($1, $2, 'maintenance_repairs', 'Ferreteria Sa Riba', 'Tools', 12100, 10000, 2100, 2100, 'card', '2026-11-20', 'SR-41', 'photo', $3) returning id`, [f.ws, f.villa.sol, f.owner.id])).rows[0].id;
++});
++after(async () => { if (t) await t.close(); });
++const set = obj => Object.entries(obj).map(([field, value]) => ({ field, value: String(value) }));
++const now = async () => (await t.stack.sql('select gross_cents::int g, net_cents::int n, vat_cents::int v, vat_bps b, description from expenses where id = $1', [id])).rows[0];
++async function change(words, fields) {
++  const texts = [];
++  const r = await t.say(words, [() => calls([use('find_expenses', { query: 'Ferreteria Sa Riba' })]),
++    body => { texts.push(...lastResults(body).map(x => String(x.content))); return calls([use('propose_expense', { action: 'update', target_id: idsIn(texts[texts.length - 1])[0], set: set(fields), summary: 'Change the Sa Riba invoice' })]); },
++    body => { texts.push(...lastResults(body).map(x => String(x.content))); return text('Here is the card.'); }]);
++  r.texts = texts; return r;
++}
++
++test('the new assistant: a new total empties base, IVA and rate on the card and in the records; Undo puts them back', async () => {
++  // another line only: base and IVA are not touched
++  const d = await change('The Sa Riba invoice was for paint', { description: 'Paint' });
++  assert.equal(d.proposals.length, 1, d.texts.join('\n'));
++  assert.deepEqual(d.proposals[0].patch, { description: 'Paint' });
++  await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: d.proposals[0].id });
++  // the total corrected (the model copies the old base and IVA back): they go, each shown going on the card
++  const r = await change('The Sa Riba invoice was 130, not 121', { amount: '130', base: '100', iva: '21' });
++  assert.equal(r.proposals.length, 1, r.texts.join('\n'));
++  const p = r.proposals[0];
++  assert.deepEqual(p.patch, { gross_cents: 13000, net_cents: null, vat_cents: null, vat_bps: null }, 'null, never 0');
++  const rows = Object.fromEntries(p.card.rows.map(x => [x.key, [x.old, x.new]]));
++  assert.deepEqual(rows, { amount: [12100, 13000], base: [10000, null], iva: [2100, null], iva_pct: [2100, null] });
++  const c = await t.confirm(p.id);
++  assert.ok(c.ok, JSON.stringify(c));
++  assert.deepEqual(await now(), { g: 13000, n: null, v: null, b: null, description: 'Tools' });
++  const u = await t.stack.rpc(f.owner.token, 'undo_proposal', { p_id: p.id });
++  assert.ok(u.ok, JSON.stringify(u));
++  assert.deepEqual(await now(), { g: 12100, n: 10000, v: 2100, b: 2100, description: 'Tools' }, 'as read again');
++  // a new total with a new base and IVA that make it: those are written
++  const g = await change('Sa Riba: total 130, base 107.44, IVA 22.56', { amount: '130', base: '107.44', iva: '22.56' });
++  assert.deepEqual(g.proposals[0].patch, { gross_cents: 13000, net_cents: 10744, vat_cents: 2256 });
++  await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: g.proposals[0].id });
++  // a new total with a base that does not make it: refused, as for a new expense
++  const bad = await change('Sa Riba: total 130, base 110', { amount: '130', base: '110' });
++  assert.deepEqual(bad.proposals, []);
++  assert.match(bad.texts.join('\n'), /does not equal the new total/);
++});
+diff --git a/tests/iva-total-corrected.test.mjs b/tests/iva-total-corrected.test.mjs
+new file mode 100644
+index 0000000..b4c0b7d
+--- /dev/null
++++ b/tests/iva-total-corrected.test.mjs
+@@ -0,0 +1,140 @@
++// (4/24) James, 5 December 2026: when the total of an expense is corrected by hand, its base and IVA are cleared
++// (empty, never 0) instead of kept as read, so the accountant's file never shows a base and an IVA that do not make the
++// total. When the total did not change, nothing changes. Driven through the real site in a DOM (tests/helpers/app.mjs):
++// the expense form (Accounts, "Edit this expense", and the chat's "Correct it" open the same form), the accountant's
++// file, the chat's expense card (a total tapped and typed over) and the chat's "Change an expense" card with its Undo.
++// The typed correction of a card ("the total was 130") and the new assistant's change card: iva-total-corrected-worker.
++// Every test here fails on the code before (base and IVA were kept as read).
++import { test, after } from 'node:test';
++import assert from 'node:assert/strict';
++import { bootApp, card, HOUSE, WS, sleep } from './helpers/app.mjs';
++import { csvForExpenses } from '../site/lib.js';
++
++// imported as a whole, so that this file still runs on the code before (where the rule does not exist)
++const inv = await import('../site/assistant/invoices.js');
++
++const T = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
++const exp = (id, vendor, gross, net, vat, more) => Object.assign({ id, workspace_id: WS, house_id: HOUSE, date: T, vendor, description: 'Invoice ' + vendor, category: 'electricity', gross_cents: gross, net_cents: net, vat_cents: vat, vat_bps: net == null ? null : 2100, method: 'transfer', receipt_path: WS + '/receipts/' + id + '.jpg', needs_review: false, deleted_at: null, invoice_number: 'F-' + id, source: 'photo' }, more || {});
++const expenses = [
++  exp('e-endesa', 'Endesa', 12100, 10000, 2100),            // its total will be corrected: base and IVA go
++  exp('e-pool', 'Piscinas Ibiza', 24200, 20000, 4200),      // only its invoice number changes: base and IVA stay
++  exp('e-misread', 'Ferreteria Can Pep', 1000, 10000, 2100), // a total misread as 10,00, corrected to the 121,00 base + IVA make: they stay
++  exp('e-water', 'Aqualia', 6050, 5000, 1050)                // changed from the chat
++];
++let next = null;
++const app = await bootApp({ tab: 'money', tables: { expenses }, intake: () => next() });
++after(() => app.close());
++
++const row = id => app.db.expenses.find(e => e.id === id);
++const split = id => { const e = row(id); return [e.gross_cents, e.net_cents, e.vat_cents, e.vat_bps]; };
++const sheet = () => app.$('.scrim .sheet');
++const field = label => [...sheet().querySelectorAll('.field')].find(x => x.querySelector('.label').textContent.trim() === label);
++const type = (el, value) => { el.value = value; el.dispatchEvent(new app.win.Event('input', { bubbles: true })); };
++const saveButton = () => [...sheet().querySelectorAll('button')].find(b => /^(Save expense|Saving…)$/.test(b.textContent.trim()));
++const updates = id => app.log.writes.filter(w => w.table === 'expenses' && w.op === 'update' && w.id === id);
++async function openEdit(vendor) {
++  app.click(await app.until(() => app.$$('.main .row .grow').find(r => r.textContent.includes(vendor)), 'the row of ' + vendor));
++  app.click(await app.until(() => sheet() && app.byText('.sheet button', /^Edit this expense$/), 'the expense sheet'));
++  await app.until(() => sheet() && saveButton(), 'the edit form');
++}
++async function save() { await sleep(30); app.click(saveButton()); await app.until(() => !sheet(), 'the form to close'); }
++const hint = () => field('Total on the invoice').querySelector('.muted').textContent.trim();
++const fileRows = () => csvForExpenses(app.db.expenses, [], 'all', 'this_month', T).text.split('\r\n').map(l => l.split(';').map(c => c.replace(/^"|"$/g, '')));
++
++test('the rule: base and IVA stay with the total they were read with', () => {
++  assert.equal(typeof inv.ivaKept, 'function', 'one rule, in site/assistant/invoices.js (shared with the Worker)');
++  assert.equal(inv.ivaKept(12100, 12100, 10000, 2100), true, 'the total did not change');
++  assert.equal(inv.ivaKept(12100, 13000, 10000, 2100), false, 'a total corrected by hand');
++  assert.equal(inv.ivaKept(1000, 12100, 10000, 2100), true, 'corrected to what base + IVA make: they stay');
++  assert.equal(inv.ivaKept(null, 13000, 10000, 2100), true, 'no total before (the app was asking for it): not a correction');
++  assert.equal(inv.ivaKept(12100, 13000, null, 2100), false, 'an IVA alone does not make the new total');
++  assert.deepEqual(inv.ivaCleared({ gross_cents: 12100, net_cents: 10000, vat_cents: 2100, vat_bps: 2100 }, 13000), { net_cents: null, vat_cents: null, vat_bps: null }, 'emptied: null, never 0');
++  assert.deepEqual(inv.ivaCleared({ gross_cents: 12100, net_cents: 10000, vat_cents: 2100, vat_bps: 2100 }, 12100), {}, 'the same total: nothing goes');
++  assert.deepEqual(inv.ivaCleared({ gross_cents: 12000, net_cents: null, vat_cents: null, vat_bps: null }, 13000), {}, 'nothing to empty');
++  assert.deepEqual(inv.ivaCleared({ gross_cents: '12100', net_cents: '10000', vat_cents: '2100', vat_bps: 2100 }, 13000), { net_cents: null, vat_cents: null, vat_bps: null }, 'figures as the database may send them');
++});
++
++test('the expense form: a total corrected by hand empties base and IVA; anything else leaves them as read', async () => {
++  // only the invoice number: base and IVA as read, and no write of them at all
++  await openEdit('Piscinas Ibiza');
++  type(field('Total on the invoice').querySelector('input'), '242'); await sleep(30);
++  assert.doesNotMatch(hint(), /base and IVA/i, 'the same total: nothing is said about the base and IVA');
++  type(field('Invoice number').querySelector('input'), 'F-pool-b');
++  await save();
++  assert.deepEqual(split('e-pool'), [24200, 20000, 4200, 2100], 'base, IVA and rate as read');
++  const pool = updates('e-pool').pop().patch;
++  assert.ok(!('net_cents' in pool) && !('vat_cents' in pool) && !('vat_bps' in pool), 'the edit does not write them');
++  // the total corrected: base, IVA and rate are emptied, and the line under the box says so before Save
++  await openEdit('Endesa');
++  type(field('Total on the invoice').querySelector('input'), '130'); await sleep(30);
++  assert.match(hint(), /^Saving €130\. The base and IVA read for €121 will be left empty\.$/);
++  await save();
++  assert.deepEqual(split('e-endesa'), [13000, null, null, null], 'null, never 0');
++  const endesa = updates('e-endesa').pop().patch;
++  assert.deepEqual([endesa.gross_cents, endesa.net_cents, endesa.vat_cents, endesa.vat_bps], [13000, null, null, null], 'written as empty');
++  assert.equal(row('e-endesa').source, 'photo', 'still a photographed invoice');
++  // its sheet says the base and IVA are not broken out
++  app.click(await app.until(() => app.$$('.main .row .grow').find(r => r.textContent.includes('Endesa')), 'the row of Endesa'));
++  await app.until(() => sheet() && /Base imponible/.test(sheet().textContent), 'the expense sheet');
++  const kpi = label => [...sheet().querySelectorAll('.kpi')].find(k => k.textContent.startsWith(label)).textContent.slice(label.length).trim();
++  assert.deepEqual([kpi('Base imponible'), kpi('IVA'), kpi('Total')], ['Not broken out', 'Not stated', '€130,00']);
++  app.click(app.byText('.sheet button', /^Close$/)); await app.until(() => !sheet(), 'the sheet to close');
++  // a misread total corrected to what the base and IVA make: they stay
++  await openEdit('Ferreteria Can Pep');
++  type(field('Total on the invoice').querySelector('input'), '121'); await sleep(30);
++  assert.doesNotMatch(hint(), /base and IVA/i);
++  await save();
++  assert.deepEqual(split('e-misread'), [12100, 10000, 2100, 2100], 'base + IVA make the new total: kept');
++});
++
++test("the accountant's file: Base and IVA are empty for the corrected total, and as read for the others", () => {
++  const rows = fileRows(), head = rows[0], at = name => head.indexOf(name);
++  const line = id => { const r = rows.find(x => x[0] === id); return [r[at('Base')], r[at('IVA')], r[at('Total')]]; };
++  assert.deepEqual(line('e-endesa'), ['', '', '130,00'], 'empty cells, not 0,00');
++  assert.deepEqual(line('e-pool'), ['200,00', '42,00', '242,00']);
++  assert.deepEqual(line('e-misread'), ['100,00', '21,00', '121,00']);
++  for (const r of rows.slice(1)) if (r[at('Base')] !== '') {
++    const c = s => Math.round(Number(s.replace(',', '.')) * 100);
++    assert.equal(c(r[at('Base')]) + c(r[at('IVA')]), c(r[at('Total')]), r[0] + ': base + IVA make the total');
++  }
++});
++
++// ---------- the chat ----------
++const cur = () => app.cards().slice(-1)[0];
++const rowOf = (c, label) => [...c.querySelectorAll('.fld')].find(f => ((f.querySelector('.k') || {}).textContent || '').trim().startsWith(label));
++const labels = c => [...c.querySelectorAll('.fld .k')].map(k => k.textContent.trim());
++async function show(proposal, said) { next = () => proposal; const n = app.cards().length; await app.send(said); await app.until(() => app.cards().length > n, 'the card'); await app.idle(); }
++async function edit(label, value) {
++  app.click(rowOf(cur(), label));
++  const box = await app.until(() => cur().querySelector('input.input'), 'the box of ' + label);
++  box.value = value; box.dispatchEvent(new app.win.Event('blur'));
++  await app.until(() => !cur().querySelector('input.input'), 'the box closed'); await sleep(40);
++}
++
++test('the chat card: a total typed over the one read empties its base and IVA, and Confirm writes them empty', async () => {
++  app.click(app.byText('.nav button', /^Chat$/));
++  await show(card('create_expense', { amount: 121, net: 100, vat: 21, vat_pct: 21, vendor: 'Gas Ibiza', category: 'other', house_id: HOUSE, date: T, method: 'transfer', invoice_number: 'G-7' }, 'Gas Ibiza, 121'), 'Gas Ibiza invoice, 121');
++  assert.ok(['Base imponible', 'IVA 21%'].every(l => labels(cur()).includes(l)), 'the card shows the base and IVA read: ' + labels(cur()));
++  await edit('Paid to', 'Gas Ibiza SL');
++  await edit('Total', '121');
++  assert.ok(['Base imponible', 'IVA 21%'].every(l => labels(cur()).includes(l)), 'another line changed, or the same total: still there');
++  await edit('Total', '130');
++  assert.ok(!labels(cur()).some(l => /^(Base imponible|IVA)/.test(l)), 'gone from the card once the total is corrected: ' + labels(cur()));
++  app.click(app.cardButton(cur(), /^Confirm expense/));
++  const e = await app.until(() => app.db.expenses.find(x => x.vendor === 'Gas Ibiza SL'), 'the expense');
++  assert.deepEqual([e.gross_cents, e.net_cents, e.vat_cents, e.vat_bps], [13000, null, null, null]);
++});
++
++test('the chat\'s "Change an expense" card: a new total says the base and IVA go, Confirm empties them, Undo puts them back', async () => {
++  await show(card('update_expense', { expense_id: 'e-water', amount: 65 }, 'Aqualia: total 65'), 'The Aqualia bill was 65');
++  const r = rowOf(cur(), 'Base and IVA');
++  assert.ok(r, 'the card says what happens to the base and IVA: ' + labels(cur()));
++  assert.equal(r.querySelector('.v').textContent.trim(), 'Left empty: they were read for €60,50');
++  app.click(app.cardButton(cur(), /^Apply the change$/));
++  await app.until(() => row('e-water').gross_cents === 6500, 'the change');
++  assert.deepEqual(split('e-water'), [6500, null, null, null]);
++  const undo = await app.until(() => { const chip = app.$$('.savedchip').filter(b => /Aqualia/.test(b.textContent)).pop(); const msg = chip && chip.closest('.msg'); return msg ? [...msg.querySelectorAll('button')].find(b => /^Undo this$/.test(b.textContent.trim())) : null; }, 'Undo this');
++  app.click(undo);
++  await app.until(() => row('e-water').gross_cents === 6050, 'the undo');
++  assert.deepEqual(split('e-water'), [6050, 5000, 1050, 2100], 'Undo puts the base, IVA and rate back as read');
++});
+diff --git a/worker/src/propose.js b/worker/src/propose.js
+index fab9dde..5f4a857 100644
+--- a/worker/src/propose.js
++++ b/worker/src/propose.js
+@@ -17,6 +17,7 @@ import { TOOLS, MESSAGE_TOOL, EXPORT_TOOL, parseCall, fieldLabel, toolTitle, con
+ import { toolMoney, moneyCandidates, NUMBER_WORDS } from '../../site/assistant/money.js';
+ import { addDays, diffDays, resolvePeriod } from '../../site/assistant/dates.js';
+ import { LIMITS, SERVICE_STATUS, EVENT_STATUS, REQUEST_STATUS, PREP_STATUS } from '../../site/assistant/constants.js';
++import { ivaCleared } from '../../site/assistant/invoices.js';
+ import { fold, isUuid, remember, resolveVilla, villaNamed, stayLabel } from './tools.js';
+ import { sameName, namesInFull, namesFit, agencyMatch, agencyOf, agencyReceived, bookingPoints, linePoints, staysNamedBy, otherGuestsNamed, isCompany, receivedText, pendingCards, docAmounts } from './documents.js';
+ import { say } from './strings.js';
+@@ -1023,6 +1024,21 @@ async function expense(ctx, c) {
+   const set = (key, col, type, val, so, sn) => { if (val === undefined) return; const old = before[col] === undefined ? null : before[col]; if (JSON.stringify(type === 'money' && old !== null ? Number(old) : old) === JSON.stringify(val)) return; patch[col] = val; rows.push(row(tool, key, type, so === undefined ? (type === 'money' && old !== null ? Number(old) : old) : so, sn === undefined ? val : sn)); };
+   set('amount', 'gross_cents', 'money', v.amount); set('vendor', 'vendor', 'text', v.vendor); set('category', 'category', 'enum', v.category); set('date', 'date', 'date', v.date); set('method', 'method', 'enum', v.method);
+   set('invoice_number', 'invoice_number', 'text', v.invoice_number); set('base', 'net_cents', 'money', v.base); set('iva', 'vat_cents', 'money', v.iva); set('iva_pct', 'vat_bps', 'percent', v.iva_pct); set('description', 'description', 'text', v.description === null ? '' : v.description); // NOT NULL on live
++  // (4/24, James, 5 December 2026) a new total empties the base and IVA read with the old one (null, never 0; the rate
++  // with them), unless they make the new total (site/assistant/invoices.js, one rule with the site). The card shows each
++  // going, struck through. They were kept, and the accountant's file showed a base and an IVA that did not add up to the
++  // total. Base or IVA copied unchanged from find_expenses are not new ones; new ones must make the new total, as on a
++  // new expense.
++  if ('gross_cents' in patch) {
++    if (!('net_cents' in patch) && !('vat_cents' in patch) && !('vat_bps' in patch)) {
++      const gone = ivaCleared(before, patch.gross_cents);
++      for (const [key, col, type] of [['base', 'net_cents', 'money'], ['iva', 'vat_cents', 'money'], ['iva_pct', 'vat_bps', 'percent']]) if (col in gone) set(key, col, type, null);
++    } else {
++      const now = col => col in patch ? patch[col] : (before[col] === null || before[col] === undefined ? null : Number(before[col]));
++      const nb = now('net_cents'), ni = now('vat_cents');
++      if ((nb !== null || ni !== null) && (nb === null || ni === null || Math.abs(nb + ni - patch.gross_cents) > 1)) return no('base ' + (nb === null ? 'empty' : eur(nb)) + ' plus IVA ' + (ni === null ? 'empty' : eur(ni)) + ' does not equal the new total ' + eur(patch.gross_cents) + '. Copy the three figures exactly from the document, or leave base and iva out: the app then empties them.');
++    }
++  }
+   if (v.villa !== undefined) { const nv = villaFor(ctx, v, true); if (nv.reject) return nv; set('villa', 'house_id', 'ref', nv.id, villaName(ctx, before.house_id), villaName(ctx, nv.id)); }
+   if (!rows.length) return no('Nothing to change: the expense already has these values.');
+   return { table: 'expenses', target: c.targetId, before, patch, rows, warnings: [], subject };

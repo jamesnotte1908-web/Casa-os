@@ -1,0 +1,14 @@
+{"step":"done","verdict":"fix_needed",
+"blocking":[
+ {"kind":"wrong-figure","where":"site/assistant-core.js finalize (live /ai/intake): the newSplit branch, and the 'no total before' exception after the app's own 'Is the total X?' question","input":"(a) chat card Endesa 121 (base 100, IVA 21 at 21%); he types under the card 'the total was 110, IVA at 10%' (model: amount 110, vat_pct 10); app asks 'Is the total 121 €?'; he taps 110 €; Confirm. Same with 'total 130 and the base 107,44' (IVA 21 kept) or 'total 130, IVA 22,56' (base 100 kept). (b) photo read total 1.000, base 1.000, IVA 210: app asks 'Is the total 1.210 €?'; he types 'no, the total is 1300'","happened":"(a) written 11000/10000/2100/1000; export Base 100,00, IVA 21,00, Total 110,00. (b) card for Confirm: 1.300 with base 1.000 and IVA 210 as read","should":"base and IVA read with the old total emptied (null) when they do not make the corrected total; keep them only when they add up to it","script":"check-iva-B/scripts/attack-e2e.test.mjs, attack-finalize2.test.mjs, attack-ivaask.test.mjs"},
+ {"kind":"wrong-figure","where":"site/chat.js setField (create_expense, key amount)","input":"chat expense card 121 (base 100, IVA 21); tap Total, type '130,,' (keypad typo; the parser cannot read it, Total shows Not set); tap Total, type 130; Confirm","happened":"written gross 13000, net 10000, vat 2100, vat_bps 2100","should":"base and IVA emptied","script":"check-iva-B/scripts/attack-card.test.mjs"}
+],
+"minor":[
+ "New strings ('The base and IVA read for {x} will be left empty.', 'Base and IVA' / 'Left empty: they were read for ...') are not in site/i18n.js, so they show in English in fr/es/de/nl. Existing strings such as 'New total' have the same gap.",
+ "Two devices: phone A has the edit form open from before phone B's chat Undo (with realtime not yet delivered). A saves with only the vendor changed and writes the stale total 130 beside the restored base 100 and IVA 21. This is the existing problem of a stale form overwriting newer values.",
+ "Tolerance differs: the Worker's v2 update accepts a new base + IVA within 1 cent of the new total, while ivaKept needs an exact match.",
+ "A total typed as 0 on a chat card empties base and IVA, and typing the read total again does not bring them back (left empty, not wrong).",
+ "Operations stay sheet: a commission imported with different rounding loses its '(15%)' label (cosmetic).",
+ "v2 update with a new base and IVA but no new rate keeps the old vat_bps (the rate is not in the export)."
+],
+"checked":"Patch applies with 3-way merge and to a clean git archive HEAD. All 7 new tests fail on HEAD and pass with the patch. npm test: 2477 tests, 2473 pass, 0 fail, 4 todo. smoke:layout all pass. Wrangler dry-run ok. worker/worker.js unchanged. No migration. No change to totals on Today, Calendar or Accounts."}

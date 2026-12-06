@@ -12,7 +12,7 @@ index dcb5e9a..61913c2 100644
  | Totals | Every money figure in the reply must appear in a tool result of this turn or in the owner's text. If not, one corrective round, then a safe fallback sentence. |
  | Saved | A reply that claims something was saved is replaced by the standard "check the card and confirm" sentence in the owner's language. |
 diff --git a/site/assistant-core.js b/site/assistant-core.js
-index a5f44a6..bff0848 100644
+index a5f44a6..c1b147f 100644
 --- a/site/assistant-core.js
 +++ b/site/assistant-core.js
 @@ -1,13 +1,13 @@
@@ -27,7 +27,7 @@ index a5f44a6..bff0848 100644
  import { namesFit, linePoints, payeeIsGuest } from './assistant/names.js';
  import { openLineFor, paymentTwin, lineSource } from './assistant/payments.js';
 -import { findInvoice } from './assistant/invoices.js';
-+import { findInvoice, totalByHand, figuresTurn, figuresOf, figuresFor, heldOf, rateSaid, pctSaid, backSaid, rateFits, rateKept, rateBack } from './assistant/invoices.js';
++import { findInvoice, totalByHand, figuresTurn, figuresOf, figuresFor, figuresFit, heldOf, rateSaid, pctSaid, backSaid, rateFits, rateKept, rateBack } from './assistant/invoices.js';
  import { stayMoney } from './assistant/totals.js';
  
  export const CATEGORIES = ['garden','pool','gas','electricity','water','internet_tv','cleaning','laundry_linen','maintenance_repairs','appliances','pest_control','security_alarm','staff_wages','staff_social_security','chef_catering','concierge_services','transport_fuel','supplies_consumables','furniture_decor','insurance','property_tax_ibi','community_fees','licences_permits','professional_fees','agency_commission','bank_fees','marketing_photography','guest_refund','other'];
@@ -458,10 +458,10 @@ index a5f44a6..bff0848 100644
 +    s.picked = true;
 +    // (round 11) a rate he stated stays only beside figures it goes with: the one his pick carries otherwise ("base 110
 +    // and IVA 11 as you said" after "the IVA was 21% after all": 10, never 21 beside 110 + 11)
-+    // (round 14, check A of round 13) never given way to no rate: figures he picks that carry none ("base 110 as you
-+    // said", his 110 beside the invoice's IVA 21) leave his rate as it stands, beside the empty base and IVA when they do
-+    // not make the total
-+    if (rateOf(state) !== null && finite(pick.vat_pct) && pick.vat_pct !== rateOf(state) && (r === 'read' || !rateFits(pick.net, pick.vat, rateOf(state)))) s.rate_said = pick.vat_pct;
++    // (round 14, check A of round 13) figures he picks that carry no rate and do not make the total ("base 110 as you
++    // said", his 110 beside the invoice's IVA 21, at 121): his rate stays, beside the empty base and IVA; never dropped
++    // for figures the card does not show
++    if (rateOf(state) !== null && pick.vat_pct !== rateOf(state) && (r === 'read' || !rateFits(pick.net, pick.vat, rateOf(state)))) { if (finite(pick.vat_pct)) s.rate_said = pick.vat_pct; else if (figuresFit(state.draft && state.draft.amount, pick.net, pick.vat)) delete s.rate_said; }
 +    return { state: s, ask: null };
 +  }
    if (r && r.nights != null) { if (s.draft.arrival) s.draft.departure = addDays(s.draft.arrival, r.nights); else s.draft.nights = r.nights; return { state: s, ask: null }; }
@@ -483,13 +483,13 @@ index a5f44a6..bff0848 100644
 +      return { state: s, ask: q };
 +    }
 +    totalByHand(s.draft, state.draft, readOf(state), { rate: rateOf(state) });
-+    rateKept(s.draft, rateOf(state));
++    rateKept(s.draft, rateOf(state), readOf(state), heldOf(readOf(state), state.draft));
 +  }
    if (field === 'booking_id') { delete s.draft.no_stay; delete s.draft.payment_line_id; }
    if (field === 'arrival' && s.draft.departure && s.draft.departure <= r) s.draft.departure = null;
    if (field === 'friend' && r === true) { s.draft.rent = 0; s.draft.commission_pct = null; s.draft.agency_name = null; }
 diff --git a/site/assistant/invoices.js b/site/assistant/invoices.js
-index 19ba070..d2582ad 100644
+index 19ba070..372be95 100644
 --- a/site/assistant/invoices.js
 +++ b/site/assistant/invoices.js
 @@ -3,6 +3,8 @@
@@ -501,7 +501,7 @@ index 19ba070..d2582ad 100644
  
  // an invoice number with case, spaces, dashes, dots and slashes folded away: "PI26E-0412987" = "pi26e 0412987"
  export const invoiceKey = s => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
-@@ -45,3 +47,298 @@ export function findInvoice(list, x, opts) {
+@@ -45,3 +47,301 @@ export function findInvoice(list, x, opts) {
    for (const e of list || []) { const m = invoiceMatch(e, x, opts); if (m === 'same') return Object.assign({}, e, { sure: true }); if (m && !maybe) maybe = Object.assign({}, e, { sure: false }); }
    return maybe;
  }
@@ -696,18 +696,21 @@ index 19ba070..d2582ad 100644
 +  if (!asks && now !== null && money(mine.h.net) !== null && money(mine.h.vat) !== null && !rateFits(mine.h.net, mine.h.vat, now) && !makes(mine.h)) mine.h.vat_pct = rateFits(mine.h.net, mine.h.vat, h0.vat_pct) ? h0.vat_pct : null;
 +  // (round 14) ...and when a total they make comes back with no question (no choice goes with his rate), his rate is on
 +  // the card beside them, as on live: never the rate they carry put in its place without a word
-+  if (!asks && now === null) rateKept(mine.out, mine.rate);
++  if (!asks && now === null) rateKept(mine.out, mine.rate, r, mine.h);
 +  Object.assign(merged, mine.out);
 +  return mine.h;
 +}
 +// (round 14, check A of round 13) a rate he stated before (rate, a percent) beside a base and an IVA it does not go
 +// with, at a total they make and nothing asked: his rate on the card (out, changed in place), never dropped or replaced
 +// by the rate the figures carry without a word ("the total was 110, IVA at 10%", then "no, 121 after all": the invoice's
-+// 100 + 21 with his 10 %, as on live). The question comes first wherever a choice goes with his rate (figuresTurn,
-+// rateBack).
-+export function rateKept(out, rate) {
-+  const p = pctOf(rate);
-+  if (out && p !== null && money(out.net) !== null && money(out.vat) !== null && !rateFits(out.net, out.vat, p)) out.vat_pct = p;
++// 100 + 21 with his 10 %, as on live). Never where a choice goes with his rate (read: the figures as read, other than
++// those held, held): that is the question's ("Which base and IVA?", figuresTurn, rateBack), and while it is open or
++// after he answers it, the figures held keep the rate that goes with them, never his rate beside figures it contradicts.
++export function rateKept(out, rate, read, held) {
++  const p = pctOf(rate), r = read || {}, h = held || {};
++  if (!out || p === null || money(out.net) === null || money(out.vat) === null || rateFits(out.net, out.vat, p)) return out;
++  if (money(r.net) !== null && money(r.vat) !== null && rateFits(r.net, r.vat, p) && (money(r.net) !== money(h.net) || money(r.vat) !== money(h.vat))) return out;
++  out.vat_pct = p;
 +  return out;
 +}
 +// (round 14, check B of round 13) a total he gives by tapping it or typing it alone ("Is the total 121?": 121), with a

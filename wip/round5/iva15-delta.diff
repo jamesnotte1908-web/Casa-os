@@ -1,0 +1,117 @@
+--- r14full/site/assistant-core.js	2026-12-06 12:08:45.678698925 +0000
++++ r6tree/site/assistant-core.js	2026-12-06 13:18:31.403430547 +0000
+@@ -1771,7 +1771,12 @@
+   const pctNow = has(fresh.vat_pct) ? Number(fresh.vat_pct) : null;
+   // In a later message of his about it, a percentage in his words that the model takes as the rate is his too ("sorry,
+   // the rate is 21% after all", "no, 21%": round 8, pctSaid), not a discount or a tip
+-  const rateNow = !opts.document && pctNow !== null && pctNow >= 0 && pctNow <= 100 && (rateSaid(saidNow, pctNow) || (handTurn && pctSaid(saidNow, pctNow))) ? pctNow : null;
++  let rateNow = !opts.document && pctNow !== null && pctNow >= 0 && pctNow <= 100 && (rateSaid(saidNow, pctNow) || (handTurn && pctSaid(saidNow, pctNow))) ? pctNow : null;
++  // (round 15, check B of round 14) his words take back a rate he stated before, pointing to the figures as read ("sorry,
++  // forget that, everything as printed on the invoice", "no wait, the IVA rate is as on the invoice": backSaid), and the
++  // model gives the rate as read: that rate is his from this message on, as when he says it ("the IVA is at 21%"), never
++  // the rate he took back kept beside figures it contradicts
++  if (rateNow === null && handTurn && pctNow !== null && rateOf(state) !== null && pctNow !== rateOf(state) && has(read.vat_pct) && Number(read.vat_pct) === pctNow && backSaid(saidNow)) rateNow = pctNow;
+   let rateHis = rateNow !== null ? rateNow : sameExpense && !newOne ? rateOf(state) : null;
+   // (round 9) a base or an IVA as read the model gives back in place of his, his words not saying which: asked once
+   // ("Which base and IVA?", figPick), after that his figures stand
+--- r14full/tests/iva-turn-worker.test.mjs	2026-12-06 13:22:01.169226679 +0000
++++ r6tree/tests/iva-turn-worker.test.mjs	2026-12-06 13:21:50.599749203 +0000
+@@ -1099,3 +1099,98 @@
+   assert.equal(inv.rateBack(125, { amount: null, net: 110, vat: 11, vat_pct: 10 }, { amount: 121, net: 100, vat: 21, vat_pct: 21, held: { net: 110, vat: 11, vat_pct: 10 } }, 21), null);
+   assert.equal(inv.rateBack(121, { amount: 110, net: null, vat: null, vat_pct: 10 }, { amount: 121, net: 100, vat: 21, vat_pct: 21, held: { net: 100, vat: 21, vat_pct: 21 } }, 10), null);
+ });
++
++// round 15 (check B of round 14): his words take back a rate he stated, pointing to the invoice ("sorry, forget that,
++// everything as printed on the invoice", "no wait, the IVA rate is as on the invoice", in five languages), and the model
++// gives the invoice's rate: that rate is his from then on, as when he says it ("the IVA is at 21%"), never the rate he
++// took back kept beside the invoice's base and IVA. Where his own base and IVA are held, the question "Which base and
++// IVA?" decides. The model giving no rate, or his old one, changes nothing (as on live). Each test but the last fails on
++// round 14 (wip/round5/iva14.patch).
++for (const mode of MODES) {
++  const obras15 = async photo => {
++    const c = chat(mode);
++    assert.deepEqual(split(await c.say(photo ? 'Obras invoice' : 'Obras invoice 121, base 100, IVA 21', readObras, photo ? { image: true } : {})), [121, 100, 21, 21]);
++    return c;
++  };
++  const play = async (c, seq) => { let p = null; for (const [w, f] of seq) p = w.startsWith('TAP') ? await c.say(w.slice(3), null, { tap: w.slice(3) }) : await c.say(w, f); return p; };
++  const BACKS = {
++    en: ['sorry, forget that, everything as printed on the invoice', { net: 100, vat: 21, vat_pct: 21 }],
++    'en, the rate alone': ['sorry, forget that, everything as printed on the invoice', { vat_pct: 21 }],
++    'en, the total too': ['sorry, forget that, everything as printed on the invoice', { amount: 121, net: 100, vat: 21, vat_pct: 21 }],
++    'en, the rate': ['no wait, the IVA rate is as on the invoice', { vat_pct: 21 }],
++    'en, forget': ['forget what I said about the IVA, it is all as printed', { net: 100, vat: 21, vat_pct: 21 }],
++    es: ['perdona, olvida eso, todo como viene en la factura', { net: 100, vat: 21, vat_pct: 21 }],
++    fr: ['pardon, oublie ça, tout comme sur la facture', { net: 100, vat: 21, vat_pct: 21 }],
++    de: ['sorry, vergiss das, alles wie auf der Rechnung', { net: 100, vat: 21, vat_pct: 21 }],
++    nl: ['sorry, vergeet dat, alles zoals op de factuur', { net: 100, vat: 21, vat_pct: 21 }],
++  };
++
++  test(mode + ' round 15: his rate kept beside the invoice\'s base and IVA, then taken back: the invoice\'s rate (check B: a)', async () => {
++    const FIRST = {
++      '110 at 10 %, then 121': [['the total was 110, IVA at 10%', { amount: 110, vat_pct: 10 }], ['no, 121 after all', { amount: 121 }]],
++      'an invoice number between': [['the total was 110, IVA at 10%', { amount: 110, vat_pct: 10 }], ['the invoice number is AG-7', { invoice_number: 'AG-7' }], ['no, 121 after all', { amount: 121 }]],
++      es: [['el total era 110, IVA al 10%', { amount: 110, vat_pct: 10 }], ['no, eran 121 al final', { amount: 121 }]],
++      '125, then 10 %, then 121': [['the total was 125', { amount: 125 }], ['the IVA was 10%', { vat_pct: 10 }], ['no, 121', { amount: 121 }]],
++      '242 at 21 %, then 10 %, then 121': [['no, it was 242 with IVA at 21%', { amount: 242, vat_pct: 21 }], ['the IVA was 10%', { vat_pct: 10 }], ['no, 121', { amount: 121 }]],
++    };
++    for (const photo of [true, false]) for (const [fn, seq] of Object.entries(FIRST)) for (const [bn, back] of Object.entries(BACKS)) {
++      const c = await obras15(photo);
++      assert.deepEqual(split(await play(c, seq)), [121, 100, 21, 10], fn + ': his rate kept (round 14)');
++      const r = await c.say(back[0], back[1]);
++      assert.equal(r.question, null, fn + ' / ' + bn + ': ' + JSON.stringify(r.question));
++      assert.deepEqual(split(r), [121, 100, 21, 21], fn + ' / ' + bn + ': the invoice\'s 21 % (round 14 kept the 10 % he took back)');
++      // and it stays his: a later total keeps 21 %, never the 10 % again
++      assert.deepEqual(split(await c.say('no, it was 242', { amount: 242 })), [242, null, null, 21], fn + ' / ' + bn + ': later total');
++    }
++  });
++
++  test(mode + ' round 15: his rate beside a total of his, then taken back: the invoice\'s rate (check B: b, c)', async () => {
++    for (const photo of [true, false]) for (const [fn, seq, total] of [
++      ['125, then 10 %', [['the total was 125', { amount: 125 }], ['the IVA was 10%', { vat_pct: 10 }]], 125],
++      ['110 at 10 %', [['the total was 110, IVA at 10%', { amount: 110, vat_pct: 10 }]], 110]]) {
++      for (const [bn, back, want] of [
++        ['en, all four as printed', ['sorry, forget that, everything as printed on the invoice', { amount: 121, net: 100, vat: 21, vat_pct: 21 }], [121, 100, 21, 21]],
++        ['es, all four as printed', ['perdona, olvida eso, todo como viene en la factura', { amount: 121, net: 100, vat: 21, vat_pct: 21 }], [121, 100, 21, 21]],
++        ['en, the rate as on the invoice', ['no wait, the IVA rate is as on the invoice', { vat_pct: 21 }], [total, null, null, 21]],
++        ['en, as printed, the rate alone', ['sorry, forget that, everything as printed on the invoice', { vat_pct: 21 }], [total, null, null, 21]],
++        ['fr, base and IVA as printed', ['pardon, oublie ça, tout comme sur la facture', { net: 100, vat: 21, vat_pct: 21 }], [total, null, null, 21]]]) {
++        const c = await obras15(photo);
++        assert.deepEqual(split(await play(c, seq)), [total, null, null, 10], fn);
++        const r = await c.say(back[0], back[1]);
++        assert.equal(r.question, null, fn + ' / ' + bn + ': ' + JSON.stringify(r.question));
++        assert.deepEqual(split(r), want, fn + ' / ' + bn + ': the invoice\'s 21 % (round 14 kept the 10 % he took back)');
++      }
++    }
++  });
++
++  test(mode + ' round 15: his own base and IVA held, his rate taken back: "Which base and IVA?" decides', async () => {
++    const his = ['the IVA was at 10%: base 110 and IVA 11', { net: 110, vat: 11, vat_pct: 10 }];
++    for (const photo of [true, false]) {
++      for (const [tap, want] of [['__read', [121, 100, 21, 21]], ['__mine', [121, 110, 11, 10]]]) {
++        const c = await obras15(photo);
++        const q = await play(c, [his, ['no wait, the IVA rate is as on the invoice', { vat_pct: 21 }]]);
++        assert.equal(q.question && q.question.field, 'figures', 'round 14 kept his 110 + 11 at 10 % without a word: ' + JSON.stringify(q.question));
++        assert.deepEqual(split(await c.say(tap, null, { tap })), want, tap);
++      }
++      // at a total neither makes, the invoice's rate beside the empty base and IVA; back to 121, the question
++      const c = await obras15(photo);
++      assert.deepEqual(split(await play(c, [his, ['the total was 125', { amount: 125 }], ['sorry, forget that, everything as printed on the invoice', { net: 100, vat: 21, vat_pct: 21 }]])), [125, null, null, 21]);
++      const q = await c.say('no, 121', { amount: 121 });
++      assert.equal(q.question && q.question.field, 'figures', 'round 14 wrote his 110 + 11 at 10 % after "everything as printed": ' + JSON.stringify(q.question));
++    }
++  });
++
++  test(mode + ' round 15: "as printed" with no rate from the model, or his own, changes no rate (as on live)', async () => {
++    const A8b = [['the total was 110, IVA at 10%', { amount: 110, vat_pct: 10 }], ['no, 121 after all', { amount: 121 }]];
++    for (const photo of [true, false]) {
++      for (const [bn, back] of [['nothing', ['forget what I said, it is all as printed', {}]], ['his 10 %', ['sorry, forget that, everything as printed on the invoice', { vat_pct: 10 }]]]) {
++        const c = await obras15(photo);
++        await play(c, A8b);
++        const r = await c.say(back[0], back[1]);
++        assert.deepEqual(split(r), [121, 100, 21, 10], bn);
++      }
++      const c = await obras15(photo);
++      assert.deepEqual(split(await play(c, [['the IVA was 10%', { vat_pct: 10 }], ['sorry, forget that, everything as printed on the invoice', { net: 100, vat: 21, vat_pct: 21 }]])), [121, 100, 21, 21], 'the IVA was 10 %, then as printed');
++    }
++  });
++}

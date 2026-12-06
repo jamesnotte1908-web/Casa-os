@@ -85,7 +85,7 @@
  // boo11: a stay read off a document of more than 31 nights is asked about once: a date read month first ("07/03/2027"
  // read as 7 March) made a stay of 132 nights. The date the other way round is offered first when it makes a stay of 31
  // nights or less, then the date as read. The date asked is not kept until he answers.
-@@ -1777,9 +1788,15 @@
+@@ -1777,9 +1788,16 @@
    // (from a rate he stated before, or from the rate the card showed): that rate is his in this message, as when he says
    // it ("the IVA is at 21%"): the rate he took back is never kept beside figures it contradicts, the invoice's rate is
    // never dropped at a total of his, and beside his own base and IVA "Which base and IVA?" decides. The model giving no
@@ -100,10 +100,24 @@
 +  const usersSaid = (thread || []).filter(m => m && m.role === 'user');
 +  const prevSaid = usersSaid.length > 1 ? stripLabel(usersSaid[usersSaid.length - 2].text || '') : '';
 +  const prevRate = rateOf(state) !== null && (rateSaid(prevSaid, rateOf(state)) || pctSaid(prevSaid, rateOf(state)));
-+  if (rateNow === null && handTurn && pctNow !== null && has(read.vat_pct) && Number(read.vat_pct) === pctNow && ((rateOf(state) !== null && rateOf(state) !== pctNow) || !(has(state.draft.vat_pct) && Number(state.draft.vat_pct) === pctNow)) && rateBackSaid(saidNow, pctNow, prevRate)) rateNow = pctNow;
++  let rateBack = false;
++  if (rateNow === null && handTurn && pctNow !== null && has(read.vat_pct) && Number(read.vat_pct) === pctNow && ((rateOf(state) !== null && rateOf(state) !== pctNow) || !(has(state.draft.vat_pct) && Number(state.draft.vat_pct) === pctNow)) && rateBackSaid(saidNow, pctNow, prevRate)) { rateNow = pctNow; rateBack = true; }
    let rateHis = rateNow !== null ? rateNow : sameExpense && !newOne ? rateOf(state) : null;
    // (round 9) a base or an IVA as read the model gives back in place of his, his words not saying which: asked once
    // ("Which base and IVA?", figPick), after that his figures stand
+@@ -2207,6 +2225,12 @@
+   const done = !question;
+   if (question) { nextState.field = question.field; nextState.lastQuestion = question.text; nextState.asked.push(question.field); nextState.questions += 1; }
+   else nextState.mode = 'confirming';
++  // (round 16, check B of round 15) the rate his take-back points to waits for his answer while this message asks about
++  // the figures or the total ("Which base and IVA?" beside his own base and IVA, "Is the total X?"): tapping the invoice's
++  // figures makes its rate his (applyAnswer), tapping his keeps his; a reply that leaves the question, or Skip, keeps his
++  // figures and the rate he stated ("keep my figures", "sorry, forget that", "no, the IVA was 10%", then "the total was
++  // 131": 10 %, never the rate of the choice he did not take)
++  if (rateBack && question && (question.field === 'figures' || question.field === 'amount')) { if (rateOf(state) !== null) nextState.rate_said = rateOf(state); else delete nextState.rate_said; }
+   // (round 9) the two choices of "Which base and IVA?", for his answer
+   if (question && question === figQ) { const n = f => ({ net: finite(f.net) ? f.net : null, vat: finite(f.vat) ? f.vat : null, vat_pct: finite(f.vat_pct) ? f.vat_pct : null }); nextState.figures = { mine: n(figPick.mine), read: n(figPick.read), shown: { mine: n(figPick.shown.mine), read: n(figPick.shown.read) } }; }
+   // never claim to have saved (rule 6): "I've saved" becomes "I am preparing"; any other sentence that says it is saved,
 --- a/worker/worker.js
 +++ b/worker/worker.js
 @@ -11,7 +11,7 @@
@@ -127,7 +141,7 @@
    const fin = finalize(parsed, startState, ctx, thread, { intent: intent.intent, tapped, document: hasPhoto, docId, depositAsk, ownStay });
 --- a/tests/iva-turn-worker.test.mjs
 +++ b/tests/iva-turn-worker.test.mjs
-@@ -1215,3 +1215,125 @@
+@@ -1215,3 +1215,142 @@
      }
    });
  }
@@ -137,7 +151,9 @@
 +// only ever ask ("the date is as printed on the invoice", "el numero de la factura es AG-7", "I forgot to say, it was paid
 +// by card", "el IVA ya esta incluido en la factura"), even with a model that fills the empty base and IVA from the
 +// invoice. B: a rate he states in a reply that leaves "Which base and IVA?" or "Is the total X?" open is his from then
-+// on, never the rate he has just turned down beside a later total. Each test but the guards fails on round 15
++// on, never the rate he has just turned down beside a later total; and beside his own base and IVA the rate his take-back
++// points to waits for his answer to "Which base and IVA?" (a reply that leaves the question, or Skip, keeps his rate).
++// Each test but the guards fails on round 15
 +// (wip/round5/iva15-on-v71.patch).
 +test('round 16: rateBackSaid, the words that take back his rate', () => {
 +  assert.equal(typeof inv.rateBackSaid, 'function', 'round 15 has no narrow rule');
@@ -245,11 +261,26 @@
 +      await c.say(T110[0], T110[1]);
 +      assert.deepEqual(split(await c.say(w, f)), want, w);
 +    }
-+    // his 110 + 11 held, a take-back, then a total with no answer: the invoice's rate (round 15 the same)
-+    for (const photo of [true, false]) {
-+      const c = await obras16(photo);
-+      await play(c, [MINE, ['sorry, forget that, everything as printed on the invoice', FILL]]);
-+      assert.deepEqual(split(await c.say('the total was 131', { amount: 131 })), [131, null, null, 21]);
++  });
++
++  test(mode + ' round 16: beside his own base and IVA, the rate his take-back points to waits for his answer (check B)', async () => {
++    const BACKS = [['sorry, forget that, everything as printed on the invoice', FILL], ['no wait, the IVA rate is as on the invoice', { vat_pct: 21 }]];
++    for (const photo of [true, false]) for (const [bw, bf] of BACKS) {
++      // the question open: his rate stays his (round 15 moved it to 21 before he answered)
++      const ask = async () => { const c = await obras16(photo); await c.say(MINE[0], MINE[1]); const q = await c.say(bw, bf); assert.equal(q.question && q.question.field, 'figures', bw); assert.equal(c.state().rate_said, 10, bw + ': his rate while asked (round 15: 21)'); return c; };
++      // a reply that leaves the question, or Skip, keeps his figures and his rate for a later total (round 15: 21)
++      for (const [rn, reply] of [['keep my figures', ['no, keep my figures', {}]], ['forget that, the model 21', ['sorry, forget that', { vat_pct: 21 }]], ['forget that', ['sorry, forget that', {}]], ['Skip', ['TAP__skip', null]], ['a total', null]]) {
++        const c = await ask();
++        if (reply) await play(c, [reply]);
++        assert.deepEqual(split(await c.say('the total was 131', { amount: 131 })), [131, null, null, 10], bw + ' / ' + rn + ', then 131 (round 15: at 21 %)');
++      }
++      // GUARD: tapping the invoice's figures makes its rate his; tapping his keeps his (round 15 the same)
++      let c = await ask();
++      assert.deepEqual(split(await c.say('__read', null, { tap: '__read' })), [121, 100, 21, 21], bw + ' / the invoice\'s');
++      assert.deepEqual(split(await c.say('no, it was 242', { amount: 242 })), [242, null, null, 21], bw + ' / the invoice\'s, then 242');
++      c = await ask();
++      assert.deepEqual(split(await c.say('__mine', null, { tap: '__mine' })), [121, 110, 11, 10], bw + ' / his');
++      assert.deepEqual(split(await c.say('no, it was 242', { amount: 242 })), [242, null, null, 10], bw + ' / his, then 242');
 +    }
 +  });
 +}

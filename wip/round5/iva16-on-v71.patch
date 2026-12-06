@@ -12,25 +12,25 @@ index dcb5e9a..61913c2 100644
  | Totals | Every money figure in the reply must appear in a tool result of this turn or in the owner's text. If not, one corrective round, then a safe fallback sentence. |
  | Saved | A reply that claims something was saved is replaced by the standard "check the card and confirm" sentence in the owner's language. |
 diff --git a/site/ai.js b/site/ai.js
-index da3b4d8..b285116 100644
+index da3b4d8..5ded6a4 100644
 --- a/site/ai.js
 +++ b/site/ai.js
 @@ -1,5 +1,5 @@
  // Talks to the Cloudflare Worker (which talks to Gemini). Also image shrinking and voice recording.
 -import { token } from './db.js?vtqwz8vl2j';
-+import { token } from './db.js?vjqum6whm3';
++import { token } from './db.js?v84omkx5at';
  
  const cfg = window.CASA_CONFIG || {};
  export const workerConfigured = () => cfg.WORKER_URL && !/YOUR-SUBDOMAIN/.test(cfg.WORKER_URL);
 diff --git a/site/app.js b/site/app.js
-index 01edd72..4bbf423 100644
+index 01edd72..1433ab9 100644
 --- a/site/app.js
 +++ b/site/app.js
 @@ -1,20 +1,20 @@
  window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
  // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
 -import { html, render } from './h.js?vtqwz8vl2j';
-+import { html, render } from './h.js?vjqum6whm3';
++import { html, render } from './h.js?v84omkx5at';
  import { useState, useEffect, useMemo } from 'preact/hooks';
 -import { fmtFull, today, ACCENTS } from './lib.js?vtqwz8vl2j';
 -import * as db from './db.js?vtqwz8vl2j';
@@ -45,24 +45,24 @@ index 01edd72..4bbf423 100644
 -import { t, getLang, startAutoTranslate } from './i18n.js?vtqwz8vl2j';
 -import './theme.js?vtqwz8vl2j';
 -import { openVillas } from './villas.js?vtqwz8vl2j';
-+import { fmtFull, today, ACCENTS } from './lib.js?vjqum6whm3';
-+import * as db from './db.js?vjqum6whm3';
-+import { workerConfigured, shrinkForUpload } from './ai.js?vjqum6whm3';
-+import { useToast, Chips, Field, Guard } from './ui.js?vjqum6whm3';
-+import { Today, Calendar, Todo, Accounts } from './screens.js?vjqum6whm3';
-+import { Operations, StayOps, ensureStayTasks } from './ops.js?vjqum6whm3';
-+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vjqum6whm3';
-+import { Chat } from './chat.js?vjqum6whm3';
-+import { Chat2 } from './chat2.js?vjqum6whm3';
-+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vjqum6whm3';
-+import { t, getLang, startAutoTranslate } from './i18n.js?vjqum6whm3';
-+import './theme.js?vjqum6whm3';
-+import { openVillas } from './villas.js?vjqum6whm3';
++import { fmtFull, today, ACCENTS } from './lib.js?v84omkx5at';
++import * as db from './db.js?v84omkx5at';
++import { workerConfigured, shrinkForUpload } from './ai.js?v84omkx5at';
++import { useToast, Chips, Field, Guard } from './ui.js?v84omkx5at';
++import { Today, Calendar, Todo, Accounts } from './screens.js?v84omkx5at';
++import { Operations, StayOps, ensureStayTasks } from './ops.js?v84omkx5at';
++import { runningVersion, checkForUpdate, fetchIndex } from './update.js?v84omkx5at';
++import { Chat } from './chat.js?v84omkx5at';
++import { Chat2 } from './chat2.js?v84omkx5at';
++import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?v84omkx5at';
++import { t, getLang, startAutoTranslate } from './i18n.js?v84omkx5at';
++import './theme.js?v84omkx5at';
++import { openVillas } from './villas.js?v84omkx5at';
  
  const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
  
 diff --git a/site/assistant-core.js b/site/assistant-core.js
-index 5792b44..a82129b 100644
+index 5792b44..f371dc1 100644
 --- a/site/assistant-core.js
 +++ b/site/assistant-core.js
 @@ -1,13 +1,13 @@
@@ -482,22 +482,24 @@ index 5792b44..a82129b 100644
    if (!question) {
      const modelQ = parsed.question && parsed.question.field && !has(v.fields[parsed.question.field]) && !nextState.asked.includes(parsed.question.field) ? parsed.question : null;
      // what is missing on the card (the villa, who paid, how, what for) comes after it, since a security deposit needs none
-@@ -2452,6 +2759,14 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -2452,6 +2759,16 @@ export function finalize(parsed, state, ctx, thread, opts) {
    const done = !question;
    if (question) { nextState.field = question.field; nextState.lastQuestion = question.text; nextState.asked.push(question.field); nextState.questions += 1; }
    else nextState.mode = 'confirming';
-+  // (round 16, check B of round 15) the rate his take-back points to waits for his answer while this message asks about
-+  // the figures or the total ("Which base and IVA?" beside his own base and IVA, "Is the total X?"): tapping the invoice's
-+  // figures makes its rate his (applyAnswer), tapping his keeps his; a reply that leaves the question, or Skip, keeps his
-+  // figures and the rate he stated ("keep my figures", "sorry, forget that", "no, the IVA was 10%", then "the total was
-+  // 131": 10 %, never the rate of the choice he did not take)
-+  if (rateBack && question && (question.field === 'figures' || question.field === 'amount')) { if (rateOf(state) !== null) nextState.rate_said = rateOf(state); else delete nextState.rate_said; }
++  // (round 16, check B of round 15) the rate his take-back points to waits for his answer when this message asks about
++  // the take-back ("Which base and IVA?" beside his own base and IVA): tapping the invoice's figures makes its rate his
++  // (applyAnswer), tapping his keeps his; a reply that leaves the question, or Skip, keeps his figures and the rate he
++  // stated ("keep my figures", "sorry, forget that", "no, the IVA was 10%", then "the total was 131": 10 %, never the
++  // rate of the choice he did not take). With "Is the total X?" open the rate is the invoice's as he says it (round 15):
++  // the total he then gives asks "Which base and IVA?" where his figures and the invoice's both make it (applyAnswer,
++  // rateBack), never his figures he took back without a word
++  if (rateBack && question && question.field === 'figures') { if (rateOf(state) !== null) nextState.rate_said = rateOf(state); else delete nextState.rate_said; }
 +  // (round 9) the two choices of "Which base and IVA?", for his answer
 +  if (question && question === figQ) { const n = f => ({ net: finite(f.net) ? f.net : null, vat: finite(f.vat) ? f.vat : null, vat_pct: finite(f.vat_pct) ? f.vat_pct : null }); nextState.figures = { mine: n(figPick.mine), read: n(figPick.read), shown: { mine: n(figPick.shown.mine), read: n(figPick.shown.read) } }; }
    // never claim to have saved (rule 6): "I've saved" becomes "I am preparing"; any other sentence that says it is saved,
    // recorded, filed, logged, added, booked or done becomes a neutral one
    let reply = noSavedClaim(String(parsed.reply || '').replace(/\b(I['’]?ve|I have|have) (sent|saved|added|created|recorded|booked)\b/i, 'I am preparing'), lang, kind);
-@@ -2459,6 +2774,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -2459,6 +2776,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
    // replaced by "How much was it?" alone, so he did not learn why he was asked)
    if (question && (!reply || /\?\s*$/.test(reply))) { const before = reply.replace(/[^.!?]*\?\s*$/, '').trim(); reply = before && before !== reply ? before + ' ' + question.text : question.text; }
    const proposal = { kind, reply, summary: parsed.summary || '', document: doc, done, confidence: parsed.confidence == null ? 0.8 : parsed.confidence, question: question ? Object.assign({ text: question.text, field: question.field, options: (question.options || []).slice(0, question.field === 'booking_id' ? 4 : 3) }, question.shut ? { shut: true } : {}) : null, fields: v.fields, field_sources: Array.isArray(parsed.field_sources) ? parsed.field_sources : [], unresolved: v.unresolved };
@@ -507,7 +509,7 @@ index 5792b44..a82129b 100644
    // for a new booking read off the same document: Confirm puts it on the stay that booking card makes, or asks; never on
    // another stay of the same family by its name (site/chat.js newStayOf)
    if (forNewStay && (kind === 'record_payment' || kind === 'security_deposit')) proposal.for_new_stay = true;
-@@ -2468,8 +2786,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -2468,8 +2788,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
    if (nextState.new_stay_key) proposal.new_stay_key = nextState.new_stay_key;
    return { proposal, state: nextState };
  }
@@ -519,7 +521,7 @@ index 5792b44..a82129b 100644
    ctx = forKind(state.kind, ctx, state.doc);
    const r = parseAnswer(field, raw, ctx);
    const s = { mode: state.mode, kind: state.kind, draft: Object.assign({}, state.draft || {}), asked: (state.asked || []).slice(), skipped: (state.skipped || []).slice(), field: null, questions: state.questions || 0 };
-@@ -2482,6 +2801,8 @@ export function applyAnswer(state, field, raw, ctx) {
+@@ -2482,6 +2803,8 @@ export function applyAnswer(state, field, raw, ctx) {
    if (state.kind_ask) s.kind_ask = true;       // rule A: "rent, or the security deposit?" still to ask
    if (state.kind_dep) s.kind_dep = true;       // ...for a security deposit the model read (a deposit for rule B)
    if (state.kind_said) s.kind_said = state.kind_said;   // ...answered: rent (or an expense)
@@ -528,7 +530,7 @@ index 5792b44..a82129b 100644
    // round 6 of fix 19: the closed villa's question still owed (true, or the closed villa it named), and the open villa he
    // gave for it; from the browser, so only true and the ids of his villas are taken
    if ((ctx.closed_houses || []).length) {
-@@ -2566,9 +2887,44 @@ export function applyAnswer(state, field, raw, ctx) {
+@@ -2566,9 +2889,44 @@ export function applyAnswer(state, field, raw, ctx) {
      if (st0 && !has(s.draft.house_id)) s.draft.house_id = st0.house_id;
      return { state: s, ask: null };
    }
@@ -927,13 +929,13 @@ index 19ba070..4160c4f 100644
 +  return (point || take) && (BACK_ABOUT.test(about) || !!prev);
 +}
 diff --git a/site/chat.js b/site/chat.js
-index a643716..541f4b8 100644
+index a643716..b753a57 100644
 --- a/site/chat.js
 +++ b/site/chat.js
 @@ -1,19 +1,19 @@
  // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
 -import { html } from './h.js?vtqwz8vl2j';
-+import { html } from './h.js?vjqum6whm3';
++import { html } from './h.js?v84omkx5at';
  import { useState, useEffect, useRef } from 'preact/hooks';
 -import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vtqwz8vl2j';
 -import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vtqwz8vl2j';
@@ -944,15 +946,15 @@ index a643716..541f4b8 100644
 -import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vtqwz8vl2j';
 -import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vtqwz8vl2j';
 -import { isClosed, openVillas, becomesAhead } from './villas.js?vtqwz8vl2j';
-+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vjqum6whm3';
-+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vjqum6whm3';
-+import { clashesFor, ClashSheet } from './forms.js?vjqum6whm3';
-+import * as db from './db.js?vjqum6whm3';
-+import * as ai from './ai.js?vjqum6whm3';
-+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vjqum6whm3';
-+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vjqum6whm3';
-+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vjqum6whm3';
-+import { isClosed, openVillas, becomesAhead } from './villas.js?vjqum6whm3';
++import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?v84omkx5at';
++import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v84omkx5at';
++import { clashesFor, ClashSheet } from './forms.js?v84omkx5at';
++import * as db from './db.js?v84omkx5at';
++import * as ai from './ai.js?v84omkx5at';
++import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v84omkx5at';
++import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v84omkx5at';
++import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v84omkx5at';
++import { isClosed, openVillas, becomesAhead } from './villas.js?v84omkx5at';
  // the lines of money on a stay: one source with the stay sheet and the assistant's core
  import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
  // is this invoice already filed: one source with the assistant's core (inv4)
@@ -1068,7 +1070,7 @@ index a643716..541f4b8 100644
      return (now.length ? t('This was changed after this line. Now') + ' ' + now.join(', ') + '.' : t('This was changed after this line.')) + ' ' + t('Nothing was changed.');
    };
 diff --git a/site/chat2.js b/site/chat2.js
-index d502d2f..597e8fe 100644
+index d502d2f..918bd0a 100644
 --- a/site/chat2.js
 +++ b/site/chat2.js
 @@ -4,15 +4,15 @@
@@ -1076,7 +1078,7 @@ index d502d2f..597e8fe 100644
  // word "Saved" is only ever shown after the database has answered that the write succeeded.
  // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
 -import { html } from './h.js?vtqwz8vl2j';
-+import { html } from './h.js?vjqum6whm3';
++import { html } from './h.js?v84omkx5at';
  import { useState, useEffect, useRef } from 'preact/hooks';
 -import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vtqwz8vl2j';
 -import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vtqwz8vl2j';
@@ -1085,18 +1087,18 @@ index d502d2f..597e8fe 100644
 -import { t, getLang } from './i18n.js?vtqwz8vl2j';
 -import { useVoice, fmtClock } from './voice.js?vtqwz8vl2j';
 -import { openVillas } from './villas.js?vtqwz8vl2j';
-+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vjqum6whm3';
-+import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vjqum6whm3';
-+import * as db from './db.js?vjqum6whm3';
-+import * as ai from './ai.js?vjqum6whm3';
-+import { t, getLang } from './i18n.js?vjqum6whm3';
-+import { useVoice, fmtClock } from './voice.js?vjqum6whm3';
-+import { openVillas } from './villas.js?vjqum6whm3';
++import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?v84omkx5at';
++import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?v84omkx5at';
++import * as db from './db.js?v84omkx5at';
++import * as ai from './ai.js?v84omkx5at';
++import { t, getLang } from './i18n.js?v84omkx5at';
++import { useVoice, fmtClock } from './voice.js?v84omkx5at';
++import { openVillas } from './villas.js?v84omkx5at';
  import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
  
  const MAX_PDF = 8 * 1024 * 1024;
 diff --git a/site/db.js b/site/db.js
-index d1574f3..eaf37b4 100644
+index d1574f3..0626ca0 100644
 --- a/site/db.js
 +++ b/site/db.js
 @@ -1,7 +1,7 @@
@@ -1104,13 +1106,13 @@ index d1574f3..eaf37b4 100644
  import { createClient } from '@supabase/supabase-js';
 -import { uid, fmtDay } from './lib.js?vtqwz8vl2j';
 -import { t } from './i18n.js?vtqwz8vl2j';
-+import { uid, fmtDay } from './lib.js?vjqum6whm3';
-+import { t } from './i18n.js?vjqum6whm3';
++import { uid, fmtDay } from './lib.js?v84omkx5at';
++import { t } from './i18n.js?v84omkx5at';
  
  const cfg = window.CASA_CONFIG || {};
  export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 diff --git a/site/deposit-ui.js b/site/deposit-ui.js
-index aac8b76..2dbc715 100644
+index aac8b76..dc8ac57 100644
 --- a/site/deposit-ui.js
 +++ b/site/deposit-ui.js
 @@ -3,13 +3,13 @@
@@ -1118,23 +1120,23 @@ index aac8b76..2dbc715 100644
  // migration 007: until it has run, depositsOn() is false and none of this is shown.
  // A security deposit is never rent: it is in no income, received, owed or net figure.
 -import { html } from './h.js?vtqwz8vl2j';
-+import { html } from './h.js?vjqum6whm3';
++import { html } from './h.js?v84omkx5at';
  import { useState, useRef } from 'preact/hooks';
 -import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?vtqwz8vl2j';
 -import { Chips, DateField, Field } from './ui.js?vtqwz8vl2j';
 -import * as db from './db.js?vtqwz8vl2j';
 -import { t } from './i18n.js?vtqwz8vl2j';
 -import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?vtqwz8vl2j';
-+import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?vjqum6whm3';
-+import { Chips, DateField, Field } from './ui.js?vjqum6whm3';
-+import * as db from './db.js?vjqum6whm3';
-+import { t } from './i18n.js?vjqum6whm3';
-+import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?vjqum6whm3';
++import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?v84omkx5at';
++import { Chips, DateField, Field } from './ui.js?v84omkx5at';
++import * as db from './db.js?v84omkx5at';
++import { t } from './i18n.js?v84omkx5at';
++import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?v84omkx5at';
  
  const METHODS = [['transfer', 'Transfer'], ['cash', 'Cash'], ['card', 'Card'], ['card_hold', 'Hold on a card']];
  const methodName = m => { const x = METHODS.find(y => y[0] === m); return x ? t(x[1]) : ''; };
 diff --git a/site/deposits.js b/site/deposits.js
-index 8b82577..18ef834 100644
+index 8b82577..edd90f1 100644
 --- a/site/deposits.js
 +++ b/site/deposits.js
 @@ -2,7 +2,7 @@
@@ -1142,38 +1144,38 @@ index 8b82577..18ef834 100644
  // The fields come with migration 007 (sql/migrations/007_security_deposit.sql). A security deposit is never rent:
  // nothing here feeds "Income booked", "Money received" or "Still owed".
 -import { fmt, fmtDay } from './lib.js?vtqwz8vl2j';
-+import { fmt, fmtDay } from './lib.js?vjqum6whm3';
++import { fmt, fmtDay } from './lib.js?v84omkx5at';
  
  // Does the database have the fields? (The site shows the deposit tools only then.)
  export const depositsOn = bookings => (bookings || []).some(b => b && 'deposit_received_on' in b);
 diff --git a/site/forms.js b/site/forms.js
-index 3742b99..756fb3a 100644
+index 3742b99..6b03946 100644
 --- a/site/forms.js
 +++ b/site/forms.js
 @@ -1,23 +1,25 @@
  // Booking form, expense form, detail sheets, clash resolution, settings.
 -import { html } from './h.js?vtqwz8vl2j';
 -import { DefaultTasksSettings } from './ops.js?vtqwz8vl2j';
-+import { html } from './h.js?vjqum6whm3';
-+import { DefaultTasksSettings } from './ops.js?vjqum6whm3';
++import { html } from './h.js?v84omkx5at';
++import { DefaultTasksSettings } from './ops.js?v84omkx5at';
  import { useState, useEffect } from 'preact/hooks';
 -import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?vtqwz8vl2j';
 -import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vtqwz8vl2j';
 -import { t, getLang, setLang } from './i18n.js?vtqwz8vl2j';
 -import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vtqwz8vl2j';
-+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?vjqum6whm3';
-+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vjqum6whm3';
-+import { t, getLang, setLang } from './i18n.js?vjqum6whm3';
-+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vjqum6whm3';
++import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?v84omkx5at';
++import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v84omkx5at';
++import { t, getLang, setLang } from './i18n.js?v84omkx5at';
++import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v84omkx5at';
  function plainErr(e) { const m = String(e && e.message || e); if (/this villa (is closed|has a history|still has stays to come)/i.test(m)) return db.plainError(e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 -import { applyTheme } from './theme.js?vtqwz8vl2j';
 -import * as db from './db.js?vtqwz8vl2j';
 -import { DepositSection } from './deposit-ui.js?vtqwz8vl2j';
 -import { depositsOn } from './deposits.js?vtqwz8vl2j';
-+import { applyTheme } from './theme.js?vjqum6whm3';
-+import * as db from './db.js?vjqum6whm3';
-+import { DepositSection } from './deposit-ui.js?vjqum6whm3';
-+import { depositsOn } from './deposits.js?vjqum6whm3';
++import { applyTheme } from './theme.js?v84omkx5at';
++import * as db from './db.js?v84omkx5at';
++import { DepositSection } from './deposit-ui.js?v84omkx5at';
++import { depositsOn } from './deposits.js?v84omkx5at';
  // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
  import { markLineReceived, lineOffer } from './assistant/payments.js';
  // a payment line read as the sums read it: the stay's sheet opens with a line whose amount or day cannot be read
@@ -1183,9 +1185,9 @@ index 3742b99..756fb3a 100644
 -import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?vtqwz8vl2j';
 +// (4/24) a total corrected by hand empties the base and IVA read with the old one: one rule with the chat and the Worker
 +import { ivaCleared, clearedWhat } from './assistant/invoices.js';
-+import { runningVersion } from './update.js?vjqum6whm3';
-+import { shrinkImage } from './ai.js?vjqum6whm3';
-+import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?vjqum6whm3';
++import { runningVersion } from './update.js?v84omkx5at';
++import { shrinkImage } from './ai.js?v84omkx5at';
++import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?v84omkx5at';
  
  const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
  
@@ -1242,7 +1244,7 @@ index 3998d07..902626b 100644
  D.fr = Object.assign({"is closed. Reopen it in Settings, Villas, to book it again.": "est fermée. Rouvrez-la dans Réglages, Villas, pour la réserver à nouveau.", "is closed. Reopen it in Settings, Villas, to add something to it.": "est fermée. Rouvrez-la dans Réglages, Villas, pour y ajouter quelque chose.", "This villa is closed. Reopen it in Settings, Villas, to book it again.": "Cette villa est fermée. Rouvrez-la dans Réglages, Villas, pour la réserver à nouveau.", "is open again": "est de nouveau ouverte", "Closed villas": "Villas fermées", "Their past stays and money are kept and still count in your totals. Nothing new can be added to them.": "Leurs séjours et leur argent passés sont gardés et comptent toujours dans vos totaux. Rien de nouveau ne peut y être ajouté.", "Closed on": "Fermée le", "Reopen": "Rouvrir", "is closed. Its past stays and money are kept.": "est fermée. Ses séjours et son argent passés sont gardés.", "Close villa": "Fermer la villa", "It still has stays to come. Cancel them or move them to another villa first:": "Elle a encore des séjours à venir. Annulez-les ou déplacez-les d’abord vers une autre villa :", "Back": "Retour", "It is your only open villa. Add the new villa first, then close this one.": "C’est votre seule villa ouverte. Ajoutez d’abord la nouvelle villa, puis fermez celle-ci.", "Its past stays, payments and expenses are kept. They still count in your totals, in Accounts and in the accountant’s file, for the dates they belong to.": "Ses séjours, paiements et dépenses passés sont gardés. Ils comptent toujours dans vos totaux, dans Comptes et dans le fichier du comptable, aux dates qui sont les leurs.", "It is no longer offered for new stays, expenses or jobs, nor in the chat. You can reopen it at any time in Settings, Villas.": "Elle n’est plus proposée pour de nouveaux séjours, dépenses ou tâches, ni dans le chat. Vous pouvez la rouvrir à tout moment dans Réglages, Villas.", "Yes, close it": "Oui, la fermer", "Keep it open": "La garder ouverte", "Their income disappears from your totals, past years too:": "Leurs revenus disparaissent de vos totaux, années passées comprises :", "Its expenses stay, so the Net of those years goes down.": "Ses dépenses restent, donc le Net de ces années baisse.", "closed": "fermée"}, D.fr); D.es = Object.assign({"is closed. Reopen it in Settings, Villas, to book it again.": "está cerrada. Reábrela en Ajustes, Villas, para volver a reservarla.", "is closed. Reopen it in Settings, Villas, to add something to it.": "está cerrada. Reábrela en Ajustes, Villas, para añadirle algo.", "This villa is closed. Reopen it in Settings, Villas, to book it again.": "Esta villa está cerrada. Reábrela en Ajustes, Villas, para volver a reservarla.", "is open again": "vuelve a estar abierta", "Closed villas": "Villas cerradas", "Their past stays and money are kept and still count in your totals. Nothing new can be added to them.": "Sus estancias y su dinero pasados se guardan y siguen contando en tus totales. No se les puede añadir nada nuevo.", "Closed on": "Cerrada el", "Reopen": "Reabrir", "is closed. Its past stays and money are kept.": "está cerrada. Sus estancias y su dinero pasados se guardan.", "Close villa": "Cerrar la villa", "It still has stays to come. Cancel them or move them to another villa first:": "Todavía tiene estancias por venir. Cancélalas o pásalas antes a otra villa:", "Back": "Volver", "It is your only open villa. Add the new villa first, then close this one.": "Es tu única villa abierta. Añade primero la villa nueva y luego cierra esta.", "Its past stays, payments and expenses are kept. They still count in your totals, in Accounts and in the accountant’s file, for the dates they belong to.": "Sus estancias, pagos y gastos pasados se guardan. Siguen contando en tus totales, en Cuentas y en el archivo del contable, en las fechas que les corresponden.", "It is no longer offered for new stays, expenses or jobs, nor in the chat. You can reopen it at any time in Settings, Villas.": "Ya no se ofrece para nuevas estancias, gastos o tareas, ni en el chat. Puedes reabrirla cuando quieras en Ajustes, Villas.", "Yes, close it": "Sí, cerrarla", "Keep it open": "Mantenerla abierta", "Their income disappears from your totals, past years too:": "Sus ingresos desaparecen de tus totales, también los de años pasados:", "Its expenses stay, so the Net of those years goes down.": "Sus gastos se quedan, así que el Neto de esos años baja.", "closed": "cerrada"}, D.es);
  // Closed villas, round 2 of fix 19 (the Calendar line, a closed villa's own accounts, a stay to come refused, deleting an empty villa); existing entries win
 diff --git a/site/index.html b/site/index.html
-index bc9074d..99bdc32 100644
+index bc9074d..a2e67f7 100644
 --- a/site/index.html
 +++ b/site/index.html
 @@ -7,10 +7,10 @@
@@ -1253,10 +1255,10 @@ index bc9074d..99bdc32 100644
 -<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?vtqwz8vl2j" />
 -<link rel="icon" type="image/png" sizes="192x192" href="./favicon-192.png?vtqwz8vl2j" />
 -<link rel="icon" type="image/svg+xml" href="./icon.svg?vtqwz8vl2j" />
-+<link rel="icon" href="./favicon.ico?vjqum6whm3" sizes="32x32" />
-+<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?vjqum6whm3" />
-+<link rel="icon" type="image/png" sizes="192x192" href="./favicon-192.png?vjqum6whm3" />
-+<link rel="icon" type="image/svg+xml" href="./icon.svg?vjqum6whm3" />
++<link rel="icon" href="./favicon.ico?v84omkx5at" sizes="32x32" />
++<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?v84omkx5at" />
++<link rel="icon" type="image/png" sizes="192x192" href="./favicon-192.png?v84omkx5at" />
++<link rel="icon" type="image/svg+xml" href="./icon.svg?v84omkx5at" />
  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
  <meta name="mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1265,7 +1267,7 @@ index bc9074d..99bdc32 100644
  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
 -<link rel="stylesheet" href="./styles.css?vtqwz8vl2j" />
-+<link rel="stylesheet" href="./styles.css?vjqum6whm3" />
++<link rel="stylesheet" href="./styles.css?v84omkx5at" />
  <link rel="preconnect" href="https://esm.sh" crossorigin />
 -<link rel="modulepreload" href="./h.js?vtqwz8vl2j" />
 -<link rel="modulepreload" href="./lib.js?vtqwz8vl2j" />
@@ -1278,17 +1280,17 @@ index bc9074d..99bdc32 100644
 -<link rel="modulepreload" href="./screens.js?vtqwz8vl2j" />
 -<link rel="modulepreload" href="./ops.js?vtqwz8vl2j" />
 -<link rel="modulepreload" href="./chat.js?vtqwz8vl2j" />
-+<link rel="modulepreload" href="./h.js?vjqum6whm3" />
-+<link rel="modulepreload" href="./lib.js?vjqum6whm3" />
-+<link rel="modulepreload" href="./i18n.js?vjqum6whm3" />
-+<link rel="modulepreload" href="./theme.js?vjqum6whm3" />
-+<link rel="modulepreload" href="./db.js?vjqum6whm3" />
-+<link rel="modulepreload" href="./ai.js?vjqum6whm3" />
-+<link rel="modulepreload" href="./ui.js?vjqum6whm3" />
-+<link rel="modulepreload" href="./forms.js?vjqum6whm3" />
-+<link rel="modulepreload" href="./screens.js?vjqum6whm3" />
-+<link rel="modulepreload" href="./ops.js?vjqum6whm3" />
-+<link rel="modulepreload" href="./chat.js?vjqum6whm3" />
++<link rel="modulepreload" href="./h.js?v84omkx5at" />
++<link rel="modulepreload" href="./lib.js?v84omkx5at" />
++<link rel="modulepreload" href="./i18n.js?v84omkx5at" />
++<link rel="modulepreload" href="./theme.js?v84omkx5at" />
++<link rel="modulepreload" href="./db.js?v84omkx5at" />
++<link rel="modulepreload" href="./ai.js?v84omkx5at" />
++<link rel="modulepreload" href="./ui.js?v84omkx5at" />
++<link rel="modulepreload" href="./forms.js?v84omkx5at" />
++<link rel="modulepreload" href="./screens.js?v84omkx5at" />
++<link rel="modulepreload" href="./ops.js?v84omkx5at" />
++<link rel="modulepreload" href="./chat.js?v84omkx5at" />
  <link rel="modulepreload" href="https://esm.sh/preact@10.24.3/es2022/preact.mjs" />
  <link rel="modulepreload" href="https://esm.sh/preact@10.24.3/es2022/hooks.mjs" />
  <link rel="modulepreload" href="https://esm.sh/htm@3.1.1" />
@@ -1298,43 +1300,43 @@ index bc9074d..99bdc32 100644
  <div id="root"><div class="boot">Loading Casa OS…</div></div>
 -<script src="./config.js?vtqwz8vl2j"></script>
 -<script type="module" src="./app.js?vtqwz8vl2j"></script>
-+<script src="./config.js?vjqum6whm3"></script>
-+<script type="module" src="./app.js?vjqum6whm3"></script>
++<script src="./config.js?v84omkx5at"></script>
++<script type="module" src="./app.js?v84omkx5at"></script>
  </body>
  </html>
 diff --git a/site/ops.js b/site/ops.js
-index 9ac5e78..04aaba8 100644
+index 9ac5e78..f52b111 100644
 --- a/site/ops.js
 +++ b/site/ops.js
 @@ -1,20 +1,21 @@
  // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
 -import { html } from './h.js?vtqwz8vl2j';
-+import { html } from './h.js?vjqum6whm3';
++import { html } from './h.js?v84omkx5at';
  import { useState, useEffect } from 'preact/hooks';
 -import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS, stayMoney } from './lib.js?vtqwz8vl2j';
 -import { shrinkImage } from './ai.js?vtqwz8vl2j';
 -import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vtqwz8vl2j';
-+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS, stayMoney } from './lib.js?vjqum6whm3';
-+import { shrinkImage } from './ai.js?vjqum6whm3';
-+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vjqum6whm3';
++import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS, stayMoney } from './lib.js?v84omkx5at';
++import { shrinkImage } from './ai.js?v84omkx5at';
++import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?v84omkx5at';
  // the ONE test for "those nights are taken" and its question (forms.js uses this file too; each only calls the other from inside a function, so the order of loading does not matter)
 -import { clashesFor, ClashSheet } from './forms.js?vtqwz8vl2j';
 -import { t } from './i18n.js?vtqwz8vl2j';
 -import * as db from './db.js?vtqwz8vl2j';
 -import { DepositSection } from './deposit-ui.js?vtqwz8vl2j';
 -import { depositsOn } from './deposits.js?vtqwz8vl2j';
-+import { clashesFor, ClashSheet } from './forms.js?vjqum6whm3';
-+import { t } from './i18n.js?vjqum6whm3';
-+import * as db from './db.js?vjqum6whm3';
-+import { DepositSection } from './deposit-ui.js?vjqum6whm3';
-+import { depositsOn } from './deposits.js?vjqum6whm3';
++import { clashesFor, ClashSheet } from './forms.js?v84omkx5at';
++import { t } from './i18n.js?v84omkx5at';
++import * as db from './db.js?v84omkx5at';
++import { DepositSection } from './deposit-ui.js?v84omkx5at';
++import { depositsOn } from './deposits.js?v84omkx5at';
  import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
  // a payment line read as the sums read it: the sheet opens with a line whose amount or day cannot be read
  import { lineOf } from './assistant/totals.js';
  import { lineOffer } from './assistant/payments.js';
 -import { openVillas, isClosed, becomesAhead } from './villas.js?vtqwz8vl2j';
 +import { applyBps } from './assistant/money.js';
-+import { openVillas, isClosed, becomesAhead } from './villas.js?vjqum6whm3';
++import { openVillas, isClosed, becomesAhead } from './villas.js?v84omkx5at';
  const plainErr = e => db.plainError(e);
  const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
  
@@ -1348,13 +1350,13 @@ index 9ac5e78..04aaba8 100644
            ${lines.map(p => { const L = lineOf(p); return html`<div key=${p.id} class="row" style="padding:7px 0;align-items:center;"><button class="tick" aria-label="Received" onClick=${() => S.canWrite && editPay(p, !p.received)} style=${'width:30px;height:30px;flex-shrink:0;border-radius:9px;border:1.5px solid ' + (p.received ? '#4E6E5D' : '#C9C0B2') + ';background:' + (p.received ? '#4E6E5D' : '#FFFDF9') + ';color:#FBF8F2;font-size:16px;font-weight:800;padding:0;'}>${p.received ? '✓' : ''}</button><div class="grow" style=${'min-width:0;' + (S.canWrite ? 'cursor:pointer;' : '')} onClick=${() => S.canWrite && editPay(p)}><div style="font-size:16px;">${p.label}</div><div class=${'muted' + (!p.received && L.due && L.due < T ? ' bad' : '')} style="font-size:13px;">${p.received ? t('Received') + ' ' + (L.received ? fmtDay(L.received) : '—') : t('Due') + ' ' + (L.due ? fmtDay(L.due) : '—') + (L.due && L.due < T ? ' · ' + t('overdue') : '')}${L.odd ? html` · <span class="warn" style="font-size:inherit;">${t('check this line')}</span>` : null}${S.canWrite ? html` · <u>${t('Edit')}</u>` : null}</div></div><button class="amt" style="border:none;background:none;padding:0;min-height:36px;" onClick=${() => S.canWrite && editPay(p)}>${fmt(L.amount)}</button></div>`; })}
            ${!lines.length ? html`<p class="muted" style="margin:6px 0 0;font-size:14px;">${t('No payment lines yet. Add a deposit and a balance.')}</p>` : null}</div>` : null}
 diff --git a/site/screens.js b/site/screens.js
-index 8c90c2f..74ee9ac 100644
+index 8c90c2f..142c752 100644
 --- a/site/screens.js
 +++ b/site/screens.js
 @@ -1,14 +1,14 @@
  // Today, Calendar, To do, Accounts.
 -import { html } from './h.js?vtqwz8vl2j';
-+import { html } from './h.js?vjqum6whm3';
++import { html } from './h.js?v84omkx5at';
  import { useState, useEffect, useRef } from 'preact/hooks';
 -import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?vtqwz8vl2j';
 -import { Chips, KpiRows, DateField, fitText } from './ui.js?vtqwz8vl2j';
@@ -1364,19 +1366,19 @@ index 8c90c2f..74ee9ac 100644
 -import { t, tr } from './i18n.js?vtqwz8vl2j';
 -import { DepositsCard, DepositAlerts } from './deposit-ui.js?vtqwz8vl2j';
 -import { isClosed, openVillas, villaOfPeriod } from './villas.js?vtqwz8vl2j';
-+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?vjqum6whm3';
-+import { Chips, KpiRows, DateField, fitText } from './ui.js?vjqum6whm3';
-+import { clashesFor, statusWord } from './forms.js?vjqum6whm3';
-+import * as db from './db.js?vjqum6whm3';
-+import { turnoverFor, stayBundle } from './ops.js?vjqum6whm3';
-+import { t, tr } from './i18n.js?vjqum6whm3';
-+import { DepositsCard, DepositAlerts } from './deposit-ui.js?vjqum6whm3';
-+import { isClosed, openVillas, villaOfPeriod } from './villas.js?vjqum6whm3';
++import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?v84omkx5at';
++import { Chips, KpiRows, DateField, fitText } from './ui.js?v84omkx5at';
++import { clashesFor, statusWord } from './forms.js?v84omkx5at';
++import * as db from './db.js?v84omkx5at';
++import { turnoverFor, stayBundle } from './ops.js?v84omkx5at';
++import { t, tr } from './i18n.js?v84omkx5at';
++import { DepositsCard, DepositAlerts } from './deposit-ui.js?v84omkx5at';
++import { isClosed, openVillas, villaOfPeriod } from './villas.js?v84omkx5at';
  // a payment line read as the sums read it (Still owed: an amount that is no number, a day that is no day)
  import { lineOf } from './assistant/totals.js';
  function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 diff --git a/site/settings2.js b/site/settings2.js
-index 7e9f9d0..693902c 100644
+index 7e9f9d0..56026af 100644
 --- a/site/settings2.js
 +++ b/site/settings2.js
 @@ -1,12 +1,12 @@
@@ -1384,35 +1386,35 @@ index 7e9f9d0..693902c 100644
  // These are the same tables the assistant reads (contacts, notes) and the usage log the Worker writes (ai_usage),
  // so what the owner sees here is exactly what the assistant works with. Shown once the migrations have run.
 -import { html } from './h.js?vtqwz8vl2j';
-+import { html } from './h.js?vjqum6whm3';
++import { html } from './h.js?v84omkx5at';
  import { useState, useEffect } from 'preact/hooks';
 -import { Sheet, Chips, Field } from './ui.js?vtqwz8vl2j';
 -import * as db from './db.js?vtqwz8vl2j';
 -import { t } from './i18n.js?vtqwz8vl2j';
 -import { openVillas } from './villas.js?vtqwz8vl2j';
-+import { Sheet, Chips, Field } from './ui.js?vjqum6whm3';
-+import * as db from './db.js?vjqum6whm3';
-+import { t } from './i18n.js?vjqum6whm3';
-+import { openVillas } from './villas.js?vjqum6whm3';
++import { Sheet, Chips, Field } from './ui.js?v84omkx5at';
++import * as db from './db.js?v84omkx5at';
++import { t } from './i18n.js?v84omkx5at';
++import { openVillas } from './villas.js?v84omkx5at';
  
  const KINDS = [['staff', 'Staff'], ['vendor', 'Supplier'], ['guest', 'Guest'], ['owner', 'Owner'], ['other', 'Other']];
  const kindLabel = k => k === 'agency' ? 'Agency' : (KINDS.find(x => x[0] === k) || ['', 'Other'])[1];
 diff --git a/site/ui.js b/site/ui.js
-index e25f35d..e2399b1 100644
+index e25f35d..9080db4 100644
 --- a/site/ui.js
 +++ b/site/ui.js
 @@ -1,7 +1,7 @@
  // Shared bits: sheets, chips, fields, confirm.
 -import { html } from './h.js?vtqwz8vl2j';
-+import { html } from './h.js?vjqum6whm3';
++import { html } from './h.js?v84omkx5at';
  import { useState, useEffect } from 'preact/hooks';
 -import { today } from './lib.js?vtqwz8vl2j';
-+import { today } from './lib.js?vjqum6whm3';
++import { today } from './lib.js?v84omkx5at';
  
  // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
  // A form half filled in must not vanish by a slip of the thumb; it is closed with its own button.
 diff --git a/site/voice.js b/site/voice.js
-index 7f649e3..b98439f 100644
+index 7f649e3..d4000a1 100644
 --- a/site/voice.js
 +++ b/site/voice.js
 @@ -2,8 +2,8 @@
@@ -1421,8 +1423,8 @@ index 7f649e3..b98439f 100644
  import { useState, useEffect, useRef } from 'preact/hooks';
 -import * as ai from './ai.js?vtqwz8vl2j';
 -import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vtqwz8vl2j';
-+import * as ai from './ai.js?vjqum6whm3';
-+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vjqum6whm3';
++import * as ai from './ai.js?v84omkx5at';
++import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v84omkx5at';
  
  export const fmtClock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
  
@@ -2564,10 +2566,10 @@ index 0000000..062abc4
 +});
 diff --git a/tests/iva-turn-worker.test.mjs b/tests/iva-turn-worker.test.mjs
 new file mode 100644
-index 0000000..0007c5f
+index 0000000..0a4b6e8
 --- /dev/null
 +++ b/tests/iva-turn-worker.test.mjs
-@@ -0,0 +1,1356 @@
+@@ -0,0 +1,1381 @@
 +// (4/24) James, 5 December 2026: THE rule for the base, IVA and rate of an expense in the chat on live (/ai/intake, the
 +// shared core site/assistant-core.js finalize, the rule in site/assistant/invoices.js figuresTurn, totalByHand and
 +// figuresFor), rounds 4 to 10 (rounds 9-10 at the end: the model's figures are his only when his words carry them; the figures as read come back only through the question "Which base and IVA?"). Round 7 replaced the figures remembered per total (round 4 to 6: offers, 'kept', his
@@ -3792,7 +3794,8 @@ index 0000000..0007c5f
 +// by card", "el IVA ya esta incluido en la factura"), even with a model that fills the empty base and IVA from the
 +// invoice. B: a rate he states in a reply that leaves "Which base and IVA?" or "Is the total X?" open is his from then
 +// on, never the rate he has just turned down beside a later total; and beside his own base and IVA the rate his take-back
-+// points to waits for his answer to "Which base and IVA?" (a reply that leaves the question, or Skip, keeps his rate).
++// points to waits for his answer to "Which base and IVA?" (a reply that leaves the question, or Skip, keeps his rate);
++// with "Is the total X?" open it is as in round 15 (the total he gives asks "Which base and IVA?").
 +// Each test but the guards fails on round 15
 +// (wip/round5/iva15-on-v71.patch).
 +test('round 16: rateBackSaid, the words that take back his rate', () => {
@@ -3923,17 +3926,41 @@ index 0000000..0007c5f
 +      assert.deepEqual(split(await c.say('no, it was 242', { amount: 242 })), [242, null, null, 10], bw + ' / his, then 242');
 +    }
 +  });
++
++  test(mode + ' round 16: with "Is the total X?" open, his take-back is as in round 15: the total he gives asks "Which base and IVA?" where his figures and the invoice\'s both make it (GUARD)', async () => {
++    const BACKS = [['sorry, forget that, everything as printed on the invoice', FILL], ['no wait, the IVA rate is as on the invoice', { vat_pct: 21 }]];
++    for (const photo of [true, false]) for (const [bw, bf] of BACKS) {
++      const open = async () => {
++        const c = await obras16(photo);
++        assert.deepEqual(split(await c.say('the total was 125', { amount: 125 })), [125, null, null, null]);
++        let q = await c.say(MINE[0], MINE[1]); assert.equal(q.question && q.question.field, 'amount', 'Is the total 121?');
++        q = await c.say(bw, bf); assert.equal(q.question && q.question.field, 'amount', bw);
++        return { c, q };
++      };
++      // 121, which his 110 + 11 and the invoice's 100 + 21 both make: asked, never his figures he took back without a
++      // word (a version of round 16 that kept his rate here wrote 121/110/11 at 10 with no question)
++      for (const how of ['tap', 'no, 121', '121']) {
++        const { c, q } = await open();
++        const id = q.question.options[0].id;
++        const p = how === 'tap' ? await c.say(id, null, { tap: id }) : await c.say(how, { amount: 121 });
++        assert.equal(p.question && p.question.field, 'figures', bw + ' / ' + how);
++      }
++      // a total neither makes: base and IVA empty, the rate his take-back gave (round 15 the same)
++      const { c } = await open();
++      assert.deepEqual(split(await c.say('the total was 242', { amount: 242 })), [242, null, null, 21], bw + ' / 242');
++    }
++  });
 +}
 diff --git a/tools/site.lock b/tools/site.lock
-index c741d88..d3fe3aa 100644
+index c741d88..bbc4ee7 100644
 --- a/tools/site.lock
 +++ b/tools/site.lock
 @@ -1,4 +1,4 @@
  {
 -  "token": "tqwz8vl2j",
 -  "hash": "b1e41ad460a4470108ee56bd1e3c274d5eedb666d474b3a4fe32f2e3ac9d9d81"
-+  "token": "jqum6whm3",
-+  "hash": "463d060dea04e19ea290b482e04fb605ed98fedfdccdf7d9016ff8bd57f8c83c"
++  "token": "84omkx5at",
++  "hash": "818a45dbb20bff7722c039fd8fed0c15ab9e1d8f6445c6833725e60a9998214b"
  }
 diff --git a/worker/src/propose.js b/worker/src/propose.js
 index 2a3c85f..92829be 100644

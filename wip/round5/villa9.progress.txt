@@ -1,0 +1,9 @@
+06:12 start: round 8 villa8.patch applied (3way), own cluster r3villa9fix on 5751
+06:22 core: startsAnother narrowed (his record verb / elliptic payee+figure / got+figure; another+record noun), by_words needs otherOne, rule (3) villasMeant asks plain; r1-r8 core tests pass
+06:26 r9-core test (5): pass on fix, fail 5/5 on round 8 and HEAD (each on a check row); probes: only probe8A/probe8B rows change (Jondal card -> ask, or plain ask -> round 7's closed ask / Nou kept), all open runs == HEAD
+06:27 r9-chat test (4, real screen + Worker): pass on fix, fail 4/4 on round 8 and HEAD
+06:30 villasMeant: only a name after a no or comparison is passing (Jondal not Nou names Jondal); probes unchanged
+06:32 
+pronoun object exclusion (we also hired him at Jondal) + test rows; r9-core 5/5, words9 94 right
+06:36 fix3 tree (head.tar + partial applies clean): core probes = r8 except probe8A/B closed (ask), open runs = HEAD; screens = r8 except sc8 (5 failing + poolman partial now ask) and sc8also (6 rows now ask); OPEN runs = r8; wrangler dry-run ok
+06:41 final: stamp run, full suite 2600 tests 2596 pass 0 fail 4 todo; smoke:layout passed; wrangler dry-run ok; stamp restored 338kee17b; villa9.patch written (51 files, applies to clean archive, = tested tree); cluster r3villa9fix dropped

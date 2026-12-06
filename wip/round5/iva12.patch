@@ -12,10 +12,17 @@ index dcb5e9a..61913c2 100644
  | Totals | Every money figure in the reply must appear in a tool result of this turn or in the owner's text. If not, one corrective round, then a safe fallback sentence. |
  | Saved | A reply that claims something was saved is replaced by the standard "check the card and confirm" sentence in the owner's language. |
 diff --git a/site/assistant-core.js b/site/assistant-core.js
-index a5f44a6..6129de6 100644
+index a5f44a6..f066fbc 100644
 --- a/site/assistant-core.js
 +++ b/site/assistant-core.js
-@@ -7,7 +7,7 @@ import { isDate, nextOccurrence } from './assistant/dates.js';
+@@ -1,13 +1,13 @@
+ // Casa OS — assistant core. ONE source: the Worker imports this file (bundled by Wrangler), the site and the tests import it too.
+ // Pure functions only: no fetch, no DOM. Everything the model is told, and everything decided
+ // deterministically about its answer, lives here.
+-import { parseMoney as parseCents, moneyCandidates, wordAmounts } from './assistant/money.js';
++import { parseMoney as parseCents, moneyCandidates, wordAmounts, NUMBER_WORDS } from './assistant/money.js';
+ import { isDate, nextOccurrence } from './assistant/dates.js';
+ // names printed on documents against the guests of stays, and the lines of money on a stay: one source each, shared
  // with the new assistant (worker/src/documents.js) and with the stay sheet and Confirm (site/forms.js, site/chat.js)
  import { namesFit, linePoints, payeeIsGuest } from './assistant/names.js';
  import { openLineFor, paymentTwin, lineSource } from './assistant/payments.js';
@@ -92,7 +99,7 @@ index a5f44a6..6129de6 100644
 +// number elsewhere ("paid 21 days late", "room 21") need not be the figure; those go to the question (figuresTurn).
 +const TAX_W = '(?:iva|vat|btw|tva|mwst|ust|tax|impuesto)', BASE_W = '(?:base(?: imponible)?|net|neto|netto|basis|grondslag|ht|hors taxe)';
 +const LINK_W = '(?:\\s+(?:is|was|were|are|es|era|fue|est|etait|ist|war|bedraagt|wordt|of|de|the|el|la|le|het|die|der)){0,2}';
-+const NUM_W = '(\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?![\\d.,]*\\d)(?!\\s*(?:incl|inclu|compris|inkl))';
++const NUM_W = '(\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?![\\d.,]*\\d)(?!\\s*(?:incl|inclu|compris|inkl))(?!\\s*/\\s*\\d)';
 +const LABEL_RE = { net: BASE_W, vat: TAX_W };
 +export function labelledIn(text, key) {
 +  const t = amountText(text), w = LABEL_RE[key], out = new Set();
@@ -105,7 +112,7 @@ index a5f44a6..6129de6 100644
  // the deposit's own figure: said right beside its words ("the 25,000 security deposit", "la caution de 25 000",
  // "25,000 of their security deposit"); a date or "14 nights" elsewhere is not it
  const keepNums = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9.,€ ]+/g, ' ').replace(/(?<!\d)[.,]|[.,](?!\d)/g, ' ').replace(/\s+/g, ' ').trim();
-@@ -1448,18 +1493,151 @@ function docUpdateStay(merged, state, ctx, opts) {
+@@ -1448,18 +1493,160 @@ function docUpdateStay(merged, state, ctx, opts) {
  // inv5: a total the base and IVA printed contradict is never kept without his answer. The IVA is the percent printed of
  // the amount read (the base was read as the total: 1,000 € with IVA 21 % of 210 €), or the base and IVA printed differ
  // from the total by more than 1 €: "Is the total X €?", X the base plus the IVA, the figure read offered too. Asked once.
@@ -226,18 +233,27 @@ index a5f44a6..6129de6 100644
 +// is asked again
 +const FIG_PLAIN = new Set(('the a an and plus ok okay yes yep please keep is it its s was that this one ones euro euros eur iva vat base net '
 +  + 'el la lo los las y e si vale de del es era son por favor le les l et oui d accord du est c sil vous plait tva '
-+  + 'der die das den und ja bitte ist war mwst ust basis netto het en graag btw alstublieft').split(' '));
++  + 'der die das den und ja bitte ist war mwst ust basis netto het en graag btw alstublieft '
++  + 'as i right correct correcto correcta exacto exact exactly juste richtig stimmt klopt goed bien good fine').split(' '));
++// his word for one choice ("mine, the 11", "the invoice ones, 21"): a pick only when the number is of that same choice
++const FIG_SIDE = { mine: new Set('mine my figures numbers said mias mios mis cifras dije miennes mes chiffres dit meine zahlen gesagt mijn cijfers gezegd'.split(' ')),
++  read: new Set('invoice printed original ticket receipt first message factura impreso primer mensaje facture imprime premier rechnung gedruckt erste factuur bon eerste'.split(' ')) };
++// an amount in words ("eleven", "once", "vingt et un") counts as a figure, like digits
++const FIG_NUMW = new RegExp('\\b(?:' + NUMBER_WORDS + ')\\b', 'g');
 +export function figuresPicked(text, state) {
 +  const c = figChoice(state); if (!c) return null;
 +  const l = fold(String(text == null ? '' : text));
 +  if (FIG_NOT_RE.test(l) || FIG_TOTAL_RE.test(l)) return null;
-+  if (l.replace(/\d+(?:[.,]\d+)*/g, ' ').split(/[^a-z]+/).some(w => w && !FIG_PLAIN.has(w))) return null;
++  const words = l.replace(/\d+(?:[.,]\d+)*/g, ' ').replace(FIG_NUMW, ' ').split(/[^a-z]+/).filter(w => w && !FIG_PLAIN.has(w));
++  const side = words.length ? (words.every(w => FIG_SIDE.mine.has(w)) ? 'mine' : words.every(w => FIG_SIDE.read.has(w)) ? 'read' : 'other') : null;
++  if (side === 'other') return null;
 +  const said = amountsIn(text); if (!said.size) return null;
 +  const set = f => new Set([f.net, f.vat].filter(finite).map(x => Math.round(x * 100)));
 +  const m = set(c.shown.mine), r = set(c.shown.read);
 +  if ([...said].some(x => !m.has(x) && !r.has(x))) return null;
 +  const onlyM = [...said].some(x => m.has(x) && !r.has(x)), onlyR = [...said].some(x => r.has(x) && !m.has(x));
-+  return onlyM && !onlyR ? 'mine' : onlyR && !onlyM ? 'read' : null;
++  const pick = onlyM && !onlyR ? 'mine' : onlyR && !onlyM ? 'read' : null;
++  return side && pick !== side ? null : pick;
 +}
 +// "Which base and IVA?" is open and his reply changes the expense in his own words without answering it ("no, the total
 +// was 131", "base 120 and IVA 12"): the state to make it in, the question withdrawn and not asked again (his figures
@@ -263,7 +279,7 @@ index a5f44a6..6129de6 100644
  // boo11: a stay read off a document of more than 31 nights is asked about once: a date read month first ("07/03/2027"
  // read as 7 March) made a stay of 132 nights. The date the other way round is offered first when it makes a stay of 31
  // nights or less, then the date as read. The date asked is not kept until he answers.
-@@ -1527,6 +1705,58 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1527,6 +1714,58 @@ export function finalize(parsed, state, ctx, thread, opts) {
    opts = opts || {}; const lang = ctx.language;
    const merged = Object.assign({}, state.draft || {});
    const fresh = parsed.fields || {}; Object.keys(fresh).forEach(k => { if (has(fresh[k])) merged[k] = fresh[k]; });
@@ -322,7 +338,7 @@ index a5f44a6..6129de6 100644
    let kind = parsed.kind;
    // boo6: what he means to do is read from his own words. With a document, those are his messages since the photo, never
    // the message the app sends with it ("...when the document does not name one: ask me" read as "not", an edit verb, so a
-@@ -1793,6 +2023,12 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1793,6 +2032,12 @@ export function finalize(parsed, state, ctx, thread, opts) {
    if (kind === 'create_booking' && merged.friend == null && Number(merged.rent) > 0) merged.friend = false;
    if (merged.assignee && ctx.people.some(p => p.id === merged.assignee)) merged.assignee = ctx.people.find(p => p.id === merged.assignee).label;
    if (merged.vendor && ctx.people.some(p => p.id === merged.vendor)) merged.vendor = ctx.people.find(p => p.id === merged.vendor).label;
@@ -335,7 +351,7 @@ index a5f44a6..6129de6 100644
    const askedNow = state.asked || [];
    const v = validate(kind, merged, ctx, Object.assign({}, opts, { doc: isDoc, allowLarge: !!opts.allowLarge || askedNow.includes('amount'), allowLargeRent: askedNow.includes('rent') }));
    kind = v.kind;
-@@ -1847,6 +2083,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1847,6 +2092,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
      }
    }
    const nextState = { mode: 'gathering', kind, draft: v.fields, asked: (state.asked || []).slice(), skipped: (state.skipped || []).slice(), field: null, questions: state.questions || 0 };
@@ -344,7 +360,7 @@ index a5f44a6..6129de6 100644
    // read off a photographed document (this turn, or the question that began with it); the document's other records wait
    const doc = !!(opts.document || state.doc); if (doc) nextState.doc = true;
    // for a new booking read off the same document: its stay does not exist yet, so no stay is asked; Confirm puts it on
-@@ -1887,7 +2125,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1887,7 +2134,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
    if (kind === 'record_payment' && !askedKind && state.kind_ask) askKind = true;
    const kindQ = kind === 'record_payment' && askKind && !askedKind ? moneyKindAsk(false, typeof v.fields.amount === 'number' && Number.isFinite(v.fields.amount) ? Math.abs(v.fields.amount) : null) : null;
    if (kindQ && opts.side) parsed.__ask = kindQ;
@@ -354,7 +370,7 @@ index a5f44a6..6129de6 100644
    if (!question) {
      const modelQ = parsed.question && parsed.question.field && !has(v.fields[parsed.question.field]) && !nextState.asked.includes(parsed.question.field) ? parsed.question : null;
      // what is missing on the card (the villa, who paid, how, what for) comes after it, since a security deposit needs none
-@@ -1918,6 +2157,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1918,6 +2166,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
    const done = !question;
    if (question) { nextState.field = question.field; nextState.lastQuestion = question.text; nextState.asked.push(question.field); nextState.questions += 1; }
    else nextState.mode = 'confirming';
@@ -363,7 +379,7 @@ index a5f44a6..6129de6 100644
    // never claim to have saved (rule 6): "I've saved" becomes "I am preparing"; any other sentence that says it is saved,
    // recorded, filed, logged, added, booked or done becomes a neutral one
    let reply = noSavedClaim(String(parsed.reply || '').replace(/\b(I['’]?ve|I have|have) (sent|saved|added|created|recorded|booked)\b/i, 'I am preparing'), lang, kind);
-@@ -1925,6 +2166,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1925,6 +2175,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
    // replaced by "How much was it?" alone, so he did not learn why he was asked)
    if (question && (!reply || /\?\s*$/.test(reply))) { const before = reply.replace(/[^.!?]*\?\s*$/, '').trim(); reply = before && before !== reply ? before + ' ' + question.text : question.text; }
    const proposal = { kind, reply, summary: parsed.summary || '', document: doc, done, confidence: parsed.confidence == null ? 0.8 : parsed.confidence, question: question ? { text: question.text, field: question.field, options: (question.options || []).slice(0, question.field === 'booking_id' ? 4 : 3) } : null, fields: v.fields, field_sources: Array.isArray(parsed.field_sources) ? parsed.field_sources : [], unresolved: v.unresolved };
@@ -373,7 +389,7 @@ index a5f44a6..6129de6 100644
    // for a new booking read off the same document: Confirm puts it on the stay that booking card makes, or asks; never on
    // another stay of the same family by its name (site/chat.js newStayOf)
    if (forNewStay && (kind === 'record_payment' || kind === 'security_deposit')) proposal.for_new_stay = true;
-@@ -1934,8 +2178,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1934,8 +2187,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
    if (nextState.new_stay_key) proposal.new_stay_key = nextState.new_stay_key;
    return { proposal, state: nextState };
  }
@@ -385,7 +401,7 @@ index a5f44a6..6129de6 100644
    ctx = forKind(state.kind, ctx, state.doc);
    const r = parseAnswer(field, raw, ctx);
    const s = { mode: state.mode, kind: state.kind, draft: Object.assign({}, state.draft || {}), asked: (state.asked || []).slice(), skipped: (state.skipped || []).slice(), field: null, questions: state.questions || 0 };
-@@ -1948,6 +2193,8 @@ export function applyAnswer(state, field, raw, ctx) {
+@@ -1948,6 +2202,8 @@ export function applyAnswer(state, field, raw, ctx) {
    if (state.kind_ask) s.kind_ask = true;       // rule A: "rent, or the security deposit?" still to ask
    if (state.kind_dep) s.kind_dep = true;       // ...for a security deposit the model read (a deposit for rule B)
    if (state.kind_said) s.kind_said = state.kind_said;   // ...answered: rent (or an expense)
@@ -394,7 +410,7 @@ index a5f44a6..6129de6 100644
    // Rule A: "Is the X € rent, or the security deposit?" cannot be skipped and is never decided without his answer. Skip
    // (the screen no longer shows it on this question; a typed "skip", or a tap from an older screen), a reply that says
    // neither or both ('__again', kindSaid) or one that cannot be read: the same question again, with its two buttons. Skip
-@@ -2020,9 +2267,29 @@ export function applyAnswer(state, field, raw, ctx) {
+@@ -2020,9 +2276,29 @@ export function applyAnswer(state, field, raw, ctx) {
      if (st0 && !has(s.draft.house_id)) s.draft.house_id = st0.house_id;
      return { state: s, ask: null };
    }
@@ -1140,10 +1156,10 @@ index 0000000..d7d9327
 +}
 diff --git a/tests/iva-echo-worker.test.mjs b/tests/iva-echo-worker.test.mjs
 new file mode 100644
-index 0000000..7345661
+index 0000000..bfa76d8
 --- /dev/null
 +++ b/tests/iva-echo-worker.test.mjs
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,177 @@
 +// (4/24) James, 5 December 2026, round 3: a total corrected by hand empties the base and IVA read with another total,
 +// so the accountant's file never shows base + IVA different from the total. THE rule (site/assistant/invoices.js
 +// totalByHand), order-independent: the figures AS READ (total, base, IVA, rate) stay on the draft, through the app's
@@ -1248,7 +1264,8 @@ index 0000000..7345661
 +    const card = await c.say('paid by card', { method: 'card', net: 100, vat: 21 });
 +    assert.equal(card.fields.method, 'card');
 +    assert.deepEqual(split(card), [125, null, null, null], 'base and IVA read for 121 came back beside 125');
-+    assert.deepEqual(split(await c.say('the base is 103,31 and the IVA 21,69', { net: 103.31, vat: 21.69 })), [125, 103.31, 21.69, null], 'his own base and IVA');
++    // (round 12) 103,31 + 21,69 is 21 % of 125 as a supplier rounds it: the rate as read goes with them
++    assert.deepEqual(split(await c.say('the base is 103,31 and the IVA 21,69', { net: 103.31, vat: 21.69 })), [125, 103.31, 21.69, 21], 'his own base and IVA');
 +  });
 +
 +  test(mode + ': a typo, then the right figure: 121, 1210, 121 ends with base and IVA as read; the total as read brings them back too', async () => {
@@ -2036,10 +2053,10 @@ index 0000000..062abc4
 +});
 diff --git a/tests/iva-turn-worker.test.mjs b/tests/iva-turn-worker.test.mjs
 new file mode 100644
-index 0000000..b9fc215
+index 0000000..b846b3d
 --- /dev/null
 +++ b/tests/iva-turn-worker.test.mjs
-@@ -0,0 +1,882 @@
+@@ -0,0 +1,895 @@
 +// (4/24) James, 5 December 2026: THE rule for the base, IVA and rate of an expense in the chat on live (/ai/intake, the
 +// shared core site/assistant-core.js finalize, the rule in site/assistant/invoices.js figuresTurn, totalByHand and
 +// figuresFor), rounds 4 to 10 (rounds 9-10 at the end: the model's figures are his only when his words carry them; the figures as read come back only through the question "Which base and IVA?"). Round 7 replaced the figures remembered per total (round 4 to 6: offers, 'kept', his
@@ -2894,12 +2911,25 @@ index 0000000..b9fc215
 +  test(mode + ' round 12: a typed reply to "Which base and IVA?" with a day, a count or a choice word beside a number is no pick (A: 3, B: 1)', async () => {
 +    const asked = async photo => { const c = await obras(photo); await c.say('the base was 110 and the IVA 11', { net: 110, vat: 11 }); const q = await c.say('sorry, the IVA is as printed on the invoice', { vat: 21 }); assert.equal(q.question && q.question.field, 'figures'); return c; };
 +    for (const photo of [true, false]) {
-+      for (const [words, fill] of [['the invoice ones, paid on the 11', { vat: 21 }], ['como en la factura, la pagué el 11', { vat: 21 }], ['mine, it was paid on the 21', { vat: 21 }], ['and the date is the 21', { vat: 21 }], ['it was for room 21', { vat: 21 }], ['for 21 guests', { vat: 21 }], ['betaald op 21', { vat: 21 }], ['the invoice ones, paid on the 11', null], ['and the date is the 21', null], ['for 21 guests', null]]) {
++      for (const [words, fill] of [['the invoice ones, paid on the 11', { vat: 21 }], ['como en la factura, la pagué el 11', { vat: 21 }], ['mine, it was paid on the 21', { vat: 21 }], ['and the date is the 21', { vat: 21 }], ['it was for room 21', { vat: 21 }], ['for 21 guests', { vat: 21 }], ['betaald op 21', { vat: 21 }], ['the invoice ones, paid on the 11', null], ['and the date is the 21', null], ['for 21 guests', null], ['mine, the 21', null], ['the invoice ones, 11', null]]) {
 +        const c = await asked(photo);
 +        const r = await c.say(words, fill);
 +        assert.equal(r.question && r.question.field, 'figures', words + ' (' + JSON.stringify(fill) + '): asked again (round 11 picked from the number): ' + JSON.stringify(r.question));
 +        assert.deepEqual(split(r).slice(1, 3), [110, 11], words + ': his figures still on the card');
 +      }
++      // his word for a choice beside a number of that same choice: a pick
++      const m = await asked(photo);
++      const mine = await m.say('mine, the 11', null);
++      assert.equal(mine.question, null, '"mine, the 11": ' + JSON.stringify(mine.question)); assert.deepEqual(split(mine), [121, 110, 11, 21]);
++      for (const [words, fill, want] of [['eleven', { vat: 11 }, 'mine'], ['11 is right', { vat: 11 }, 'mine'], ['as I said, 11', null, 'mine'], ['21 as printed', { vat: 21 }, 'read']]) {
++        const a = await asked(photo);
++        const r = await a.say(words, fill);
++        if (want === 'mine') { assert.equal(r.question, null, words + ': ' + JSON.stringify(r.question)); assert.deepEqual(split(r), [121, 110, 11, 21], words); }
++        else { assert.equal(r.question && r.question.field, 'amount', words + ': ' + JSON.stringify(r.question)); assert.deepEqual(split(r), [null, 110, 21, 21], words); }
++      }
++      const i = await asked(photo);
++      const inv21 = await i.say('the invoice ones, 21', { vat: 21 });
++      assert.equal(inv21.question && inv21.question.field, 'amount', '"the invoice ones, 21": the IVA as printed, then Is the total 131?'); assert.deepEqual(split(inv21), [null, 110, 21, 21]);
 +    }
 +  });
 +
@@ -2919,7 +2949,7 @@ index 0000000..b9fc215
 +  const core = await import('../site/assistant-core.js');
 +  const eur = s => [...s].map(c => c / 100).sort((x, y) => x - y);
 +  for (const [t, want] of [['50/10,50', [10.5, 50]], ['40/8,40', [8.4, 40]], ['21/11', []], ['31/12/2026', []], ['paid on 21/11, base 110 and IVA 22', [22, 110]], ['32/12', [12, 32]]]) assert.deepEqual(eur(core.amountsIn(t)), want, t);
-+  for (const [t, k, want] of [['IVA 21 incluido', 'vat', []], ['TVA 21 comprise', 'vat', []], ['inkl. 21 MwSt', 'vat', []], ['lleva el 21 de IVA', 'vat', []], ['base 100 IVA 21', 'vat', [21]], ['base 100 IVA 21', 'net', [100]], ['IVA 21 is right', 'vat', [21]], ['21 de IVA', 'vat', [21]]]) assert.deepEqual(eur(core.labelledIn(t, k)), want, t + ' / ' + k);
++  for (const [t, k, want] of [['IVA 21 incluido', 'vat', []], ['TVA 21 comprise', 'vat', []], ['inkl. 21 MwSt', 'vat', []], ['lleva el 21 de IVA', 'vat', []], ['base 100 IVA 21', 'vat', [21]], ['base 100 IVA 21', 'net', [100]], ['IVA 21 is right', 'vat', [21]], ['21 de IVA', 'vat', [21]], ['base and IVA 40/8,40', 'vat', []], ['base/IVA 90/18,90', 'vat', []]]) assert.deepEqual(eur(core.labelledIn(t, k)), want, t + ' / ' + k);
 +  for (const [n, v, p, want] of [[10, 2.12, 21, true], [1105.5, 232.15, 21, true], [103.31, 21.69, 21, true], [100, 21, 21, true], [110, 11, 21, false], [100, 21, 20, false], [100, 20, 21, false], [1000, 200, 21, false], [100000, 21000, 21, true], [100000, 20000, 21, false]]) assert.equal(inv.rateFits(n, v, p), want, [n, v, p].join(' / '));
 +});
 diff --git a/worker/src/propose.js b/worker/src/propose.js

@@ -1,0 +1,11 @@
+07:18 start: round 9 villa9.patch applied (3way), own cluster r3villa10fix on 5781
+07:35 core: rule 1 ask unless flag false + villasMeant; rule 2 hisAnother; (3) openAnswered turned-down, sentence-start no
+07:39 old test rows updated (r5 t5, r7 core 1-2, r7 chat 2, r8 1+4, r9 1-2): flag left out now asks; all villa tests pass
+07:44 villasMeant: first clause + he/she/they; flag-false passing mentions now ask
+07:47 new tests/villa-closed-r10-core.test.mjs (fails 5/5 on r9 and head, passes)
+07:49 new tests/villa-closed-r10-chat.test.mjs (fails 3/3 on r9 and head, passes)
+07:50 chat test: typed no, Nou case (fails 4/4 on r9)
+07:54 villasMeant: and-split, figure-first; look-hard rows in r10 core test
+07:58 rule 2 widened: villasMeant other villa after tap asks whatever the flag; flag true + his words start another record asks
+08:08 re-ask path: rule 2 skipped when the model gave nothing for the record (Worker re-asks the open question); guard added to r10-chat test 3
+08:18 final: villa10.patch written (572276 bytes); full suite 2609 tests, 2605 pass, 0 fail, 4 todo; smoke:layout passed; wrangler dry-run ok; applies to clean git archive HEAD

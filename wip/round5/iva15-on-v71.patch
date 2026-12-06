@@ -12,7 +12,7 @@ index dcb5e9a..61913c2 100644
  | Totals | Every money figure in the reply must appear in a tool result of this turn or in the owner's text. If not, one corrective round, then a safe fallback sentence. |
  | Saved | A reply that claims something was saved is replaced by the standard "check the card and confirm" sentence in the owner's language. |
 diff --git a/site/assistant-core.js b/site/assistant-core.js
-index 5792b44..ec6aca9 100644
+index 5792b44..2e8c318 100644
 --- a/site/assistant-core.js
 +++ b/site/assistant-core.js
 @@ -1,13 +1,13 @@
@@ -312,7 +312,7 @@ index 5792b44..ec6aca9 100644
  // boo11: a stay read off a document of more than 31 nights is asked about once: a date read month first ("07/03/2027"
  // read as 7 March) made a stay of 132 nights. The date the other way round is offered first when it makes a stay of 31
  // nights or less, then the date as read. The date asked is not kept until he answers.
-@@ -1837,6 +2057,63 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -1837,6 +2057,66 @@ export function finalize(parsed, state, ctx, thread, opts) {
    opts = opts || {}; const lang = ctx.language;
    const merged = Object.assign({}, state.draft || {});
    const fresh = parsed.fields || {}; Object.keys(fresh).forEach(k => { if (has(fresh[k])) merged[k] = fresh[k]; });
@@ -341,11 +341,14 @@ index 5792b44..ec6aca9 100644
 +  // In a later message of his about it, a percentage in his words that the model takes as the rate is his too ("sorry,
 +  // the rate is 21% after all", "no, 21%": round 8, pctSaid), not a discount or a tip
 +  let rateNow = !opts.document && pctNow !== null && pctNow >= 0 && pctNow <= 100 && (rateSaid(saidNow, pctNow) || (handTurn && pctSaid(saidNow, pctNow))) ? pctNow : null;
-+  // (round 15, check B of round 14) his words take back a rate he stated before, pointing to the figures as read ("sorry,
-+  // forget that, everything as printed on the invoice", "no wait, the IVA rate is as on the invoice": backSaid), and the
-+  // model gives the rate as read: that rate is his from this message on, as when he says it ("the IVA is at 21%"), never
-+  // the rate he took back kept beside figures it contradicts
-+  if (rateNow === null && handTurn && pctNow !== null && rateOf(state) !== null && pctNow !== rateOf(state) && has(read.vat_pct) && Number(read.vat_pct) === pctNow && backSaid(saidNow)) rateNow = pctNow;
++  // (round 15, check B of round 14) his words point to the figures as read ("sorry, forget that, everything as printed on
++  // the invoice", "no wait, the IVA rate is as on the invoice": backSaid) and the model changes the rate to the one read
++  // (from a rate he stated before, or from the rate the card showed): that rate is his in this message, as when he says
++  // it ("the IVA is at 21%"): the rate he took back is never kept beside figures it contradicts, the invoice's rate is
++  // never dropped at a total of his, and beside his own base and IVA "Which base and IVA?" decides. The model giving no
++  // rate, his own, or the rate the card already showed (a complete draft echoed back) changes nothing: those words are
++  // broad on purpose ("I forgot to say", "de la factura") and alone only ever lead to the question.
++  if (rateNow === null && handTurn && pctNow !== null && has(read.vat_pct) && Number(read.vat_pct) === pctNow && ((rateOf(state) !== null && rateOf(state) !== pctNow) || !(has(state.draft.vat_pct) && Number(state.draft.vat_pct) === pctNow)) && backSaid(saidNow)) rateNow = pctNow;
 +  let rateHis = rateNow !== null ? rateNow : sameExpense && !newOne ? rateOf(state) : null;
 +  // (round 9) a base or an IVA as read the model gives back in place of his, his words not saying which: asked once
 +  // ("Which base and IVA?", figPick), after that his figures stand
@@ -376,7 +379,7 @@ index 5792b44..ec6aca9 100644
    let kind = parsed.kind;
    // boo6: what he means to do is read from his own words. With a document, those are his messages since the photo, never
    // the message the app sends with it ("...when the document does not name one: ask me" read as "not", an edit verb, so a
-@@ -2315,6 +2592,12 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -2315,6 +2595,12 @@ export function finalize(parsed, state, ctx, thread, opts) {
    if (kind === 'create_booking' && merged.friend == null && Number(merged.rent) > 0) merged.friend = false;
    if (merged.assignee && ctx.people.some(p => p.id === merged.assignee)) merged.assignee = ctx.people.find(p => p.id === merged.assignee).label;
    if (merged.vendor && ctx.people.some(p => p.id === merged.vendor)) merged.vendor = ctx.people.find(p => p.id === merged.vendor).label;
@@ -389,7 +392,7 @@ index 5792b44..ec6aca9 100644
    const askedNow = state.asked || [];
    // money that no stay takes goes into its villa itself: a closed villa refuses it (validate)
    const noStayNow = kind === 'record_payment' && !has(merged.booking_id) && !pickStay && !forNewStay && !(parsed.__ask && parsed.__ask.field === 'booking_id');
-@@ -2373,6 +2656,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -2373,6 +2659,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
      }
    }
    const nextState = { mode: 'gathering', kind, draft: v.fields, asked: (state.asked || []).slice(), skipped: (state.skipped || []).slice(), field: null, questions: state.questions || 0 };
@@ -398,7 +401,7 @@ index 5792b44..ec6aca9 100644
    // read off a photographed document (this turn, or the question that began with it); the document's other records wait
    const doc = !!(opts.document || state.doc); if (doc) nextState.doc = true;
    // for a new booking read off the same document: its stay does not exist yet, so no stay is asked; Confirm puts it on
-@@ -2418,10 +2703,11 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -2418,10 +2706,11 @@ export function finalize(parsed, state, ctx, thread, opts) {
    if (kind === 'record_payment' && !askedKind && state.kind_ask) askKind = true;
    const kindQ = kind === 'record_payment' && askKind && !askedKind ? moneyKindAsk(false, typeof v.fields.amount === 'number' && Number.isFinite(v.fields.amount) ? Math.abs(v.fields.amount) : null) : null;
    if (kindQ && opts.side) parsed.__ask = kindQ;
@@ -411,7 +414,7 @@ index 5792b44..ec6aca9 100644
    if (!question) {
      const modelQ = parsed.question && parsed.question.field && !has(v.fields[parsed.question.field]) && !nextState.asked.includes(parsed.question.field) ? parsed.question : null;
      // what is missing on the card (the villa, who paid, how, what for) comes after it, since a security deposit needs none
-@@ -2452,6 +2738,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -2452,6 +2741,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
    const done = !question;
    if (question) { nextState.field = question.field; nextState.lastQuestion = question.text; nextState.asked.push(question.field); nextState.questions += 1; }
    else nextState.mode = 'confirming';
@@ -420,7 +423,7 @@ index 5792b44..ec6aca9 100644
    // never claim to have saved (rule 6): "I've saved" becomes "I am preparing"; any other sentence that says it is saved,
    // recorded, filed, logged, added, booked or done becomes a neutral one
    let reply = noSavedClaim(String(parsed.reply || '').replace(/\b(I['’]?ve|I have|have) (sent|saved|added|created|recorded|booked)\b/i, 'I am preparing'), lang, kind);
-@@ -2459,6 +2747,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -2459,6 +2750,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
    // replaced by "How much was it?" alone, so he did not learn why he was asked)
    if (question && (!reply || /\?\s*$/.test(reply))) { const before = reply.replace(/[^.!?]*\?\s*$/, '').trim(); reply = before && before !== reply ? before + ' ' + question.text : question.text; }
    const proposal = { kind, reply, summary: parsed.summary || '', document: doc, done, confidence: parsed.confidence == null ? 0.8 : parsed.confidence, question: question ? Object.assign({ text: question.text, field: question.field, options: (question.options || []).slice(0, question.field === 'booking_id' ? 4 : 3) }, question.shut ? { shut: true } : {}) : null, fields: v.fields, field_sources: Array.isArray(parsed.field_sources) ? parsed.field_sources : [], unresolved: v.unresolved };
@@ -430,7 +433,7 @@ index 5792b44..ec6aca9 100644
    // for a new booking read off the same document: Confirm puts it on the stay that booking card makes, or asks; never on
    // another stay of the same family by its name (site/chat.js newStayOf)
    if (forNewStay && (kind === 'record_payment' || kind === 'security_deposit')) proposal.for_new_stay = true;
-@@ -2468,8 +2759,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
+@@ -2468,8 +2762,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
    if (nextState.new_stay_key) proposal.new_stay_key = nextState.new_stay_key;
    return { proposal, state: nextState };
  }
@@ -442,7 +445,7 @@ index 5792b44..ec6aca9 100644
    ctx = forKind(state.kind, ctx, state.doc);
    const r = parseAnswer(field, raw, ctx);
    const s = { mode: state.mode, kind: state.kind, draft: Object.assign({}, state.draft || {}), asked: (state.asked || []).slice(), skipped: (state.skipped || []).slice(), field: null, questions: state.questions || 0 };
-@@ -2482,6 +2774,8 @@ export function applyAnswer(state, field, raw, ctx) {
+@@ -2482,6 +2777,8 @@ export function applyAnswer(state, field, raw, ctx) {
    if (state.kind_ask) s.kind_ask = true;       // rule A: "rent, or the security deposit?" still to ask
    if (state.kind_dep) s.kind_dep = true;       // ...for a security deposit the model read (a deposit for rule B)
    if (state.kind_said) s.kind_said = state.kind_said;   // ...answered: rent (or an expense)
@@ -451,7 +454,7 @@ index 5792b44..ec6aca9 100644
    // round 6 of fix 19: the closed villa's question still owed (true, or the closed villa it named), and the open villa he
    // gave for it; from the browser, so only true and the ids of his villas are taken
    if ((ctx.closed_houses || []).length) {
-@@ -2566,9 +2860,44 @@ export function applyAnswer(state, field, raw, ctx) {
+@@ -2566,9 +2863,44 @@ export function applyAnswer(state, field, raw, ctx) {
      if (st0 && !has(s.draft.house_id)) s.draft.house_id = st0.house_id;
      return { state: s, ask: null };
    }
@@ -2154,10 +2157,10 @@ index 0000000..062abc4
 +});
 diff --git a/tests/iva-turn-worker.test.mjs b/tests/iva-turn-worker.test.mjs
 new file mode 100644
-index 0000000..a0fd01d
+index 0000000..b3ad1e0
 --- /dev/null
 +++ b/tests/iva-turn-worker.test.mjs
-@@ -0,0 +1,1196 @@
+@@ -0,0 +1,1217 @@
 +// (4/24) James, 5 December 2026: THE rule for the base, IVA and rate of an expense in the chat on live (/ai/intake, the
 +// shared core site/assistant-core.js finalize, the rule in site/assistant/invoices.js figuresTurn, totalByHand and
 +// figuresFor), rounds 4 to 10 (rounds 9-10 at the end: the model's figures are his only when his words carry them; the figures as read come back only through the question "Which base and IVA?"). Round 7 replaced the figures remembered per total (round 4 to 6: offers, 'kept', his
@@ -3260,12 +3263,12 @@ index 0000000..a0fd01d
 +  assert.equal(inv.rateBack(121, { amount: 110, net: null, vat: null, vat_pct: 10 }, { amount: 121, net: 100, vat: 21, vat_pct: 21, held: { net: 100, vat: 21, vat_pct: 21 } }, 10), null);
 +});
 +
-+// round 15 (check B of round 14): his words take back a rate he stated, pointing to the invoice ("sorry, forget that,
-+// everything as printed on the invoice", "no wait, the IVA rate is as on the invoice", in five languages), and the model
-+// gives the invoice's rate: that rate is his from then on, as when he says it ("the IVA is at 21%"), never the rate he
-+// took back kept beside the invoice's base and IVA. Where his own base and IVA are held, the question "Which base and
-+// IVA?" decides. The model giving no rate, or his old one, changes nothing (as on live). Each test but the last fails on
-+// round 14 (wip/round5/iva14.patch).
++// round 15 (check B of round 14): his words point to the invoice ("sorry, forget that, everything as printed on the
++// invoice", "no wait, the IVA rate is as on the invoice", in five languages) and the model gives the invoice's rate: that
++// rate is his from then on, as when he says it ("the IVA is at 21%"): never the rate he took back kept beside the
++// invoice's base and IVA, never dropped at a total of his. Where his own base and IVA are held, the question "Which base
++// and IVA?" decides. The model giving no rate, or his old one, changes nothing (as on live). Each test but the last fails
++// on round 14 (wip/round5/iva14.patch).
 +for (const mode of MODES) {
 +  const obras15 = async photo => {
 +    const c = chat(mode);
@@ -3337,6 +3340,27 @@ index 0000000..a0fd01d
 +      assert.deepEqual(split(await play(c, [his, ['the total was 125', { amount: 125 }], ['sorry, forget that, everything as printed on the invoice', { net: 100, vat: 21, vat_pct: 21 }]])), [125, null, null, 21]);
 +      const q = await c.say('no, 121', { amount: 121 });
 +      assert.equal(q.question && q.question.field, 'figures', 'round 14 wrote his 110 + 11 at 10 % after "everything as printed": ' + JSON.stringify(q.question));
++    }
++  });
++
++  test(mode + ' round 15: no rate stated before: the invoice\'s rate his words point to, the model changing the card to it, is on the card', async () => {
++    const back2 = ['no wait, the IVA rate is as on the invoice', { vat_pct: 21 }];
++    for (const photo of [true, false]) {
++      for (const [bn, back] of [['the rate', back2], ['as printed', ['sorry, forget that, everything as printed on the invoice', { net: 100, vat: 21, vat_pct: 21 }]], ['es', ['perdona, olvida eso, todo como viene en la factura', { vat_pct: 21 }]]]) {
++        const c = await obras15(photo);
++        assert.deepEqual(split(await c.say('the total was 125', { amount: 125 })), [125, null, null, null]);
++        const r = await c.say(back[0], back[1]);
++        assert.equal(r.question, null, bn + ': ' + JSON.stringify(r.question));
++        assert.deepEqual(split(r), [125, null, null, 21], bn + ': the invoice\'s 21 % beside the empty base and IVA (round 14: none)');
++        assert.deepEqual(split(await c.say('no, 121', { amount: 121 })), [121, 100, 21, 21], bn + ': back to 121');
++      }
++      // his own base and IVA, a total neither makes: the invoice's rate beside the empty base and IVA; back to 121, asked
++      const c = await obras15(photo);
++      await c.say('the base was 110 and the IVA 11', { net: 110, vat: 11 });
++      assert.deepEqual(split(await c.say('the total was 131', { amount: 131 })), [131, null, null, null]);
++      assert.deepEqual(split(await c.say(back2[0], back2[1])), [131, null, null, 21], 'his 110 + 11 and 131: the invoice\'s 21 % (round 14: none)');
++      const q = await c.say('no, 121', { amount: 121 });
++      assert.equal(q.question && q.question.field, 'figures', JSON.stringify(q.question));
 +    }
 +  });
 +

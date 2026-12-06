@@ -1,19 +1,20 @@
 window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
 // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
-import { html, render } from './h.js?v338kee17b';
+import { html, render } from './h.js?vtqwz8vl2j';
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { fmtFull, today, ACCENTS } from './lib.js?v338kee17b';
-import * as db from './db.js?v338kee17b';
-import { workerConfigured, shrinkForUpload } from './ai.js?v338kee17b';
-import { useToast, Chips, Field, Guard } from './ui.js?v338kee17b';
-import { Today, Calendar, Todo, Accounts } from './screens.js?v338kee17b';
-import { Operations, StayOps, ensureStayTasks } from './ops.js?v338kee17b';
-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?v338kee17b';
-import { Chat } from './chat.js?v338kee17b';
-import { Chat2 } from './chat2.js?v338kee17b';
-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?v338kee17b';
-import { t, getLang, startAutoTranslate } from './i18n.js?v338kee17b';
-import './theme.js?v338kee17b';
+import { fmtFull, today, ACCENTS } from './lib.js?vtqwz8vl2j';
+import * as db from './db.js?vtqwz8vl2j';
+import { workerConfigured, shrinkForUpload } from './ai.js?vtqwz8vl2j';
+import { useToast, Chips, Field, Guard } from './ui.js?vtqwz8vl2j';
+import { Today, Calendar, Todo, Accounts } from './screens.js?vtqwz8vl2j';
+import { Operations, StayOps, ensureStayTasks } from './ops.js?vtqwz8vl2j';
+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vtqwz8vl2j';
+import { Chat } from './chat.js?vtqwz8vl2j';
+import { Chat2 } from './chat2.js?vtqwz8vl2j';
+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vtqwz8vl2j';
+import { t, getLang, startAutoTranslate } from './i18n.js?vtqwz8vl2j';
+import './theme.js?vtqwz8vl2j';
+import { openVillas } from './villas.js?vtqwz8vl2j';
 
 const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
 
@@ -192,16 +193,21 @@ function Shell({ user, ws, spaces, data, toast, setWs }) {
     const first = setTimeout(() => check(false), 5000), every = setInterval(() => check(false), 15 * 60 * 1000);
     return () => { stop = true; document.removeEventListener('visibilitychange', front); window.removeEventListener('pageshow', front); clearTimeout(first); clearInterval(every); };
   }, []);
+  // A closed villa has no button at top (migration 008): its past shows under All villas, which stays as long as there
+  // is more than one villa, closed ones included, so its income is never out of sight.
+  const openVs = openVillas(data.houses);
+  const choosable = id => id === 'all' ? data.houses.length > 1 : data.houses.length === 1 ? id === data.houses[0].id : openVs.some(h => h.id === id);
   useEffect(() => {
     if (data.houses.length === 1) { if (activeHouse !== data.houses[0].id) setActiveHouse(data.houses[0].id); return; }
-    if (activeHouse !== 'all' && !data.houses.some(h => h.id === activeHouse)) setActiveHouse('all');
-  }, [data.houses.length]);
+    if (!choosable(activeHouse)) setActiveHouse('all');
+  }, [data.houses.length, openVs.map(h => h.id).join()]);
   const me = data.members.find(m => m.user_id === user.id || m.email.toLowerCase() === (user.email || '').toLowerCase());
   const role = me ? me.role : (ws.owner_id === user.id ? 'owner' : 'viewer');
   const canWrite = role === 'owner' || role === 'manager';
-  const house = data.houses.find(h => h.id === activeHouse);
+  const shown = choosable(activeHouse) ? activeHouse : 'all';   // until the effect above has moved it
+  const house = data.houses.find(h => h.id === shown);
   const accent = house ? house.accent : '#1C1A17';
-  const S = Object.assign({}, data, { ws, user, role, canWrite, activeHouse, accent });
+  const S = Object.assign({}, data, { ws, user, role, canWrite, activeHouse: shown, accent });
   const T = today();
   const title = TABS().find(t => t[0] === tab)[1];
   const sub = (tab === 'today' ? fmtFull(T) + ' · ' : '') + (house ? house.name : t('All villas'));
@@ -214,7 +220,7 @@ function Shell({ user, ws, spaces, data, toast, setWs }) {
     <header class="header">
       <div class="titlebar"><div><div class="title">${title}</div><div class="sub">${sub}</div></div><button class="small" onClick=${() => setSettings(true)}>${t('Settings')}</button></div>
       <div class="pills">
-        ${(data.houses.length > 1 ? [{ id: 'all', label: 'All villas', accent: '#1C1A17' }] : []).concat(data.houses.map(h => ({ id: h.id, label: h.short_name, accent: h.accent }))).map(p => html`<button key=${p.id} class=${'pill' + (activeHouse === p.id ? ' on' : '')} style=${activeHouse === p.id ? 'background:' + p.accent + ';border-color:' + p.accent : ''} onClick=${() => setActiveHouse(p.id)}>${p.label}</button>`)}
+        ${(data.houses.length > 1 ? [{ id: 'all', label: 'All villas', accent: '#1C1A17' }] : []).concat((data.houses.length === 1 ? data.houses : openVs).map(h => ({ id: h.id, label: h.short_name, accent: h.accent }))).map(p => html`<button key=${p.id} class=${'pill' + (shown === p.id ? ' on' : '')} style=${shown === p.id ? 'background:' + p.accent + ';border-color:' + p.accent : ''} onClick=${() => setActiveHouse(p.id)}>${p.label}</button>`)}
       </div>
       ${spaces.length > 1 && html`<select class="input" style="margin-top:10px;min-height:40px;" value=${ws.id} onChange=${e => setWs(spaces.find(s => s.id === e.target.value))}>${spaces.map(s => html`<option value=${s.id}>${s.name}</option>`)}</select>`}
     </header>

@@ -31,7 +31,7 @@ const openFromAccounts = async name => {
 const nights = text => text.match(/\d+ of \d+ nights booked/)[0];
 // the month's "Income booked" under the nights: money received that belongs to no stay is in it, on its day, as on Today
 // and Accounts (James, 5 December 2026, fault 30)
-const booked = text => text.match(/nights booked\s*(\S+) in stays that start this month/)[1];
+const booked = text => text.match(/nights booked\s*(\S+) income booked this month/)[1];
 const onCalendar = async () => { await h.nav('Calendar'); await app.until(() => /nights booked/.test(app.$('.main').textContent), 'the calendar'); return app.$('.main').textContent.replace(/\s+/g, ' '); };
 
 test('correcting the amount changes the amount, booked and received, and it stays off the calendar', async () => {

@@ -1,19 +1,20 @@
 // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
-import { html } from './h.js?v338kee17b';
+import { html } from './h.js?vtqwz8vl2j';
 import { useState, useEffect } from 'preact/hooks';
-import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS, stayMoney } from './lib.js?v338kee17b';
-import { shrinkImage } from './ai.js?v338kee17b';
-import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?v338kee17b';
+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS, stayMoney } from './lib.js?vtqwz8vl2j';
+import { shrinkImage } from './ai.js?vtqwz8vl2j';
+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vtqwz8vl2j';
 // the ONE test for "those nights are taken" and its question (forms.js uses this file too; each only calls the other from inside a function, so the order of loading does not matter)
-import { clashesFor, ClashSheet } from './forms.js?v338kee17b';
-import { t } from './i18n.js?v338kee17b';
-import * as db from './db.js?v338kee17b';
-import { DepositSection } from './deposit-ui.js?v338kee17b';
-import { depositsOn } from './deposits.js?v338kee17b';
+import { clashesFor, ClashSheet } from './forms.js?vtqwz8vl2j';
+import { t } from './i18n.js?vtqwz8vl2j';
+import * as db from './db.js?vtqwz8vl2j';
+import { DepositSection } from './deposit-ui.js?vtqwz8vl2j';
+import { depositsOn } from './deposits.js?vtqwz8vl2j';
 import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
 // a payment line read as the sums read it: the sheet opens with a line whose amount or day cannot be read
 import { lineOf } from './assistant/totals.js';
 import { lineOffer } from './assistant/payments.js';
+import { openVillas, isClosed, becomesAhead } from './villas.js?vtqwz8vl2j';
 const plainErr = e => db.plainError(e);
 const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
 
@@ -201,6 +202,11 @@ export function StayOps({ S, id, onClose, open, toast }) {
   // James 5 December 2026). An agency collects the guest's money and pays him the rent less its commission, so on an
   // agency stay what is left is money still to come to him, not a debt of the guest: the sheet says so.
   const sm = stayMoney(b, S.guest_services), owed = sm.balance, owedWords = b.agency_id || sm.commission ? t('still to come') : t('still owed');
+  // A closed villa takes no stay to come (migration 008): a cancelled stay to come set back to a stay here, or a past
+  // stay's last night moved into the days ahead, is refused before anything is written, in his language (the database
+  // refuses it too, in English).
+  const shutAhead = patch => isClosed(h) && becomesAhead(b, Object.assign({}, b, patch), T);
+  const shutSaid = h.name + ' ' + t('is closed, so it takes no stay to come. Reopen it in Settings, Villas, to book it again.');
   // ---- the two date boxes ----
   // A date chosen there was written at once, also onto another guest's nights, and a date the app refused stayed in the
   // box as if it were saved. Nights that are taken now bring up the question of the booking form, and nothing is
@@ -210,6 +216,7 @@ export function StayOps({ S, id, onClose, open, toast }) {
     if (val === b[k]) return;
     if (!val) { el.value = b[k]; return toast(t('A stay needs both dates.')); }
     if (a >= d) { el.value = b[k]; return toast(t('The last night must come after the first night.')); }
+    if (shutAhead({ [k]: val })) { el.value = b[k]; return toast(shutSaid); }
     const taken = b.status === 'cancelled' ? [] : clashesFor(S.bookings, b.house_id, a, d, b.id);   // a cancelled stay holds no nights: nothing to ask
     if (taken.length) { el.value = b[k]; return setClash({ patch: { [k]: val }, arrival: a, departure: d, taken }); }
     bk({ [k]: val }).then(ok => { if (!ok) el.value = b[k]; });
@@ -226,6 +233,7 @@ export function StayOps({ S, id, onClose, open, toast }) {
     if (v === 'cancelled' && !was) { el.value = st; return setCancelAsk(true); }
     const patch = oneStatus(b) ? stagePatch(v, new Date().toISOString()) : v === 'cancelled' ? cancelPatch(b) : was ? { ops_status: v, status: v === 'inquiry' ? 'enquiry' : v === 'tentative' ? 'option' : 'confirmed' } : { ops_status: v };
     if (!patch) return;
+    if (shutAhead(patch)) { el.value = st; return toast(shutSaid); }
     // a cancelled stay that is a stay again takes its nights back, and so does an enquiry that becomes an option or a
     // confirmed stay: if another guest has them now, ask
     const free = s => s === 'cancelled' || s === 'enquiry';
@@ -406,7 +414,7 @@ export async function removePreference(S, g, idx) { await db.update('guests', g.
 
 // ---------- Settings → villa default tasks ----------
 export function DefaultTasksSettings({ S, toast }) {
-  const [houseId, setHouseId] = useState(S.activeHouse !== 'all' ? S.activeHouse : (S.houses[0] || {}).id);
+  const [houseId, setHouseId] = useState(S.activeHouse !== 'all' ? S.activeHouse : (openVillas(S.houses)[0] || {}).id);   // a closed villa takes no new stay: no checklist to set
   const [draft, setDraft] = useState({ checkin: '', checkout: '' });
   const list = phase => (S.house_default_tasks || []).filter(d => d.house_id === houseId && d.phase === phase).sort((a, b) => a.sort_order - b.sort_order);
   const add = async phase => { const title = draft[phase].trim(); if (!title) return; try { await db.insert('house_default_tasks', { workspace_id: S.ws.id, house_id: houseId, phase, title, sort_order: list(phase).length + 1 }); setDraft(d => Object.assign({}, d, { [phase]: '' })); } catch (e) { toast(plainErr(e)); } };
@@ -417,7 +425,7 @@ export function DefaultTasksSettings({ S, toast }) {
     ${S.canWrite && html`<div class="pair" style="margin-top:8px;"><input class="input" placeholder=${t('New task')} value=${draft[phase]} onInput=${e => setDraft(x => Object.assign({}, x, { [phase]: e.target.value }))} onKeyDown=${e => { if (e.key === 'Enter') add(phase); }} /><button class="btn" style="flex:0 0 auto;min-height:48px;" onClick=${() => add(phase)}>${t('Add')}</button></div>`}
   </section>`;
   return html`<section class="card"><h3 class="eyebrow">${t('Default operational tasks')}</h3><p class="muted" style="margin:0 0 10px;">${t('Copied onto every new booking for that villa. Edit the copy on the stay if one booking is different.')}</p>
-    <${Chips} scroll options=${S.houses.map(h => ({ value: h.id, label: h.short_name }))} value=${houseId} onChange=${setHouseId} />
+    <${Chips} scroll options=${openVillas(S.houses).map(h => ({ value: h.id, label: h.short_name }))} value=${houseId} onChange=${setHouseId} />
     ${!list('checkin').length && !list('checkout').length && S.canWrite ? html`<button class="btn soft block" style="margin-top:10px;" onClick=${seed}>${t('Add the standard check-in and check-out tasks')}</button>` : null}
   </section>
   ${Block({ phase: 'checkin', title: t('Check-in tasks') })}

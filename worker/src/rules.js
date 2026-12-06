@@ -44,13 +44,14 @@ ANSWERING
 - Write in the owner's language, given below. Keep names of guests, vendors and villas exactly as written. No exclamation marks, no emoji, no headings.`;
 
 // The small map that changes: date, chat, villas, agencies, rules, summary. Kept short on purpose; records are fetched with tools.
-export function mapFor({ today, language, ownerName, chat, villas, agencies, friends, rules, summary, canWrite }) {
+export function mapFor({ today, language, ownerName, chat, villas, closedVillas, agencies, friends, rules, summary, canWrite }) {
   const lines = [];
   lines.push('TODAY: ' + today + ' (' + WEEKDAYS[weekday(today)] + '), Europe/Madrid.');
   lines.push('OWNER: ' + (ownerName || 'the owner') + '. LANGUAGE: ' + (language || 'English') + '.');
   if (chat && chat.villa) lines.push('THIS CHAT: the chat of the villa "' + chat.villa.name + '" (id ' + chat.villa.id + '). A record with no villa named belongs to this villa. If the owner names another villa, use that one and say so in your reply.');
   else lines.push('THIS CHAT: All villas. A new stay, expense or job needs a villa named by the owner (an expense or job may be "shared"). If none is named, ask which villa with ask_choice.');
   lines.push('VILLAS: ' + ((villas || []).map(v => v.name + (v.short_name && v.short_name !== v.name ? ' ("' + v.short_name + '")' : '') + ' = ' + v.id).join('; ') || 'none yet'));
+  if (closedVillas && closedVillas.length) lines.push('CLOSED VILLAS (the owner closed them: their past stays and money stay in the records and in every total, and can be looked up; nothing new can go there, no stay, expense or job. If he asks to add something to one, tell him it is closed and that he can reopen it in Settings, Villas): ' + closedVillas.map(v => v.name + ' = ' + v.id).join('; '));
   lines.push('AGENCIES: ' + ((agencies || []).map(a => a.name + (a.commission_pct !== null && a.commission_pct !== undefined ? ' ' + a.commission_pct + '%' : '') + ' = ' + a.id).join('; ') || 'none yet'));
   if (friends && friends.length) lines.push('FRIENDS AND FAMILY ON RECORD (they stay without paying and nobody brought them; never ask them who pays or who brought them): ' + friends.slice(0, 40).join('; '));
   if (rules && rules.length) lines.push('THE OWNER\'S STANDING RULES (he confirmed these; follow them):\n' + rules.map(r => '- ' + r).join('\n'));

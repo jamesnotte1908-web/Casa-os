@@ -44,7 +44,7 @@ test('Today: "This month" is get_totals for this month, for all villas and for e
 
 test('Calendar: each villa\'s figure is its income booked for the month, and "All villas" adds them up (30)', async () => {
   await nav('Calendar');
-  const figure = el => cents(el.textContent.match(/(€[\d.,]+) in stays that start this month/)[1]);
+  const figure = el => cents(el.textContent.match(/(€[\d.,]+) income booked this month/)[1]);
   const card = name => app.$$('.main > .card').find(c => c.querySelector('.villa-head') && c.querySelector('.villa-head').textContent.trim() === name);
   const month = async (name, step) => {
     for (const h of R.houses) assert.equal(figure(card(h.name)), D.totals[key(name, h.id)].booked_cents, name + ', ' + h.name);

@@ -36,10 +36,10 @@ test('with "All villas", each villa has its own month and no day mixes two villa
   assert.equal(cell(cardOf('Villa Sa Punta'), 7).querySelector('.gn').textContent, 'Ashcombe');
   assert.equal(cell(cardOf('Sa Talaia Estate'), 7).querySelector('.gn'), null, 'the third villa is free that night');
   // each villa says its own nights and its own rent; the line for all villas adds them up
-  assert.match(cardOf('Can Xumeu').textContent, new RegExp('7 of ' + DAYS + ' nights booked\\s*€96\\.000 in stays that start this month'));
-  assert.match(cardOf('Villa Sa Punta').textContent, new RegExp('10 of ' + DAYS + ' nights booked\\s*€40\\.000 in stays that start this month'), 'the option fills nights but is not income yet');
-  assert.match(cardOf('Sa Talaia Estate').textContent, new RegExp('0 of ' + DAYS + ' nights booked\\s*€0 in stays that start this month'));
-  assert.match(app.$('.calsum').textContent, new RegExp('17 of ' + DAYS * 3 + ' nights booked\\s*€136\\.000 in stays that start this month'));
+  assert.match(cardOf('Can Xumeu').textContent, new RegExp('7 of ' + DAYS + ' nights booked\\s*€96\\.000 income booked this month'));
+  assert.match(cardOf('Villa Sa Punta').textContent, new RegExp('10 of ' + DAYS + ' nights booked\\s*€40\\.000 income booked this month'), 'the option fills nights but is not income yet');
+  assert.match(cardOf('Sa Talaia Estate').textContent, new RegExp('0 of ' + DAYS + ' nights booked\\s*€0 income booked this month'));
+  assert.match(app.$('.calsum').textContent, new RegExp('17 of ' + DAYS * 3 + ' nights booked\\s*€136\\.000 income booked this month'));
   assert.equal(app.$$('.cal-head').length, 1, 'one month and one pair of arrows for all of them');
 });
 
@@ -90,6 +90,6 @@ test('with one villa chosen there is one calendar, as before', async () => {
   app.click(app.byText('.pills .pill', /^Sa Punta$/));
   await app.until(() => app.$$('.main .wk .dh').length === 7, 'one grid');
   assert.equal(cards().length, 0, 'no villa heading: the villa is the one chosen at the top');
-  assert.match(app.$('.main').textContent, new RegExp('10 of ' + DAYS + ' nights booked\\s*€40\\.000 in stays that start this month'));
+  assert.match(app.$('.main').textContent, new RegExp('10 of ' + DAYS + ' nights booked\\s*€40\\.000 income booked this month'));
   assert.ok(/Lord Ashcombe/.test(app.$('.legend.stays').textContent) && !/Henderson/.test(app.$('.main').textContent), 'only that villa\'s guests');
 });

@@ -9,6 +9,7 @@
 --                       The migrations bring their own grants either way; this only tells which case live is.
 --   members_without_at  member rows whose email is not an address. Must be 0.
 --   the counts          how much migrations 020, 030 and 040 will touch.
+--   villa_close_008     1 once migration 008 has run whole (the column closed_at and its three guards), 0 before.
 select jsonb_pretty(jsonb_build_object(
   'checked_at', to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI') || ' UTC',
   'my_email', (select pg_get_functiondef(p.oid) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'my_email' limit 1),
@@ -23,5 +24,7 @@ select jsonb_pretty(jsonb_build_object(
   'facts_about_people', (select count(*) from facts where active and jsonb_typeof(value) = 'object' and coalesce(value ->> 'people_name', '') <> ''),
   'memories_by_kind', (select coalesce(jsonb_object_agg(kind, n), '{}'::jsonb) from (select kind, count(*) as n from memories where active and confirmed group by kind) x),
   'open_jobs_with_a_name', (select count(*) from tasks where deleted_at is null and coalesce(assignee, '') <> ''),
-  'schema_version', (select case when to_regprocedure('public.casa_schema_version()') is null then 0 else 1 end)
+  'schema_version', (select case when to_regprocedure('public.casa_schema_version()') is null then 0 else 1 end),
+  'villa_close_008', (select case when exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'houses' and column_name = 'closed_at')
+    and (select count(*) from pg_trigger where not tgisinternal and tgname in ('casa_house_close_guard', 'casa_villa_open_guard', 'casa_house_delete_guard')) = 3 then 1 else 0 end)
 )) as casa_os_check_2;

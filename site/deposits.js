@@ -2,7 +2,7 @@
 // Plain functions, no screen: the screens and the tests use the same ones.
 // The fields come with migration 007 (sql/migrations/007_security_deposit.sql). A security deposit is never rent:
 // nothing here feeds "Income booked", "Money received" or "Still owed".
-import { fmt, fmtDay } from './lib.js?v338kee17b';
+import { fmt, fmtDay } from './lib.js?vtqwz8vl2j';
 
 // Does the database have the fields? (The site shows the deposit tools only then.)
 export const depositsOn = bookings => (bookings || []).some(b => b && 'deposit_received_on' in b);

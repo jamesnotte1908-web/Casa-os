@@ -30,15 +30,18 @@ export function villaNamed(ctx, villaId) {
   if (ctx.chatVilla && ctx.chatVilla.id === villaId) return true;
   // the villa printed on the booking document he photographed, matched to one of his villas by code (documents.js)
   if (ctx.turn && ctx.turn.docVilla === villaId) return true;
-  const v = ctx.pre.villas.find(x => x.id === villaId); if (!v) return false;
+  const v = (ctx.pre.all_villas || ctx.pre.villas).find(x => x.id === villaId); if (!v) return false;
   const said = fold(ctx.recentOwnerText);
   return [v.name, v.short_name].filter(Boolean).some(n => { const f = fold(n); return f.length >= 3 && said.includes(f); });
 }
+// every villa, a closed one included (look-ups, totals and the export still cover it); a write of something new refuses
+// a closed one (propose.js villaFor)
 export function resolveVilla(ctx, value) {
   const s = String(value || '').trim(); if (!s) return null;
-  const byId = ctx.pre.villas.find(v => v.id === s); if (byId) return byId;
+  const all = ctx.pre.all_villas || ctx.pre.villas;
+  const byId = all.find(v => v.id === s); if (byId) return byId;
   const f = fold(s);
-  const hits = ctx.pre.villas.filter(v => fold(v.name) === f || fold(v.short_name) === f);
+  const hits = all.filter(v => fold(v.name) === f || fold(v.short_name) === f);
   return hits.length === 1 ? hits[0] : null;
 }
 const villaList = ctx => ctx.pre.villas.map(v => v.name + ' = ' + v.id).join('; ');

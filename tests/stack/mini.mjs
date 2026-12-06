@@ -27,7 +27,7 @@ const sqlFile = f => ({ file: path.join(ROOT, f) });
 // tests/live-defaults.test.mjs runs the database tests a second time with it.
 export const DEFAULTS = process.env.CASA_DEFAULTS === 'live' ? 'live' : 'strict';
 export const BASELINE = ['sql/schema-observed.sql'].concat(DEFAULTS === 'strict' ? ['tests/stack/supabase-defaults-2026-10-30.sql'] : []).map(sqlFile);
-export const MIGRATION_FILES = ['005_members_guard', '007_security_deposit', '010_helpers', '020_status', '030_contacts', '040_totals', '050_assistant_tables', '051_assistant_read', '052_assistant_write', '060_access'];
+export const MIGRATION_FILES = ['005_members_guard', '007_security_deposit', '008_house_closed', '010_helpers', '020_status', '030_contacts', '040_totals', '050_assistant_tables', '051_assistant_read', '052_assistant_write', '060_access'];
 export const migrations = (upTo) => MIGRATION_FILES.filter(f => !upTo || f <= upTo).map(f => sqlFile('sql/migrations/' + f + '.sql'));
 
 class HttpError extends Error { constructor(status, body) { super(body.message || String(status)); this.status = status; this.body = body; } }

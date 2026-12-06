@@ -25,14 +25,14 @@ test('on the live layout of today: one cell, with the body of my_email and the s
   const o = JSON.parse(r.rows[0].casa_os_check_2);
   assert.match(o.my_email, /auth\.jwt\(\) ->> 'email'/, 'the body is shown, so it can be read whether the email is the login\'s own');
   assert.ok(Array.isArray(o.default_grants));
-  assert.deepEqual([o.members_without_at, o.schema_version], [0, 0]);
+  assert.deepEqual([o.members_without_at, o.schema_version, o.villa_close_008], [0, 0, 0]);
 });
 
 test('after every migration, with a season of records: counts only, no name, amount or address', async () => {
   await full.sql("update bookings set ops_status = 'checked_in' where id = $1", [f.stay.ricci]);
   const text = (await full.sql(CHECK)).rows[0].casa_os_check_2;
   const o = JSON.parse(text);
-  assert.equal(o.schema_version, 1); assert.equal(o.agencies, 2); assert.ok(o.open_jobs_with_a_name >= 1);
+  assert.equal(o.schema_version, 1); assert.equal(o.villa_close_008, 1, 'migration 008 has run'); assert.equal(o.agencies, 2); assert.ok(o.open_jobs_with_a_name >= 1);
   assert.deepEqual(Object.keys(o.bookings_with_operations_label), ['confirmed / checked_in']);
   for (const secret of ['Ricci', 'Müller', 'Bob', 'Ibiza Luxury', '+34', '@example', 'maria@', '12000', '8000']) assert.ok(!text.includes(secret), 'the check shows "' + secret + '"');
 });

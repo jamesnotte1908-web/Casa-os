@@ -26,7 +26,11 @@ const NO_VILLA = ctx => 'No villa: this is the All villas chat and the owner did
 // two values with the same content, whatever the order of their keys (the database hands a patch back with its keys sorted)
 const canon = v => Array.isArray(v) ? v.map(canon) : (v && typeof v === 'object') ? Object.keys(v).sort().reduce((o, k) => { o[k] = canon(v[k]); return o; }, {}) : v;
 const sameJson = (a, b) => JSON.stringify(canon(a || {})) === JSON.stringify(canon(b || {}));
-const villaName = (ctx, id) => { const v = ctx.pre.villas.find(x => x.id === id); return v ? v.name : (id ? 'unknown villa' : 'Shared, all villas'); };
+const villaName = (ctx, id) => { const v = (ctx.pre.all_villas || ctx.pre.villas).find(x => x.id === id); return v ? v.name : (id ? 'unknown villa' : 'Shared, all villas'); };
+// A villa he closed (migration 008) takes nothing new: no stay, expense, job or note, and no stay is moved into it.
+const CLOSED = v => v.name + ' is closed: the owner closed it in Settings. Nothing new can go there (no stay, expense or job) and no stay can be moved into it. Tell him ' + v.name + ' is closed and that he can reopen it in Settings, Villas. Do not put this in another villa unless he names one.';
+// a closed villa he named in this message, where he named no open villa
+const closedNamed = ctx => { const s = ' ' + fold(ctx.ownerText || '') + ' ', named = v => [v.name, v.short_name].filter(Boolean).map(fold).some(f => f.length >= 3 && s.includes(' ' + f + ' ')); const hit = (ctx.pre.closed_villas || []).find(named); return hit && !ctx.pre.villas.some(named) ? hit : null; };
 const eur = c => toolMoney(c);
 
 // a card row: what the owner sees for one field
@@ -570,17 +574,32 @@ function villaOfNamedGuest(ctx, villaId) {
   const stays = [...ctx.turn.seen.values()].filter(x => x.kind === 'stay' && x.row && x.row.house_id && named(x.row.guest));
   return stays.length && stays.every(x => x.row.house_id === villaId) ? stays[0].row : null;
 }
-function villaFor(ctx, values, allowShared) {
+// "shared" or "all villas" in his own words (an expense or a job for every villa)
+const SHARED_SAID = /\b(shared|all (?:the |my )?villas|every villa|each villa|both villas|compartid[oa]s?|todas las villas|partagee?s?|toutes les villas)\b/;
+// A villa he closed (migration 008), named in this message where he named no open villa (closedNamed), is refused only when
+// the record would really go there: no villa given and no villa of the chat, or a villa the model picked that the owner
+// did not name (then he is asked which). The villa of this chat, and an open villa he named, stay the villa: a closed villa
+// named in passing ("same cleaner as at Can Vell, 300 for the pool here") does not override them (round 2).
+// keepId: the villa the record already has (a change to an old expense or job of the closed villa keeps it).
+// with ctx: the model did not put the record in the closed villa itself (no villa, "shared", or an open villa he did not
+// name), so it is unclear where it goes: he is asked which villa, the closed one being out
+const closedNo = (v, ctx) => Object.assign(no(CLOSED(v) + (ctx ? ' If he may mean another villa, ask him which with ask_choice: ' + ctx.pre.villas.map(x => x.name).join(' | ') + '.' : '')), { closed: true });
+function villaFor(ctx, values, allowShared, keepId) {
+  const shut = closedNamed(ctx);
   if (values.villa !== undefined) {
-    if (allowShared && /^(shared|all|all villas|none|compartido|todas|partage|toutes)$/i.test(values.villa)) return { id: null, named: true };
+    if (allowShared && /^(shared|all|all villas|none|compartido|todas|partage|toutes)$/i.test(values.villa)) return shut && !SHARED_SAID.test(fold(ctx.ownerText || '')) ? closedNo(shut, ctx) : { id: null, named: true };
     const v = resolveVilla(ctx, values.villa);
+    if (v && keepId && v.id === keepId) return { id: v.id, named: true };
+    if (v && v.closed) return closedNo(v);
     if (!v) return no('villa must be a villa id from the list of villas' + (allowShared ? ', or "shared"' : '') + ': ' + ctx.pre.villas.map(x => x.name + ' = ' + x.id).join('; '));
     // In All villas the villa comes from the owner: his words, or a button he tapped. The model may not pick one for him.
     const viaStay = allowShared && !ctx.chatVilla && !villaNamed(ctx, v.id) ? villaOfNamedGuest(ctx, v.id) : null;
+    if (shut && !villaNamed(ctx, v.id) && !viaStay) return closedNo(shut, ctx);
     if (!ctx.chatVilla && ctx.pre.villas.length > 1 && !villaNamed(ctx, v.id) && !viaStay) return no('The owner did not name ' + v.name + ' in his recent messages. ' + NO_VILLA(ctx) + (allowShared ? ' Add the option "Shared, all villas".' : ''));
     return { id: v.id, named: true, other: !!(ctx.chatVilla && ctx.chatVilla.id !== v.id), viaStay };
   }
   if (ctx.chatVilla) return { id: ctx.chatVilla.id, named: false };
+  if (shut) return closedNo(shut, ctx);
   return no(NO_VILLA(ctx) + (allowShared ? ' Add the option "Shared, all villas".' : ''));
 }
 const otherVillaNote = (ctx, v) => v.other ? ['This goes to ' + villaName(ctx, v.id) + ', not to this chat\'s villa ' + ctx.chatVilla.name + '.'] : v.viaStay ? ['Villa taken from the stay of ' + v.viaStay.guest + ': ' + villaName(ctx, v.id) + '.'] : [];
@@ -709,7 +728,7 @@ async function stay(ctx, c) {
   if (D) { const bad = await docStayValues(ctx, D, v, before); if (bad) return no(bad); }
   const patch = {}, rows = [], warnings = [];
   const set = (key, col, type, val, shownOld, shownNew) => { if (val === undefined) return; const old = before[col] === undefined ? null : before[col]; if (JSON.stringify(old) === JSON.stringify(val)) return; patch[col] = val; rows.push(row(tool, key, type, shownOld === undefined ? old : shownOld, shownNew === undefined ? val : shownNew)); };
-  if (v.villa !== undefined) { const nv = resolveVilla(ctx, v.villa); if (!nv) return no('villa must be a villa id from the list of villas.'); set('villa', 'house_id', 'ref', nv.id, villaName(ctx, before.house_id), nv.name); }
+  if (v.villa !== undefined) { const nv = resolveVilla(ctx, v.villa); if (!nv) return no('villa must be a villa id from the list of villas.'); if (nv.closed && nv.id !== before.house_id) return no(CLOSED(nv)); set('villa', 'house_id', 'ref', nv.id, villaName(ctx, before.house_id), nv.name); }
   set('guest', 'guest_name', 'text', v.guest); set('arrival', 'arrival', 'date', v.arrival); set('departure', 'departure', 'date', v.departure);
   if (v.friend !== undefined) set('friend', 'friend', 'bool', v.friend);
   if (v.rent !== undefined) set('rent', 'rent_cents', 'money', v.rent);
@@ -722,6 +741,11 @@ async function stay(ctx, c) {
   }
   if (v.commission_pct !== undefined) set('commission_pct', 'commission_bps', 'percent', v.commission_pct);
   set('status', 'status', 'enum', v.status); set('source', 'source_channel', 'enum', v.source);
+  // a stay of a villa he closed (migration 008) may change, but not so that the closed villa has a stay to come again
+  // (a cancelled stay to come set back to option or confirmed, a past stay's dates moved on): the database refuses it too
+  const shutV = (ctx.pre.closed_villas || []).find(x => x.id === (patch.house_id || before.house_id));   // where the stay will be
+  const ahead = r => !r.deleted_at && r.status !== 'cancelled' && r.source !== 'income' && String(r.departure) > ctx.today;
+  if (shutV && ahead(Object.assign({}, before, patch)) && !ahead(before)) return no(CLOSED(shutV));
   set('check_in_time', 'check_in_time', 'time', v.check_in_time); set('check_out_time', 'check_out_time', 'time', v.check_out_time);
   set('guests', 'guest_count', 'int', v.guests); if (v.deposit !== undefined) set('deposit', 'deposit_cents', 'money', v.deposit); set('notes', 'notes', 'text', v.notes);
   if (v.checked_in !== undefined && v.checked_in !== !!before.checked_in_at) { patch.checked_in_at = v.checked_in ? new Date().toISOString() : null; rows.push(row(tool, 'checked_in', 'bool', !!before.checked_in_at, v.checked_in)); }
@@ -873,9 +897,12 @@ async function payment(ctx, c) {
         fromDoc: !!P, onStored: P && P.index >= 0 ? () => P.src.usedLines.add(P.index) : null };
     }
     if (!v.payer) return no('Whose money is this? Find the payer\'s stay with find_stays (stays that already ended count) and pass its id as target_id. If the owner did not say who paid or which stay it is for, ask him with ask_choice or a short question. Do not record money without knowing where it belongs.');
-    const villa = villaFor(ctx, v, false); if (villa.reject) return villa;
+    // a closed villa he named: the payer's stay is looked for first (money on an old stay there is fine); only money that
+    // belongs to no stay would go into the closed villa itself, and that is refused below
+    const villa = villaFor(ctx, v, false); if (villa.reject && !villa.closed) return villa;
     const found = await ctx.rpc('assistant_find_stays', { p_workspace: ctx.ws, p: { query: v.payer, limit: 5, today: ctx.today } });
     if (found.rows.length && !ctx.prevWasQuestion) { found.rows.forEach(s => remember(ctx.turn, s.id, { kind: 'stay', table: 'bookings', unique: found.total === 1, label: stayLabel(s), row: s })); return no('A stay exists for "' + v.payer + '": ' + found.rows.map(s => 'id ' + s.id + ' ' + stayLabel(s) + ', owed ' + eur(s.owed_cents)).join('; ') + '. Record the payment on that stay (target_id). Only if the owner says this money belongs to no stay, ask him to confirm, then repeat with an empty target_id.'); }
+    if (villa.reject) return villa;
     return { table: null, target: null, before: null, patch: { mode: 'income', house_id: villa.id, payer: v.payer, label: v.label || 'Other', amount_cents: v.amount, received: date, method: v.method || null, description: v.note || null },
       rows: [row(tool, 'amount', 'money', null, v.amount), row(tool, 'payer', 'text', null, v.payer), row(tool, 'villa', 'ref', null, villaName(ctx, villa.id)), row(tool, 'date', 'date', null, date)].concat(v.method ? [row(tool, 'method', 'enum', null, v.method)] : []),
       warnings: ['This money is not tied to any stay.'].concat(otherVillaNote(ctx, villa)), subject: v.payer };
@@ -1023,7 +1050,7 @@ async function expense(ctx, c) {
   const set = (key, col, type, val, so, sn) => { if (val === undefined) return; const old = before[col] === undefined ? null : before[col]; if (JSON.stringify(type === 'money' && old !== null ? Number(old) : old) === JSON.stringify(val)) return; patch[col] = val; rows.push(row(tool, key, type, so === undefined ? (type === 'money' && old !== null ? Number(old) : old) : so, sn === undefined ? val : sn)); };
   set('amount', 'gross_cents', 'money', v.amount); set('vendor', 'vendor', 'text', v.vendor); set('category', 'category', 'enum', v.category); set('date', 'date', 'date', v.date); set('method', 'method', 'enum', v.method);
   set('invoice_number', 'invoice_number', 'text', v.invoice_number); set('base', 'net_cents', 'money', v.base); set('iva', 'vat_cents', 'money', v.iva); set('iva_pct', 'vat_bps', 'percent', v.iva_pct); set('description', 'description', 'text', v.description === null ? '' : v.description); // NOT NULL on live
-  if (v.villa !== undefined) { const nv = villaFor(ctx, v, true); if (nv.reject) return nv; set('villa', 'house_id', 'ref', nv.id, villaName(ctx, before.house_id), villaName(ctx, nv.id)); }
+  if (v.villa !== undefined) { const nv = villaFor(ctx, v, true, before.house_id); if (nv.reject) return nv; set('villa', 'house_id', 'ref', nv.id, villaName(ctx, before.house_id), villaName(ctx, nv.id)); }
   if (!rows.length) return no('Nothing to change: the expense already has these values.');
   return { table: 'expenses', target: c.targetId, before, patch, rows, warnings: [], subject };
 }
@@ -1067,7 +1094,7 @@ async function job(ctx, c) {
     set('phase', 'phase', 'enum', v.phase); set('note', 'note', 'text', v.note);
   } else {
     set('due', 'due', 'date', v.due); set('category', 'category', 'enum', v.category); set('priority', 'priority', 'enum', v.priority);
-    if (v.villa !== undefined) { const nv = villaFor(ctx, v, true); if (nv.reject) return nv; set('villa', 'house_id', 'ref', nv.id, before.house_id ? villaName(ctx, before.house_id) : 'All villas', nv.id ? villaName(ctx, nv.id) : 'All villas'); }
+    if (v.villa !== undefined) { const nv = villaFor(ctx, v, true, before.house_id); if (nv.reject) return nv; set('villa', 'house_id', 'ref', nv.id, before.house_id ? villaName(ctx, before.house_id) : 'All villas', nv.id ? villaName(ctx, nv.id) : 'All villas'); }
   }
   if (!rows.length) return no('Nothing to change: the job already has these values.');
   return { table, target: c.targetId, before, patch, rows, warnings: [], subject };

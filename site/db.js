@@ -1,7 +1,7 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
-import { uid } from './lib.js?v338kee17b';
-import { t } from './i18n.js?v338kee17b';
+import { uid, fmtDay } from './lib.js?vtqwz8vl2j';
+import { t } from './i18n.js?vtqwz8vl2j';
 
 const cfg = window.CASA_CONFIG || {};
 export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
@@ -19,6 +19,16 @@ export async function token() { const { data } = await sb.auth.getSession(); ret
 // so every failed save in Operations threw "db.plainError is not a function" instead of showing a message.)
 export function plainError(e) {
   const m = String(e && e.message || e);
+  // Migration 008 (a villa is closed instead of deleted): the database refuses in English; he reads it in his language.
+  // Closing a villa that still has stays to come: their names stay, their days are written as the app writes days.
+  const ahead = /this villa still has stays to come: (.*?)\. Cancel them or move them to another villa first/i.exec(m);
+  if (ahead) {
+    const list = [...ahead[1].matchAll(/(.+?) \((\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})\)(?:, |$)/g)].map(x => (x[1] === 'a stay' ? t('a stay') : x[1]) + ' (' + fmtDay(x[2]) + ' – ' + fmtDay(x[3]) + ')').join(', ');
+    return t('This villa still has stays to come:') + ' ' + (list || ahead[1]) + '. ' + t('Cancel them or move them to another villa first.');
+  }
+  if (/this villa is closed, so it takes no stay to come/i.test(m)) return t('This villa is closed, so it takes no stay to come. Reopen it in Settings, Villas, to book it again.');
+  if (/this villa is closed/i.test(m)) return t('This villa is closed. Reopen it in Settings, Villas, to book it again.');
+  if (/this villa has a history/i.test(m)) return t('This villa has a history, so it is closed instead of deleted: its past stays in your totals.');
   if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.');
   if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.');
   if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.');

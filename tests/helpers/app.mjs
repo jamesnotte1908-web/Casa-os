@@ -64,6 +64,9 @@ export async function bootApp(opts) {
       return out(list);
     }
     if (method === 'PATCH') {
+      // o.failUpdate(table, patch, rows): the database refuses the change ({ code, message } as Postgres words it); nothing is written
+      const refused = o.failUpdate && o.failUpdate(table, body, db[table].filter(match));
+      if (refused) return J(Object.assign({ details: null, hint: null }, refused), 400);
       const rows = db[table].filter(match); rows.forEach(r => { Object.assign(r, body); log.writes.push({ op: 'update', table, id: r.id, patch: body }); });
       return out(rows);
     }

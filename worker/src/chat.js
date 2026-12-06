@@ -96,6 +96,9 @@ export async function handleChat(env, req, user, body, ectx, emit) {
   catch (e) { if (e instanceof SupaError && e.status === 404) return respond(409, { error: say(lang, 'switched_off'), code: 'switched_off' }); throw e; }
   if (!pre || !pre.member) return respond(403, { error: say(lang, 'not_member') });
   if (pre.error === 'unknown_chat') return respond(400, { error: 'Unknown chat.' });
+  // A villa he closed (migration 008) keeps its name for old records, look-ups and totals (all_villas), and is offered for
+  // nothing new: villas holds the open ones only, and the model is told which are closed.
+  pre.all_villas = Array.isArray(pre.villas) ? pre.villas : []; pre.closed_villas = pre.all_villas.filter(v => v && v.closed); pre.villas = pre.all_villas.filter(v => v && !v.closed);
   if (!pre.enabled) return respond(409, { error: say(lang, 'switched_off'), code: 'switched_off' });
   if (pre.cap && pre.cap.over) return respond(200, { turnId: null, reply: say(lang, 'limit_reached'), question: null, proposals: [], limit: 'reached' }); // no model call is made
 
@@ -216,7 +219,7 @@ export async function handleChat(env, req, user, body, ectx, emit) {
     // ---- the request: fixed tools, fixed rules (cached), then the small changing map, then the conversation ----
     const h = history(turns);
     const system = [{ type: 'text', text: RULES, cache_control: { type: 'ephemeral' } },
-      { type: 'text', text: mapFor({ today, language: LANGUAGE_NAME[lang], ownerName: (user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name)) || null, chat: { villa: ctx.chatVilla }, villas: pre.villas, agencies: pre.agencies, friends: [...friendsOnRecord(ctx).values()], rules: pre.rules, summary: pre.chat && pre.chat.summary, canWrite: pre.can_write }) }];
+      { type: 'text', text: mapFor({ today, language: LANGUAGE_NAME[lang], ownerName: (user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name)) || null, chat: { villa: ctx.chatVilla }, villas: pre.villas, closedVillas: pre.closed_villas, agencies: pre.agencies, friends: [...friendsOnRecord(ctx).values()], rules: pre.rules, summary: pre.chat && pre.chat.summary, canWrite: pre.can_write }) }];
     // (the app's note on what this photo allows goes with this turn only; the reading itself is kept in the history)
     const first = (h.notes.length ? h.notes.join('\n') + '\n\n' : '') + [text, attachmentText, appText].filter(Boolean).join('\n\n');
     const mine = [{ role: 'user', content: first }]; // this turn's messages, appended to exactly as sent and received

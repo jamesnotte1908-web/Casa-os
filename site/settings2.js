@@ -1,11 +1,12 @@
 // Casa OS — Settings for what the new assistant knows and costs: Contacts, Notes and standing rules, Assistant usage.
 // These are the same tables the assistant reads (contacts, notes) and the usage log the Worker writes (ai_usage),
 // so what the owner sees here is exactly what the assistant works with. Shown once the migrations have run.
-import { html } from './h.js?v338kee17b';
+import { html } from './h.js?vtqwz8vl2j';
 import { useState, useEffect } from 'preact/hooks';
-import { Sheet, Chips, Field } from './ui.js?v338kee17b';
-import * as db from './db.js?v338kee17b';
-import { t } from './i18n.js?v338kee17b';
+import { Sheet, Chips, Field } from './ui.js?vtqwz8vl2j';
+import * as db from './db.js?vtqwz8vl2j';
+import { t } from './i18n.js?vtqwz8vl2j';
+import { openVillas } from './villas.js?vtqwz8vl2j';
 
 const KINDS = [['staff', 'Staff'], ['vendor', 'Supplier'], ['guest', 'Guest'], ['owner', 'Owner'], ['other', 'Other']];
 const kindLabel = k => k === 'agency' ? 'Agency' : (KINDS.find(x => x[0] === k) || ['', 'Other'])[1];
@@ -95,7 +96,7 @@ export function NotesSettings({ S, toast }) {
     ${S.canWrite && html`<div class="form" style="gap:8px;margin-top:16px;">
       <textarea class="input" rows="2" value=${v.body} onInput=${e => setV(Object.assign({}, v, { body: e.target.value }))} placeholder=${t('Cleaning invoices always go to Villa Sol')}></textarea>
       <${Chips} options=${[{ value: 'rule', label: t('Standing rule') }, { value: 'note', label: t('Note') }]} value=${v.kind} onChange=${k => setV(Object.assign({}, v, { kind: k }))} />
-      <select class="input" aria-label="Villa" value=${v.house_id} onChange=${e => setV(Object.assign({}, v, { house_id: e.target.value }))}><option value="">${t('All villas')}</option>${S.houses.map(h => html`<option value=${h.id}>${h.name}</option>`)}</select>
+      <select class="input" aria-label="Villa" value=${v.house_id} onChange=${e => setV(Object.assign({}, v, { house_id: e.target.value }))}><option value="">${t('All villas')}</option>${openVillas(S.houses).map(h => html`<option value=${h.id}>${h.name}</option>`)}</select>
       <button class="btn" disabled=${busy || !v.body.trim()} onClick=${add}>${t('Add')}</button>
     </div>`}
   </section>`;

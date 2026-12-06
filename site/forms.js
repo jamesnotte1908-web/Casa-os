@@ -1,22 +1,23 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?v338kee17b';
-import { DefaultTasksSettings } from './ops.js?v338kee17b';
+import { html } from './h.js?vtqwz8vl2j';
+import { DefaultTasksSettings } from './ops.js?vtqwz8vl2j';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney } from './lib.js?v338kee17b';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v338kee17b';
-import { t, getLang, setLang } from './i18n.js?v338kee17b';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v338kee17b';
-function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?v338kee17b';
-import * as db from './db.js?v338kee17b';
-import { DepositSection } from './deposit-ui.js?v338kee17b';
-import { depositsOn } from './deposits.js?v338kee17b';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?vtqwz8vl2j';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vtqwz8vl2j';
+import { t, getLang, setLang } from './i18n.js?vtqwz8vl2j';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vtqwz8vl2j';
+function plainErr(e) { const m = String(e && e.message || e); if (/this villa (is closed|has a history|still has stays to come)/i.test(m)) return db.plainError(e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
+import { applyTheme } from './theme.js?vtqwz8vl2j';
+import * as db from './db.js?vtqwz8vl2j';
+import { DepositSection } from './deposit-ui.js?vtqwz8vl2j';
+import { depositsOn } from './deposits.js?vtqwz8vl2j';
 // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
 import { markLineReceived, lineOffer } from './assistant/payments.js';
 // a payment line read as the sums read it: the stay's sheet opens with a line whose amount or day cannot be read
 import { lineOf } from './assistant/totals.js';
-import { runningVersion } from './update.js?v338kee17b';
-import { shrinkImage } from './ai.js?v338kee17b';
+import { runningVersion } from './update.js?vtqwz8vl2j';
+import { shrinkImage } from './ai.js?vtqwz8vl2j';
+import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?vtqwz8vl2j';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -43,7 +44,7 @@ export function BookingForm({ S, initial, onClose, onSaved, toast }) {
     notes: b.notes || '', check_in_time: b.check_in_time || '15:00', check_out_time: b.check_out_time || '11:00', source_channel: b.source_channel || 'direct', extras: (b.extras || []).map(x => ({ id: x.id, label: x.label, cost: x.cost ? String(x.cost / 100) : '', price: x.price ? String(x.price / 100) : '' })),
     allowOverlap: !!(initial && initial.allowOverlap), cancelIds: (initial && initial.cancelIds) || []
   } : {
-    id: null, house_id: (initial && initial.house_id) || (S.activeHouse !== 'all' ? S.activeHouse : S.houses.length === 1 ? S.houses[0].id : ''), guest_name: (initial && initial.guest_name) || '', guest_count: (initial && initial.guest_count) || '', friend: !!(initial && initial.friend),
+    id: null, house_id: (initial && initial.house_id && !isClosed(S.houses.find(h => h.id === initial.house_id)) ? initial.house_id : '') || (S.activeHouse !== 'all' ? S.activeHouse : openVillas(S.houses).length === 1 ? openVillas(S.houses)[0].id : ''), guest_name: (initial && initial.guest_name) || '', guest_count: (initial && initial.guest_count) || '', friend: !!(initial && initial.friend),
     agency_id: (initial && initial.agency_id) || '', status: (initial && initial.status) || 'option', arrival: (initial && initial.arrival) || today(), departure: (initial && initial.departure) || addDays((initial && initial.arrival) || today(), 7),
     rent: (initial && initial.rent) || '', commission: (initial && initial.commission) || '', deposit: (initial && initial.deposit) || '', notes: (initial && initial.notes) || '', check_in_time: '15:00', check_out_time: '11:00', source_channel: (initial && initial.source_channel) || 'direct', extras: [],
     allowOverlap: !!(initial && initial.allowOverlap), cancelIds: (initial && initial.cancelIds) || []
@@ -94,6 +95,11 @@ export function BookingForm({ S, initial, onClose, onSaved, toast }) {
   async function save(allow, ids) {
     if (lock.on) return;
     if (!v.house_id) { toast(t('Pick a villa')); return; }
+    // a closed villa takes no new stay, and no stay is moved into it (an old stay there can still be changed)
+    const villa = S.houses.find(h => h.id === v.house_id);
+    if (isClosed(villa) && (!b || b.house_id !== v.house_id)) { toast(villa.name + ' ' + t('is closed. Reopen it in Settings, Villas, to book it again.')); return; }
+    // nor does it get a stay to come through an old stay there: a cancelled one set back, its dates moved on (the guard of 008)
+    if (isClosed(villa) && becomesAhead(b, Object.assign({}, b, { status: v.status, arrival: v.arrival, departure: v.departure }), today())) { toast(villa.name + ' ' + t('is closed, so it takes no stay to come. Reopen it in Settings, Villas, to book it again.')); return; }
     if (oddDay) { toast(t(oddDay) + ': ' + t('I could not read that date.')); return; }
     if (!v.arrival || !v.departure || v.arrival >= v.departure) { toast(t('The last night must come after the first')); return; }
     if (unread) { toast(t(unread) + ': ' + (unread === 'Commission %' ? howTo(unread) : t('I could not read that amount.'))); return; }
@@ -146,7 +152,7 @@ export function BookingForm({ S, initial, onClose, onSaved, toast }) {
 
   return html`<${Sheet} title=${v.id ? 'Edit this booking' : 'New booking'} onClose=${onClose}>
     <div class="form">
-      <${Field} label="Villa"><${Chips} options=${S.houses.map(h => ({ value: h.id, label: h.short_name }))} value=${v.house_id} onChange=${x => set('house_id', x)} /><//>
+      <${Field} label="Villa"><${Chips} options=${pickable(S.houses, b && b.house_id).map(h => ({ value: h.id, label: h.short_name }))} value=${v.house_id} onChange=${x => set('house_id', x)} /><//>
       <div class="pair">
         <${Field} label="First night">${dateBox('arrival')}<//>
         <${Field} label="Leaves">${dateBox('departure')}<//>
@@ -242,7 +248,7 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
     id: e0.id, house_id: e0.house_id || '', category: e0.category, vendor: e0.vendor || '', description: e0.description || '',
     amount: String(e0.gross_cents / 100), date: e0.date, method: e0.method || '', invoice_number: e0.invoice_number || ''
   } : {
-    id: null, house_id: S.activeHouse === 'all' ? '' : S.activeHouse, category: 'maintenance_repairs', vendor: '', description: '',
+    id: null, house_id: S.activeHouse === 'all' || isClosed(S.houses.find(h => h.id === S.activeHouse)) ? '' : S.activeHouse, category: 'maintenance_repairs', vendor: '', description: '',
     amount: '', date: today(), method: 'transfer', invoice_number: ''
   });
   const set = (k, val) => setV(x => Object.assign({}, x, { [k]: val }));
@@ -254,6 +260,8 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
   const gross = parseMoney(v.amount); const ok = gross > 0;
   async function save() {
     if (lock.on) return;
+    const villa = S.houses.find(h => h.id === v.house_id);   // a closed villa takes no new expense (an old one keeps it)
+    if (isClosed(villa) && (!e0 || e0.house_id !== v.house_id)) { toast(villa.name + ' ' + t('is closed. Reopen it in Settings, Villas, to add something to it.')); return; }
     if (!ok) { toast(t('Put in an amount first')); return; }
     const row = { workspace_id: S.ws.id, house_id: v.house_id || null, category: v.category, vendor: v.vendor || null, description: v.description || cat(v.category).l, gross_cents: gross, method: v.method || null, date: v.date, invoice_number: v.invoice_number || null };
     lock.on = true; setSaving(true);
@@ -266,7 +274,7 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
   return html`<${Sheet} title=${v.id ? 'Edit this expense' : 'New expense'} onClose=${onClose}>
     <div class="form">
       <${Field} label="Total on the invoice" hint=${ok ? 'Saving ' + fmt(gross) : v.amount.trim() ? t('Type the total as an amount above zero, like 1.234,56') : 'Put the total in, exactly as the invoice shows it'}><input class="input" inputmode="decimal" value=${v.amount} onInput=${e => set('amount', e.target.value)} placeholder="1.234,56" /><//>
-      <${Field} label="Villa"><${Chips} options=${[{ value: '', label: 'Shared' }].concat(S.houses.map(h => ({ value: h.id, label: h.short_name })))} value=${v.house_id} onChange=${x => set('house_id', x)} /><//>
+      <${Field} label="Villa"><${Chips} options=${[{ value: '', label: 'Shared' }].concat(pickable(S.houses, e0 && e0.house_id).map(h => ({ value: h.id, label: h.short_name })))} value=${v.house_id} onChange=${x => set('house_id', x)} /><//>
       <${Field} label="Paid to"><input class="input" value=${v.vendor} onInput=${e => set('vendor', e.target.value)} placeholder="Antonio Torres" /><//>
       <${Field} label="What it was for"><input class="input" value=${v.description} onInput=${e => set('description', e.target.value)} placeholder="Hedge trimming" /><//>
       <${Field} label="Category"><${Chips} options=${catOptions} value=${v.category} onChange=${x => set('category', x)} /><//>
@@ -423,6 +431,9 @@ function RemovedSettings({ S, toast }) {
     : { title: r.title || t('Job'), meta: villa(r.house_id) + (r.due ? ' · ' + fmtDay(r.due) : '') };
   const back = async x => {
     if (x.tb === 'bookings') { const taken = clashesFor(S.bookings, x.r.house_id, x.r.arrival, x.r.departure, x.r.id); if (taken.length) return toast(t('Those nights are taken now by') + ' ' + taken[0].guest_name + '. ' + t('Change that stay first.')); }
+    // a stay to come of a closed villa stays out: the villa takes no stay to come (the guard of migration 008)
+    const shutH = x.tb === 'bookings' ? S.houses.find(h => h.id === x.r.house_id && isClosed(h)) : null;
+    if (shutH && becomesAhead(x.r, Object.assign({}, x.r, x.cancelled ? { status: 'option' } : { deleted_at: null }), today())) return toast(shutH.name + ' ' + t('is closed, so it takes no stay to come. Reopen it in Settings, Villas, to book it again.'));
     try { if (x.cancelled) await db.update('bookings', x.r.id, { status: 'option' }); else await PUT_BACK[x.tb](x.r.id); toast(x.cancelled ? t('Put back as an option. Open it to confirm it.') : t('Put back')); db.requestReload(); load(); }
     catch (e) { toast(plainErr(e)); }
   };
@@ -497,9 +508,14 @@ export function Settings({ S, onClose, toast }) {
 function HousesSettings({ S, toast }) {
   const [edit, setEdit] = useState(null);
   const [adding, setAdding] = useState(false);
+  // Closed villas (migration 008) are listed apart, with Reopen. Their past is kept and counts as before.
+  const shut = S.houses.filter(isClosed);
+  const reopen = async h => { try { await db.update('houses', h.id, { closed_at: null }); toast(h.name + ' ' + t('is open again')); } catch (e) { toast(plainErr(e)); } };
   return html`<section class="card"><h3 class="eyebrow">The villas</h3>
-    ${S.houses.map(h => html`<div class="row" key=${h.id}><span class="dot" style=${'margin-top:6px;background:' + h.accent}></span><div class="grow"><div class="t">${h.name}</div><div class="m">${h.description || 'No description'}</div></div>${S.canWrite && html`<button class="small" onClick=${() => setEdit(h)}>Edit</button>`}</div>`)}
+    ${openVillas(S.houses).map(h => html`<div class="row" key=${h.id}><span class="dot" style=${'margin-top:6px;background:' + h.accent}></span><div class="grow"><div class="t">${h.name}</div><div class="m">${h.description || 'No description'}</div></div>${S.canWrite && html`<button class="small" onClick=${() => setEdit(h)}>Edit</button>`}</div>`)}
     ${S.canWrite && html`<button class="btn soft" style="margin-top:12px;width:100%;" onClick=${() => setAdding(true)}>Add a villa</button>`}
+    ${shut.length ? html`<h3 class="eyebrow" style="margin-top:18px;">${t('Closed villas')}</h3><p class="muted" style="margin:0 0 4px;">${t('Their past stays and money are kept and still count in your totals. Nothing new can be added to them.')}</p>
+      ${shut.map(h => html`<div class="row closed-villa" key=${h.id}><span class="dot" style=${'margin-top:6px;background:' + h.accent}></span><div class="grow"><div class="t">${h.name}</div><div class="m">${t('Closed on')} ${fmtDay(dayOf(h.closed_at))}</div></div>${S.canWrite && html`<button class="small" onClick=${() => reopen(h)}>${t('Reopen')}</button>`}</div>`)}` : null}
     ${(edit || adding) && html`<${HouseForm} S=${S} house=${edit} onClose=${() => { setEdit(null); setAdding(false); }} toast=${toast} />`}
   </section>`;
 }
@@ -508,12 +524,33 @@ export function HouseForm({ S, house, onClose, toast }) {
   const [v, setV] = useState(() => house ? { name: house.name, short_name: house.short_name, description: house.description || '', accent: house.accent, notes: house.notes || '' } : { name: '', short_name: '', description: '', accent: ACCENTS[S.houses.length % ACCENTS.length], notes: '' });
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
-  const [del, setDel] = useState(0); // 0 none, 1 first ask, 2 final ask
+  const [del, setDel] = useState(0); // 0 none, 1 first ask, 2 final ask, 3 close (once migration 008 has run)
   const [typed, setTyped] = useState('');
   useEffect(() => { if (house && house.photo_path) db.signedUrl(house.photo_path).then(setPreview); }, [house]);
   const counts = house ? { b: S.bookings.filter(x => x.house_id === house.id && !x.deleted_at).length, e: S.expenses.filter(x => x.house_id === house.id && !x.deleted_at).length, t: S.tasks.filter(x => x.house_id === house.id && !x.deleted_at).length } : null;
   async function destroy() {
     try { await db.remove('houses', house.id); toast(t('Villa deleted')); onClose(); }
+    catch (e) { toast(plainErr(e)); }
+  }
+  // Deleting a villa takes its stays and their income out of every total, past years included (James, 5 December 2026,
+  // decision 19). Once the database can close a villa (migration 008), it is closed instead: its past is kept.
+  const canClose = closingOn(S.houses);
+  const past = house ? moneyFigures(S.bookings, [], '2000-01-01', '2099-12-31', house.id) : null;   // all its income, any year
+  const ahead = house ? staysAhead(S.bookings, house.id, today()) : [];
+  const lastOpen = !!house && openVillas(S.houses).filter(h => h.id !== house.id).length === 0;
+  // A villa with no record at all (added by mistake) can still be deleted after 008; one with a history is only closed.
+  // The notes (migration 030) are read here, removed ones too; until they are known, or if they cannot be read, only
+  // Close is offered (the database's guard refuses to delete a villa with a history in any case).
+  const [notes, setNotes] = useState(undefined);
+  useEffect(() => {
+    if (!house || !canClose) return;
+    if (!(S.schema >= 30)) { setNotes([]); return; }
+    Promise.all([db.list('notes', S.ws.id), db.listRemoved('notes', S.ws.id)]).then(([a, b]) => setNotes(a.concat(b)), () => setNotes(null));
+  }, [house && house.id, canClose]);
+  const empty = !!house && canClose && Array.isArray(notes) && noHistory(S, house.id, notes);
+  const STATE = { enquiry: 'Enquiry', option: 'Option', confirmed: 'Confirmed', in_stay: 'In stay', completed: 'Finished' };
+  async function close() {
+    try { await db.update('houses', house.id, { closed_at: new Date().toISOString() }); toast(house.name + ' ' + t('is closed. Its past stays and money are kept.')); onClose(); }
     catch (e) { toast(plainErr(e)); }
   }
   const set = (k, val) => setV(x => Object.assign({}, x, { [k]: val }));
@@ -538,11 +575,23 @@ export function HouseForm({ S, house, onClose, toast }) {
       <${Field} label="Colour"><div class="chips">${ACCENTS.map(a => html`<button class="chip" style=${'width:44px;height:44px;padding:0;border-radius:50%;background:' + a + ';border:3px solid ' + (v.accent === a ? '#1C1A17' : '#FFFDF9')} aria-label=${'Colour ' + a} onClick=${() => set('accent', a)}></button>`)}</div><//>
       <${Field} label="Notes for you"><textarea class="input" value=${v.notes} onInput=${e => set('notes', e.target.value)} placeholder="Gate code, plumber's number"></textarea><//>
       <button class="btn primary" onClick=${save}>Save villa</button>
-      ${house && S.canWrite && del === 0 && html`<button class="btn danger" onClick=${() => setDel(1)}>${t('Delete this villa')}</button>`}
+      ${house && S.canWrite && del === 0 && (canClose ? html`<button class="btn danger" onClick=${() => setDel(3)}>${t('Close villa')}</button>${empty ? html`<button class="btn danger delete-empty" onClick=${() => setDel(1)}>${t('Delete this villa')}</button>` : null}` : html`<button class="btn danger" onClick=${() => setDel(1)}>${t('Delete this villa')}</button>`)}
+      ${del === 3 && html`<div style="background:#FBF1F1;border:1px solid #E3C3C3;border-radius:16px;padding:14px 16px;">
+        <h3 style="margin:0 0 8px;font-size:18px;font-weight:800;color:#6B2E2E;">${t('Close')} ${house.name}?</h3>
+        ${ahead.length ? html`<p style="margin:0 0 8px;font-size:15px;line-height:1.5;color:#3A342D;">${t('It still has stays to come. Cancel them or move them to another villa first:')}</p>
+          ${ahead.map(b => html`<p class="stay-ahead" key=${b.id} style="margin:0 0 6px;font-size:15px;font-weight:600;color:#3A342D;">${b.guest_name || t('Stay')} · ${fmtDay(b.arrival)} – ${fmtDay(b.departure)} · ${t(STATE[b.status] || b.status)}</p>`)}
+          <div class="form" style="gap:8px;margin-top:6px;"><button class="btn soft" onClick=${() => setDel(0)}>${t('Back')}</button></div>`
+        : lastOpen ? html`<p style="margin:0 0 12px;font-size:15px;line-height:1.5;color:#3A342D;">${t('It is your only open villa. Add the new villa first, then close this one.')}</p><div class="form" style="gap:8px;"><button class="btn soft" onClick=${() => setDel(0)}>${t('Back')}</button></div>`
+        : html`<p style="margin:0 0 8px;font-size:15px;line-height:1.5;color:#3A342D;">${t('Its past stays, payments and expenses are kept. They still count in your totals, in Accounts and in the accountant\u2019s file, for the dates they belong to.')}</p>
+          <p style="margin:0 0 12px;font-size:15px;line-height:1.5;color:#3A342D;">${t('It is no longer offered for new stays, expenses or jobs, nor in the chat. You can reopen it at any time in Settings, Villas.')}</p>
+          <div class="form" style="gap:8px;"><button class="btn danger" onClick=${close}>${t('Yes, close it')}</button><button class="btn soft" onClick=${() => setDel(0)}>${t('Keep it open')}</button></div>`}
+      </div>`}
       ${del === 1 && html`<div style="background:#FBF1F1;border:1px solid #E3C3C3;border-radius:16px;padding:14px 16px;">
         <h3 style="margin:0 0 8px;font-size:18px;font-weight:800;color:#6B2E2E;">${t('Delete')} ${house.name}?</h3>
+        ${empty ? html`<p class="nothing-lost" style="margin:0 0 12px;font-size:15px;line-height:1.5;color:#3A342D;">${t('It has no stays, expenses, jobs or notes, so nothing else goes with it.')}</p>` : html`
         <p style="margin:0 0 8px;font-size:15px;line-height:1.5;color:#3A342D;">${t('Its bookings are deleted for good, with the payments on them.')} <span style="white-space:nowrap;">${t('Bookings:')} ${counts.b}</span></p>
-        <p style="margin:0 0 12px;font-size:15px;line-height:1.5;color:#3A342D;">${t('Its expenses and jobs are kept. From then on they are shared across all villas.')} <span style="white-space:nowrap;">${t('Expenses:')} ${counts.e} · ${t('Jobs:')} ${counts.t}</span></p>
+        ${past.revenue || past.received ? html`<p class="income-goes" style="margin:0 0 8px;font-size:15px;line-height:1.5;color:#6B2E2E;font-weight:700;">${t('Their income disappears from your totals, past years too:')} <span style="white-space:nowrap;">${fmt(past.revenue)} ${t('booked')}</span>, <span style="white-space:nowrap;">${fmt(past.received)} ${t('received')}</span>. ${t('Its expenses stay, so the Net of those years goes down.')}</p>` : null}
+        <p style="margin:0 0 12px;font-size:15px;line-height:1.5;color:#3A342D;">${t('Its expenses and jobs are kept. From then on they are shared across all villas.')} <span style="white-space:nowrap;">${t('Expenses:')} ${counts.e} · ${t('Jobs:')} ${counts.t}</span></p>`}
         <div class="form" style="gap:8px;"><button class="btn danger" onClick=${() => setDel(2)}>${t('Yes, continue')}</button><button class="btn soft" onClick=${() => setDel(0)}>${t('Keep it')}</button></div>
       </div>`}
       ${del === 2 && html`<div style="background:#6B2E2E;color:#FBF8F2;border-radius:16px;padding:14px 16px;">

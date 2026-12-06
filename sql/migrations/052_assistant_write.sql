@@ -94,7 +94,9 @@ begin
     'member', true, 'role', v_role, 'can_write', v_role in ('owner', 'manager'), 'enabled', v_enabled, 'today', v_today,
     'cap', jsonb_build_object('limit_cents', v_cap, 'used_cents', ceil(v_used_micro / 10000.0)::bigint, 'over', v_used_micro >= v_cap::bigint * 10000),
     'workspace', jsonb_build_object('id', v_ws.id, 'name', v_ws.name),
-    'villas', coalesce((select jsonb_agg(jsonb_build_object('id', h.id, 'name', h.name, 'short_name', h.short_name) order by h.sort_order, h.name)
+    -- closed: the villa was closed (migration 008, read from the row so this works before 008 runs too). The Worker keeps
+    -- it for names, look-ups and totals, and offers it for nothing new.
+    'villas', coalesce((select jsonb_agg(jsonb_build_object('id', h.id, 'name', h.name, 'short_name', h.short_name, 'closed', coalesce(to_jsonb(h) ->> 'closed_at', '') <> '') order by h.sort_order, h.name)
                         from houses h where h.workspace_id = p_workspace), '[]'::jsonb),
     'agencies', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'commission_pct', (a.commission_bps / 100.0)::float8) order by a.name)
                           from agencies a where a.workspace_id = p_workspace), '[]'::jsonb),

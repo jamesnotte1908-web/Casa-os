@@ -1,20 +1,21 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?v338kee17b';
+import { html } from './h.js?vtqwz8vl2j';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?v338kee17b';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v338kee17b';
-import { clashesFor, ClashSheet } from './forms.js?v338kee17b';
-import * as db from './db.js?v338kee17b';
-import * as ai from './ai.js?v338kee17b';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v338kee17b';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v338kee17b';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v338kee17b';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vtqwz8vl2j';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vtqwz8vl2j';
+import { clashesFor, ClashSheet } from './forms.js?vtqwz8vl2j';
+import * as db from './db.js?vtqwz8vl2j';
+import * as ai from './ai.js?vtqwz8vl2j';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vtqwz8vl2j';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vtqwz8vl2j';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vtqwz8vl2j';
+import { isClosed, openVillas, becomesAhead } from './villas.js?vtqwz8vl2j';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
 import { findInvoice } from './assistant/invoices.js';
 
-function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
+function plainErr(e) { const m = String(e && e.message || e); if (/this villa (is closed|has a history|still has stays to come)/i.test(m)) return db.plainError(e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;
 const fmtClock = s => String(Math.floor(s / 60)).padStart(1, '0') + ':' + String(s % 60).padStart(2, '0');
 
@@ -28,7 +29,8 @@ function context(S) {
     today: today(),
     language: LANG_NAME[getLang()] || 'English',
     activeHouse: S.activeHouse === 'all' ? null : S.activeHouse,
-    houses: S.houses.map(h => ({ id: h.id, name: h.name, short: h.short_name })),
+    // every villa, so old stays keep their villa; a closed one (migration 008) is marked, and the assistant offers it for nothing new
+    houses: S.houses.map(h => Object.assign({ id: h.id, name: h.name, short: h.short_name }, isClosed(h) ? { closed: true } : {})),
     agencies: S.agencies.map(a => ({ name: a.name, commission_pct: a.commission_bps ? a.commission_bps / 100 : null })),
     vendors: [...new Set(S.expenses.map(e => e.vendor).filter(Boolean))].slice(-40),
     tasks: S.tasks.filter(t => t.status === 'open' && !t.deleted_at).slice(-40).map(t => ({ id: t.id, title: t.title, house: (S.houses.find(h => h.id === t.house_id) || {}).short_name, due: t.due, who: t.assignee })),
@@ -86,7 +88,7 @@ function fieldRows(S, p, fromDoc, newStay, newOpts, picked) {
   const H = id => (S.houses.find(h => h.id === id) || {}).name;
   const rows = [];
   const add = (key, label, val, type, choices) => rows.push({ key, label, val, type: type || 'text', choices, source: src[key] });
-  const houseChoices = S.houses.map(h => ({ value: h.id, label: h.short_name }));
+  const houseChoices = openVillas(S.houses).map(h => ({ value: h.id, label: h.short_name }));
   if (p.kind === 'create_booking') {
     add('house_id', 'Villa', H(f.house_id) || 'Not set', 'choice', houseChoices);
     add('arrival', 'First night', dayOr(f.arrival, 'Not set'), 'date');
@@ -736,6 +738,8 @@ export function Chat({ S, open, toast }) {
     try {
       let ref = null, chip = '';
       const H = id => S.houses.find(h => h.id === id);
+      // a closed villa takes nothing new (migration 008): nothing is written, the villa can be changed on the card
+      if (['create_booking', 'create_expense', 'create_task'].includes(p.kind) && f.house_id && isClosed(H(f.house_id))) { toast(H(f.house_id).name + ' ' + t('is closed. Reopen it in Settings, Villas, to add something to it.')); return; }
       if (p.kind === 'create_expense') {
         const gross = cents(f.amount);
         if (!gross || gross <= 0) { toast(t('Add an amount first — tap Total on the card')); return; }
@@ -916,6 +920,9 @@ export function Chat({ S, open, toast }) {
         // and the database answered "Cannot coerce the result to a single JSON object" (James, 1 December 2026).
         for (const k of ['check_in_time', 'check_out_time']) { const hm = clockTime(f[k]); if (hm) patchB[k] = hm; }
         if (!Object.keys(patchB).length) { toast(t('There is nothing on this card that I can change. Tell me again what should change.')); return; }
+        // a closed villa (migration 008): no stay is moved into it, and none of its stays becomes one to come again
+        const into = H(patchB.house_id || b.house_id);
+        if (isClosed(into) && (patchB.house_id && patchB.house_id !== b.house_id ? true : becomesAhead(b, Object.assign({}, b, patchB), today()))) { toast(into.name + ' ' + t(patchB.house_id && patchB.house_id !== b.house_id ? 'is closed. Reopen it in Settings, Villas, to book it again.' : 'is closed, so it takes no stay to come. Reopen it in Settings, Villas, to book it again.')); return; }
         if ((patchB.arrival || patchB.departure) && clashesFor(S.bookings, patchB.house_id || b.house_id, patchB.arrival || b.arrival, patchB.departure || b.departure, b.id).length) { toast(t('Those new dates clash with another stay')); return; }
         await db.update('bookings', b.id, patchB);
         ref = { type: 'booking', id: b.id, undo: Object.fromEntries(Object.keys(patchB).map(k => [k, b[k] === undefined ? null : b[k]])), redo: patchB }; chip = 'Changed · ' + b.guest_name;

@@ -1,13 +1,14 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?v338kee17b';
+import { html } from './h.js?vtqwz8vl2j';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?v338kee17b';
-import { Chips, KpiRows, DateField, fitText } from './ui.js?v338kee17b';
-import { clashesFor, statusWord } from './forms.js?v338kee17b';
-import * as db from './db.js?v338kee17b';
-import { turnoverFor, stayBundle } from './ops.js?v338kee17b';
-import { t, tr } from './i18n.js?v338kee17b';
-import { DepositsCard, DepositAlerts } from './deposit-ui.js?v338kee17b';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?vtqwz8vl2j';
+import { Chips, KpiRows, DateField, fitText } from './ui.js?vtqwz8vl2j';
+import { clashesFor, statusWord } from './forms.js?vtqwz8vl2j';
+import * as db from './db.js?vtqwz8vl2j';
+import { turnoverFor, stayBundle } from './ops.js?vtqwz8vl2j';
+import { t, tr } from './i18n.js?vtqwz8vl2j';
+import { DepositsCard, DepositAlerts } from './deposit-ui.js?vtqwz8vl2j';
+import { isClosed, openVillas, villaOfPeriod } from './villas.js?vtqwz8vl2j';
 // a payment line read as the sums read it (Still owed: an amount that is no number, a day that is no day)
 import { lineOf } from './assistant/totals.js';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
@@ -71,7 +72,7 @@ export function Today({ S, open, setTab, toast }) {
   const review = live(S.expenses).filter(e => scopeH(S, e) && e.needs_review).length;
   const house = houseOf(S, S.activeHouse);
   const name = house ? house.name : 'All villas';
-  const hero = house || S.houses[0];
+  const hero = house || openVillas(S.houses)[0] || S.houses[0];
   const [heroUrl, setHeroUrl] = useState(null);
   useEffect(() => { if (hero && hero.photo_path) db.signedUrl(hero.photo_path).then(setHeroUrl); else setHeroUrl(null); }, [hero && hero.photo_path]);
   const hour = new Date().getHours();
@@ -145,7 +146,7 @@ function VillaMonth({ S, house, month, sel, setSel, open, named, legend }) {
       // leaves: the next guest usually arrives that same day. (Someone who may only look gets the leaving guest.)
       const hit = staying.length ? staying : (S.canWrite ? [] : leaving);
       if (hit.length) { open({ kind: 'booking', id: hit[0].id }); return; }
-      if (S.canWrite) setSel({ house: house.id, start: iso });
+      if (S.canWrite && !isClosed(house)) setSel({ house: house.id, start: iso });   // a closed villa takes no new stay
       return;
     }
     if (iso < mine.start) { if (inM) setSel({ house: house.id, start: iso }); return; }
@@ -186,8 +187,8 @@ function VillaMonth({ S, house, month, sel, setSel, open, named, legend }) {
     rows.push(html`<div key=${weekStart} class="wk">${cells}</div>`);
   }
   return html`
-    ${named && html`<div class="villa-head"><i class="dot" style=${'background:' + (house.accent || '#2F5D74')}></i><h2>${house.name}</h2></div>`}
-    <p class="muted" style=${'margin:2px 0 14px;' + (named ? '' : 'text-align:center;')}>${occ} of ${daysIn} nights booked<br />${fmt(rev)} ${t('in stays that start this month')}</p>
+    ${named && html`<div class="villa-head"><i class="dot" style=${'background:' + (house.accent || '#2F5D74')}></i><h2>${house.name}${isClosed(house) ? ' · ' + t('closed') : ''}</h2></div>`}
+    <p class="muted" style=${'margin:2px 0 14px;' + (named ? '' : 'text-align:center;')}>${occ} of ${daysIn} nights booked<br />${fmt(rev)} ${t('income booked this month')}</p>
     ${mine && html`<div class="strip ink"><span>First night ${fmtDay(mine.start)} — now tap the last night</span><button class="small" style="margin-left:auto;background:none;color:#FBF8F2;border-color:#4A443C;" onClick=${() => setSel(null)}>Cancel</button></div>`}
     <div class="wk">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => html`<span class="dh">${d}</span>`)}</div>
     ${rows}
@@ -202,7 +203,10 @@ export function Calendar({ S, open, toast }) {
   const [picked, setSel] = useState(null);
   const [y, mo] = month.split('-').map(Number);
   const all = S.activeHouse === 'all';
-  const houses = all ? S.houses : S.houses.filter(h => h.id === S.activeHouse);
+  // A closed villa (migration 008) is one of the villas of every month that starts on or before the day it was closed:
+  // its grid, its nights in "X of Y nights booked" and its income, exactly as before it was closed (decision 19: closing
+  // changes no past figure). In a later month it is left out, unless it has a stay or money there.
+  const houses = all ? S.houses.filter(h => { if (!isClosed(h)) return true; const f = villaMonth(S, h.id, month); return villaOfPeriod(h, month + '-01', f.monthBk.length || f.rev); }) : S.houses.filter(h => h.id === S.activeHouse);
   const sel = picked && houses.some(h => h.id === picked.house) ? picked : null;
   const figs = houses.map(h => villaMonth(S, h.id, month));
   const monthBk = figs.reduce((list, f) => list.concat(f.monthBk), []).sort((a, b) => a.arrival < b.arrival ? -1 : 1);
@@ -216,7 +220,7 @@ export function Calendar({ S, open, toast }) {
   return html`
     ${all ? html`
       <div class="calbar">${head}</div>
-      <section class="card calsum"><p class="muted" style="margin:0;text-align:center;">${t('All villas')} · ${occ} of ${cap} nights booked<br />${fmt(rev)} ${t('in stays that start this month')}</p>${legend(true)}</section>
+      <section class="card calsum"><p class="muted" style="margin:0;text-align:center;">${t('All villas')} · ${occ} of ${cap} nights booked<br />${fmt(rev)} ${t('income booked this month')}</p>${legend(true)}</section>
       ${houses.map(h => html`<section class="card" key=${h.id}><${VillaMonth} S=${S} house=${h} month=${month} sel=${sel} setSel=${setSel} open=${open} named /></section>`)}
       <p class="muted" style="margin:0;">${hint}</p>`
     : houses.map(h => html`<section class="card" key=${h.id}>${head}<${VillaMonth} S=${S} house=${h} month=${month} sel=${sel} setSel=${setSel} open=${open} legend=${legend(false, h.accent)} />
@@ -314,7 +318,18 @@ export function Todo({ S, toast }) {
 }
 
 // ---------- Accounts ----------
-export function Accounts({ S, open, toast, initialFilter }) {
+// A closed villa (migration 008) has no button at the top, but its own accounts can still be opened from All villas: its
+// Net, its expenses and its file for the accountant, for any period (decision 19). Tapping its line in "Income by villa",
+// or its name under "Closed villas", shows this screen for that villa alone. It is only looked at: nothing new is
+// offered for it.
+export function Accounts(props) {
+  const { S } = props;
+  const [look, setLook] = useState(null);
+  useEffect(() => { setLook(null); }, [S.activeHouse]);
+  const closedH = S.activeHouse === 'all' && look ? S.houses.find(h => h.id === look && isClosed(h)) : null;
+  return html`<${AccountsOf} ...${props} S=${closedH ? Object.assign({}, S, { activeHouse: closedH.id }) : S} closedH=${closedH} setLook=${setLook} />`;
+}
+function AccountsOf({ S, open, toast, initialFilter, closedH, setLook }) {
   const T = today();
   const [period, setPeriod] = useState('this_month');
   const [filterSel, setFilter] = useState(initialFilter || 'all');
@@ -342,6 +357,10 @@ export function Accounts({ S, open, toast, initialFilter }) {
   // received", and the strip above names it. The longest bar is the largest of THESE figures.
   const incomeOf = h => moneyFigures(S.bookings, [], r.from, r.to, h.id).revenue;
   const maxH = Math.max(1, ...S.houses.map(incomeOf));
+  // A closed villa has its line for every period that starts on or before the day it was closed (it was one of the
+  // villas then), and in a later period when it has income there (villas.js, villaOfPeriod). Tapping it opens its accounts.
+  const byVilla = S.houses.filter(h => villaOfPeriod(h, r.from, incomeOf(h)));
+  const shut = S.houses.filter(isClosed);
   // A stay whose agency is no longer in the list counts with the direct bookings, in ONE line. Right after an agency
   // was removed there were two lines called "Direct bookings", until the phone had heard back from the database.
   const agOf = b => S.agencies.some(a => a.id === b.agency_id) ? b.agency_id : null;
@@ -353,12 +372,14 @@ export function Accounts({ S, open, toast, initialFilter }) {
   const review = live(S.expenses).filter(e => e.needs_review && (!hs || e.house_id === hs));
   return html`
     <${Chips} options=${[{ value: 'this_month', label: 'This month' }, { value: 'year', label: 'This year' }, { value: 'all', label: 'All time' }]} value=${period} onChange=${setPeriod} />
-    <section class="card"><p class="eyebrow">${r.label}${hs ? ' · ' + houseOf(S, hs).name : ' · all villas'}</p>
+    ${closedH && html`<div class="strip ink closed-view" style="align-items:center;"><span style="flex:1;min-width:0;font-weight:600;">${closedH.name} · ${t('closed')}. ${t('Its accounts, to look at: nothing new can be added to it.')}</span><button class="small" style="background:none;color:#FBF8F2;border-color:#4A443C;flex-shrink:0;" onClick=${() => setLook(null)}>${t('All villas')}</button></div>`}
+    <section class="card"><p class="eyebrow">${r.label}${hs ? ' · ' + houseOf(S, hs).name + (closedH ? ' · ' + t('closed') : '') : ' · all villas'}</p>
       <${KpiRows} rows=${moneyRows(k, { income: t('Income booked'), comm: t('Agency commission'), exp: t('Expenses') })} />
       ${notYet.map(x => html`<div key=${x.b.id} class="strip amber notyet" style="margin:12px 0 0;cursor:pointer;align-items:flex-start;" onClick=${() => open({ kind: 'booking', id: x.b.id })}><span style="flex:1;min-width:0;font-weight:600;">${fmt(x.got)} ${t('received from')} ${x.b.guest_name}. ${t('That stay is still tentative, so its rent is not in Income booked or Net yet. Open it and confirm it to count it.')}</span></div>`)}
     </section>
-    ${S.canWrite && html`<button class="btn primary" onClick=${() => open({ kind: 'expense_form', initial: {} })}>Add an expense</button><p class="muted" style="margin:-8px 0 0;">Income comes from bookings — add or edit a stay on the calendar.</p>`}
-    ${!hs && html`<section class="card"><h2 class="eyebrow">Income by villa</h2><div class="form" style="gap:14px;">${S.houses.map(h => { const inc = incomeOf(h); return html`<div key=${h.id}><div style="display:flex;align-items:center;gap:8px;"><span class="dot" style=${'background:' + h.accent}></span><span style="font-size:16px;font-weight:700;">${h.name}</span><span class="amt" style="margin-left:auto;font-size:17px;">${fmt(inc)}</span></div><div class="bar"><div style=${'background:' + h.accent + ';width:' + barPct(inc, maxH, 3) + '%'}></div></div></div>`; })}</div><p class="muted" style="margin:12px 0 0;font-size:14px;">${t('A stay counts in the month it starts.')}</p></section>`}
+    ${S.canWrite && !closedH && html`<button class="btn primary" onClick=${() => open({ kind: 'expense_form', initial: {} })}>Add an expense</button><p class="muted" style="margin:-8px 0 0;">Income comes from bookings — add or edit a stay on the calendar.</p>`}
+    ${!hs && html`<section class="card"><h2 class="eyebrow">Income by villa</h2><div class="form" style="gap:14px;">${byVilla.map(h => { const inc = incomeOf(h), shutH = isClosed(h); return html`<div key=${h.id} class=${shutH ? 'closed-row' : ''} style=${shutH ? 'cursor:pointer;' : ''} onClick=${shutH ? () => setLook(h.id) : null}><div style="display:flex;align-items:center;gap:8px;"><span class="dot" style=${'background:' + h.accent}></span><span style="font-size:16px;font-weight:700;">${h.name}${shutH ? ' · ' + t('closed') : ''}</span><span class="amt" style="margin-left:auto;font-size:17px;">${fmt(inc)}</span></div><div class="bar"><div style=${'background:' + h.accent + ';width:' + barPct(inc, maxH, 3) + '%'}></div></div></div>`; })}</div><p class="muted" style="margin:12px 0 0;font-size:14px;">${t('A stay counts in the month it starts.')}</p>
+      ${shut.length ? html`<div class="closed-villas" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;"><span class="muted" style="font-size:14px;">${t('Closed villas — open the accounts of one:')}</span>${shut.map(h => html`<button key=${h.id} class="small" onClick=${() => setLook(h.id)}>${h.short_name || h.name}</button>`)}</div>` : null}</section>`}
     ${agIds.length ? html`<section class="card"><h2 class="eyebrow">Who brought the business</h2>${agIds.map(id => { const rows = bk.filter(b => agOf(b) === id); const g = rows.reduce((n, b) => n + b.rent_cents, 0), c = rows.reduce((n, b) => n + b.commission_cents, 0); const ag = S.agencies.find(a => a.id === id); return html`<div class="row" key=${id || 'direct'}><div class="grow"><div class="t">${ag ? ag.name : 'Direct bookings'}</div><div class="m">${rows.length} ${rows.length === 1 ? 'stay' : 'stays'} · ${c ? html`commission <span style="white-space:nowrap;">−${fmt(c)}</span>` : t('no commission')} · you keep ${fmt(g - c)}</div></div><span class="amt">${fmt(g)}</span></div>`; })}</section>` : null}
     ${Object.keys(byCat).length ? html`<section class="card"><h2 class="eyebrow">Where it went</h2><div class="form" style="gap:10px;">${Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]).map(k => html`<div key=${k} style="cursor:pointer;" onClick=${() => setFilter(k)}><div style="display:flex;justify-content:space-between;gap:8px;"><span>${cat(k).l}</span><span class="amt" style="font-size:15px;">${fmt(byCat[k])}</span></div><div class="bar"><div style=${'height:8px;background:' + cat(k).c + ';width:' + barPct(byCat[k], maxCat, 6) + '%'}></div></div></div>`)}</div></section>` : null}
     <section class="card"><h2 class="eyebrow" style="margin-bottom:10px;">Expenses</h2>
@@ -381,7 +402,7 @@ export function Accounts({ S, open, toast, initialFilter }) {
       ${review.length ? review.map(e => html`<div class="row" key=${e.id} style="cursor:pointer;" onClick=${() => open({ kind: 'expense', id: e.id })}><div class="grow"><div class="t">${e.vendor || 'No vendor'} · ${fmt(e.gross_cents)}</div><div class="m">${e.description}</div></div></div>`) : html`<p class="muted" style="margin:0;">Nothing to check. Everything here is ready for your accountant.</p>`}
     </section>
     <section class="card"><h2 class="eyebrow">For your accountant</h2>
-      <p class="muted" style="margin:0 0 12px;">A spreadsheet of these expenses, one line each, that opens straight in Excel. You can also just ask in Chat — “export the spreadsheet for ${(S.houses[0] || {}).short_name || 'one villa'} this year”.</p>
+      <p class="muted" style="margin:0 0 12px;">A spreadsheet of these expenses, one line each, that opens straight in Excel. You can also just ask in Chat — “export the spreadsheet for ${(openVillas(S.houses)[0] || S.houses[0] || {}).short_name || 'one villa'} this year”.</p>
       ${/* the file is for the accountant: it holds the whole period, whatever is picked in the list above. It used to say only "these expenses" */ null}
       ${filter !== 'all' && html`<p class="muted" style="margin:-4px 0 12px;font-weight:600;">${t('The file holds every expense of this period, not only the ones picked above.')}</p>`}
       <button class="btn block" onClick=${() => { const c = csvForExpenses(live(S.expenses).concat(S.expenses.filter(e => e.deleted_at)), S.houses, hs || 'all', period, T); download('casa-os-' + (hs ? houseOf(S, hs).short_name.toLowerCase() : 'all-villas') + '-' + r.label.toLowerCase().replace(/\s+/g, '-') + '.csv', c.text); toast((c.removed ? t('{n} lines for {period}, and {x} removed (marked VOID) — file ready') : t('{n} lines for {period} — file ready')).replace('{n}', c.count - c.removed).replace('{period}', r.label).replace('{x}', c.removed)); }}>Export for Excel</button>

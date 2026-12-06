@@ -4,14 +4,15 @@
 // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
 // word "Saved" is only ever shown after the database has answered that the write succeeded.
 // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
-import { html } from './h.js?v338kee17b';
+import { html } from './h.js?vtqwz8vl2j';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?v338kee17b';
-import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?v338kee17b';
-import * as db from './db.js?v338kee17b';
-import * as ai from './ai.js?v338kee17b';
-import { t, getLang } from './i18n.js?v338kee17b';
-import { useVoice, fmtClock } from './voice.js?v338kee17b';
+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vtqwz8vl2j';
+import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?vtqwz8vl2j';
+import * as db from './db.js?vtqwz8vl2j';
+import * as ai from './ai.js?vtqwz8vl2j';
+import { t, getLang } from './i18n.js?vtqwz8vl2j';
+import { useVoice, fmtClock } from './voice.js?vtqwz8vl2j';
+import { openVillas } from './villas.js?vtqwz8vl2j';
 import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -162,7 +163,7 @@ export function Chat2({ S, open, toast }) {
   const last = all[all.length - 1];
   const waiting = all.reduce((n, turn) => n + turn.proposals.filter(p => p.status === 'pending').length, 0);
   const examples = [
-    (lang === 'es' ? 'Los Johnson reservan ' : lang === 'fr' ? 'Les Johnson réservent ' : 'The Johnsons booked ') + (villa ? villa.name : (S.houses[0] ? S.houses[0].name : 'the villa')) + (lang === 'es' ? ' del 12 al 19 de junio por 8.000 euros' : lang === 'fr' ? ' du 12 au 19 juin pour 8 000 euros' : ' from 12 to 19 June for 8,000 euros'),
+    (lang === 'es' ? 'Los Johnson reservan ' : lang === 'fr' ? 'Les Johnson réservent ' : 'The Johnsons booked ') + (villa ? villa.name : (openVillas(S.houses)[0] ? openVillas(S.houses)[0].name : 'the villa')) + (lang === 'es' ? ' del 12 al 19 de junio por 8.000 euros' : lang === 'fr' ? ' du 12 au 19 juin pour 8 000 euros' : ' from 12 to 19 June for 8,000 euros'),
     lang === 'es' ? 'He pagado 120 al jardinero en efectivo' : lang === 'fr' ? 'J’ai payé 120 au jardinier en espèces' : 'I paid the gardener 120 in cash',
     lang === 'es' ? '¿Qué queda por cobrar?' : lang === 'fr' ? 'Qu’est-ce qui reste à encaisser ?' : 'What is still owed?'
   ];

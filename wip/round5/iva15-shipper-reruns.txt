@@ -1,0 +1,54 @@
+round 15 final rule, shipper's reruns (6 Dec)
+suite on ship15 (HEAD v71 + IVA r15, v72, stamp tien3f333): # tests 2792 # pass 2788 # fail 0 
+smoke: smoke exit 0; wrangler: wrangler exit 0
+IVA tests: # tests 179 # pass 179 # fail 0 
+== B3
+{'seqs': 28696, 'changed': 3708, 'new-only': 12}
+bad sums 0 []
+488 BACK no rate
+488 BACK2 no rate
+488 BACKA no rate
+488 BACKES no rate
+440 BACK after rate
+440 BACKA after rate
+440 BACKES after rate
+436 BACK2 after rate
+== BACK after rate
+   photo complete R10 R10BV BACK | ['BACK', [121, 110, 11, 10], 'f:__mine/__read', 10, 1] -> ['BACK', [121, 110, 11, 10], 'f:__mine/__read', 21, 1]
+== B3 BACK2 vs R21
+876 ('same as R21', 'unchanged vs r14')
+1004 ('same as R21', 'changed vs r14')
+2536 ('differs from R21', 'unchanged vs r14')
+== A4
+{'r15': 130468, 'r14': 129976, 'only15': 492, 'only14': 0, 'changed': 17112}
+bad sums r15: 0 []
+6880 BACK2 after rate
+3424 BACK after rate
+3120 BACK2 no rate
+3096 BACK no rate
+184 T125 after rate
+184 T242 after rate
+32 T121 after rate
+32 N121 after rate
+32 TAP1 after rate
+32 TAP2 after rate
+16 T125 no rate
+16 T242 no rate
+16 T121 no rate
+16 N121 no rate
+16 TAP1 no rate
+16 TAP2 no rate
+== T125 after rate
+   ('photo', 'complete', 'T125 R10BV BACK T125', 3, ['T125', [125, None, None, 10], '', ''], ['T125', [125, None, None, 21], '', ''])
+Traceback (most recent call last):
+  File "r15/s/cmpa4.py", line 49, in <module>
+    for k, v in cc.most_common(): print(v, k)
+                                  ~~~~~^^^^^^
+BrokenPipeError: [Errno 32] Broken pipe
+######## BACK steps: what changed
+6840 rate 10->21
+6192 rate None->21
+3480 q -->__mine/__read
+4 rate 10->None
+4 figures, rate 10->None, q 131/121->__mine/__read
+== figures, rate 10->None, q 131/121->__mine/__read

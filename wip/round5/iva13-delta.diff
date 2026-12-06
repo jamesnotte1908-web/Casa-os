@@ -1,0 +1,252 @@
+--- a/site/assistant-core.js
++++ b/site/assistant-core.js
+@@ -678,7 +678,7 @@
+   '\\d+(?:[.,]\\d+)?\\s*(?:%|per ?cent\\b|percent\\b|pct\\b|p\\.\\s?c\\.|por ?ciento\\b|por 100\\b|por cien\\b|pour ?cent\\b|prozent\\b|procent\\b)',
+   '\\b\\d{1,2}(?:st|nd|rd|th|er|eme|ste)\\b', '\\b\\d{1,2}\\s*[ºª]',
+   // (round 12) a day and a month that can be one, never followed by cents: '50/10,50' and '40/8,40' are a base and an IVA
+-  '\\b(?:0?[1-9]|[12]\\d|3[01])/(?:0?[1-9]|1[0-2])(?:/\\d{2,4})?\\b(?![.,]\\d)', '\\b\\d{1,2}-\\d{1,2}-\\d{2,4}\\b', '\\b\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}\\b',
++  '(?<!\\b(?:iva|vat|btw|tva|mwst|base|b\\.\\s?i\\.?)\\s*[:=]?\\s*)\\b(?:0?[1-9]|[12]\\d|3[01])/(?:0?[1-9]|1[0-2])(?:/\\d{2,4})?\\b(?![.,]\\d)', '\\b\\d{1,2}-\\d{1,2}-\\d{2,4}\\b', '\\b\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}\\b',
+   '\\b\\d{1,2}\\.?\\s+(?:de\\s+|of\\s+)?' + MONTH_W + '\\b',
+   '\\b' + MONTH_W + '\\s+(?:the\\s+)?\\d{1,2}\\b(?![.,]\\d|\\s*(?:€|eur))'
+ ].join('|'), 'gi');
+@@ -696,7 +696,7 @@
+   const t = amountText(text), w = LABEL_RE[key], out = new Set();
+   if (!w) return out;
+   const before = new RegExp('\\b' + w + '\\s*[:=]?' + LINK_W + '\\s*[:=]?\\s*(?:€\\s*)?' + NUM_W, 'g');
+-  const after = new RegExp('(?<!\\b(?:' + BASE_W + '|' + TAX_W + ')\\s*[:=]?\\s*(?:€\\s*)?)(?<!\\b(?:incl|inkl|including|inclusive|incluido|incluida|incluye|inclus|lleva|con|avec|mit)\\.?\\s+(?:(?:el|la|le|de|the|den|die)\\s+)?)\\b' + NUM_W + '\\s*(?:€|eur(?:o|os)?\\b)?\\s*(?:(?:of|de|d|du)\\s+)?(?:(?:the|el|la|l)\\s+)?' + w + '\\b', 'g');
++  const after = new RegExp('(?<!\\b(?:' + BASE_W + '|' + TAX_W + ')\\s*[:=]?\\s*(?:€\\s*)?)(?<!\\b(?:incl|inkl|including|inclusive|incluido|incluida|incluye|inclus|lleva|con|avec|mit)\\.?\\s+(?:(?:el|la|le|de|the|den|die)\\s+)?)(?<!\\d[.,])\\b' + NUM_W + '\\s*(?:€|eur(?:o|os)?\\b)?\\s*(?:(?:of|de|d|du)\\s+)?(?:(?:the|el|la|l)\\s+)?' + w + '\\b', 'g');
+   for (const re of [before, after]) for (const m of t.matchAll(re)) for (const c of centsIn(m[1])) out.add(c);
+   return out;
+ }
+@@ -1607,14 +1607,27 @@
+   + 'der die das den und ja bitte ist war mwst ust basis netto het en graag btw alstublieft '
+   + 'as i right correct correcto correcta exacto exact exactly juste richtig stimmt klopt goed bien good fine').split(' '));
+ // his word for one choice ("mine, the 11", "the invoice ones, 21"): a pick only when the number is of that same choice
+-const FIG_SIDE = { mine: new Set('mine my figures numbers said mias mios mis cifras dije miennes mes chiffres dit meine zahlen gesagt mijn cijfers gezegd'.split(' ')),
++const FIG_SIDE = { mine: new Set('mine my figures numbers said mias mios mis cifras dije miennes chiffres dit meine zahlen gesagt mijn cijfers gezegd'.split(' ')),
+   read: new Set('invoice printed original ticket receipt first message factura impreso primer mensaje facture imprime premier rechnung gedruckt erste factuur bon eerste'.split(' ')) };
+ // an amount in words ("eleven", "once", "vingt et un") counts as a figure, like digits
+ const FIG_NUMW = new RegExp('\\b(?:' + NUMBER_WORDS + ')\\b', 'g');
++// (round 13, check A of round 12) a word for a figure with no number of its own beside it ("the base is right, IVA 21",
++// "keep the base, IVA 21", "la base es correcta, IVA 21", "de basis klopt, btw 21", "the IVA is right, base 100"): he
++// keeps one figure and gives another, perhaps one of each choice: no pick, the question is asked again. Beside: a number
++// right before or after it, give or take a verb or an article ("IVA 21", "21 IVA", "the IVA is 21", "21 de IVA"), or
++// "base and IVA" before them ("base and IVA 110 and 11")
++const FIG_WORD = new Set('iva vat tva btw mwst ust base net netto basis'.split(' '));
++const FIG_LINK = new Set('is was es era est ist war of de del the el la le l d du het die der a at al euro euros eur'.split(' '));
++const FIG_AND = new Set('and y e et und en'.split(' '));
++const figWordsBound = l => {
++  const t = l.replace(FIG_NUMW, ' 0 ').match(/\d+(?:[.,]\d+)*|[a-z]+/g) || [];
++  const near = (i, d) => { let k = i + d; while (k >= 0 && k < t.length && FIG_LINK.has(t[k])) k += d; return /^\d/.test(t[k] || ''); };
++  return t.every((x, i) => !FIG_WORD.has(x) || near(i, 1) || near(i, -1) || (FIG_AND.has(t[i + 1]) && FIG_WORD.has(t[i + 2]) && near(i + 2, 1)));
++};
+ export function figuresPicked(text, state) {
+   const c = figChoice(state); if (!c) return null;
+   const l = fold(String(text == null ? '' : text));
+-  if (FIG_NOT_RE.test(l) || FIG_TOTAL_RE.test(l)) return null;
++  if (FIG_NOT_RE.test(l) || FIG_TOTAL_RE.test(l) || !figWordsBound(l)) return null;
+   const words = l.replace(/\d+(?:[.,]\d+)*/g, ' ').replace(FIG_NUMW, ' ').split(/[^a-z]+/).filter(w => w && !FIG_PLAIN.has(w));
+   const side = words.length ? (words.every(w => FIG_SIDE.mine.has(w)) ? 'mine' : words.every(w => FIG_SIDE.read.has(w)) ? 'read' : 'other') : null;
+   if (side === 'other') return null;
+--- a/site/assistant/invoices.js
++++ b/site/assistant/invoices.js
+@@ -84,11 +84,12 @@
+ export const figuresOf = f => ({ amount: euros(f && f.amount), net: euros(f && f.net), vat: euros(f && f.vat), vat_pct: pctOf(f && f.vat_pct) });
+ // does this rate go with this base and IVA: IVA = base x rate, give or take what a supplier's rounding makes (round 12,
+ // check A of round 11: "base 10.00 and IVA 2.12, at 21%", "1105.50 and 232.15 at 21%" are 21 %): up to 5 cents, or a
+-// thousandth of the base on a large one; on a base over 5 € rates a point apart never both fit (a base or an IVA not
+-// known: no)
+-export function rateFits(net, vat, pct) {
++// ten-thousandth of the base on a large one (round 13: a thousandth let a split 40 € off pass on 60,500); on a base over
++// 10 € rates a point apart never both fit. strict: to the cent, for a base and an IVA the model works out itself from a
++// total and a rate (a correct split is never more than a cent off). A base or an IVA not known: no.
++export function rateFits(net, vat, pct, strict) {
+   const n = money(net), v = money(vat), p = pctOf(pct);
+-  return n !== null && v !== null && p !== null && Math.abs(Math.round(n * p / 100) - v) <= Math.max(5, Math.floor(Math.abs(n) / 1000));
++  return n !== null && v !== null && p !== null && Math.abs(Math.round(n * p / 100) - v) <= (strict ? 1 : Math.max(5, Math.floor(Math.abs(n) / 10000)));
+ }
+ // the rule for the records (ivaKept): total: the new total; before: the total before it (undefined for the records);
+ // read: the figures as read ({ amount, net, vat, vat_pct }); offered: the totals that keep them. 'same': nothing is
+@@ -165,7 +166,7 @@
+   const shown = k => money(b[k]) !== null, asRead = k => money(r[k]) !== null && money(fr[k]) === money(r[k]);
+   // (where none is held, a base and an IVA the model works out from the rate he states in this message and the total
+   // that stays are taken when the code finds that they make it at that rate: "Pool SL 242", "it has IVA at 21% in it")
+-  const now = pctOf(o.rateNow), worked = now !== null && figuresFit(merged.amount, fr.net, fr.vat) && rateFits(fr.net, fr.vat, now);
++  const now = pctOf(o.rateNow), worked = now !== null && figuresFit(merged.amount, fr.net, fr.vat) && rateFits(fr.net, fr.vat, now, true);
+   const take = [], pick = [];
+   for (const k of ['net', 'vat']) {
+     if (!differs(k)) continue;
+@@ -200,12 +201,19 @@
+   // kept beside a rate they contradict (check A of round 10); his choice keeps the rate that goes with them
+   // (round 12) not with a new total that neither choice makes ("no, it was 242 with IVA at 21%": checks of round 11):
+   // both are left empty there, and the rate he gives with it stands
++  // (round 13, checks of round 12) nor at a total that stays that neither choice makes ("no, it was 242", then "the IVA
++  // is at 21%"): asked only where a choice makes the total of this message, never where both cards stay empty. A rate he
++  // stated before (o.rate) that the base and IVA on the card do not go with (left empty, or his held 110 + 11 shown while
++  // "Is the total 121?" was open) asks it when his message moves the total to one a choice makes ("sorry, it was 121
++  // after all", "no, 121": his 110 + 11 at 10 %, or the invoice's 100 + 21 at 21 %), never his figures written beside a
++  // rate they contradict, nor his rate dropped without a word
+   let alt = null;
+   const makes = h => figuresFit(merged.amount, h.net, h.vat, h.vat_pct);
+-  const either = h => !moved || makes(h) || makes(mine.h);
+-  if (!pick.length && now !== null && money(r.net) !== null && money(r.vat) !== null && rateFits(r.net, r.vat, now) && !rateFits(mine.h.net, mine.h.vat, now) && (money(mine.h.net) !== money(r.net) || money(mine.h.vat) !== money(r.vat)) && either({ net: euros(r.net), vat: euros(r.vat), vat_pct: now })) {
+-    const h = Object.assign({}, mine.h, { net: euros(r.net), vat: euros(r.vat), vat_pct: now });
+-    alt = { h, out: figuresFor(merged.amount, h, read || figuresOf(b), now) };
++  const either = h => makes(h) || makes(mine.h);
++  const rs = now !== null ? now : was !== null && moved && !rateFits(b.net, b.vat, was) ? was : null;
++  if (!pick.length && rs !== null && money(r.net) !== null && money(r.vat) !== null && rateFits(r.net, r.vat, rs) && !rateFits(mine.h.net, mine.h.vat, rs) && (money(mine.h.net) !== money(r.net) || money(mine.h.vat) !== money(r.vat)) && either({ net: euros(r.net), vat: euros(r.vat), vat_pct: rs })) {
++    const h = Object.assign({}, mine.h, { net: euros(r.net), vat: euros(r.vat), vat_pct: rs });
++    alt = { h, out: figuresFor(merged.amount, h, read || figuresOf(b), rs) };
+     const fit = rateFits(mine.h.net, mine.h.vat, h0.vat_pct) ? h0.vat_pct : null;
+     mine.h.vat_pct = fit; mine.out = figuresFor(merged.amount, mine.h, read || figuresOf(b), fit);
+   }
+@@ -217,14 +225,17 @@
+   // A rate he states that only the other choice goes with is asked whatever the total: at a total neither makes ("Is
+   // the total X?" open on a typo, ivaStood; "IVA del 21" at 131) both cards are empty, and his rate would be lost, or
+   // kept beside figures it contradicts; his own figures then carry only a rate they go with
+-  const rateAlt = !!alt && now !== null && rateFits(alt.h.net, alt.h.vat, now) && !rateFits(mine.h.net, mine.h.vat, now) && either(alt.h);
++  const rateAlt = !!alt && rs !== null && rateFits(alt.h.net, alt.h.vat, rs) && !rateFits(mine.h.net, mine.h.vat, rs) && either(alt.h);
+   if (rateAlt && pick.length && !rateFits(mine.h.net, mine.h.vat, mine.h.vat_pct)) {
+     const fit = rateFits(mine.h.net, mine.h.vat, h0.vat_pct) ? h0.vat_pct : null;
+     mine.h.vat_pct = fit; mine.out = figuresFor(merged.amount, mine.h, read || figuresOf(b), fit);
+   }
+-  if (alt && typeof o.onPick === 'function') {
+-    if (['net', 'vat'].some(k => rateAlt ? money(alt.h[k]) !== money(mine.h[k]) : money(alt.out[k]) !== money(mine.out[k]))) o.onPick({ mine: mine.h, read: alt.h, shown: { mine: mine.h, read: alt.h } });
+-  }
++  const asks = !!alt && ['net', 'vat'].some(k => rateAlt ? money(alt.h[k]) !== money(mine.h[k]) : money(alt.out[k]) !== money(mine.out[k]));
++  if (asks && typeof o.onPick === 'function') o.onPick({ mine: mine.h, read: alt.h, shown: { mine: mine.h, read: alt.h } });
++  // (round 13) a rate he states that his base and IVA do not go with, at a total neither choice makes and nothing asked:
++  // shown beside the empty base and IVA (the card) and kept as his (rate_said), never held beside his figures; they keep
++  // the rate that goes with them, for the question when a total they make comes back
++  if (!asks && now !== null && money(mine.h.net) !== null && money(mine.h.vat) !== null && !rateFits(mine.h.net, mine.h.vat, now) && !makes(mine.h)) mine.h.vat_pct = rateFits(mine.h.net, mine.h.vat, h0.vat_pct) ? h0.vat_pct : null;
+   Object.assign(merged, mine.out);
+   return mine.h;
+ }
+--- a/tests/iva-turn-worker.test.mjs
++++ b/tests/iva-turn-worker.test.mjs
+@@ -475,18 +475,21 @@
+     await e.say('the IVA was at 10%: base 110 and IVA 11', { net: 110, vat: 11, vat_pct: 10 });
+     // (round 11) a rate alone that only the figures as read go with (21 % of 100 is 21; his 110 + 11 are 10 %): asked
+     // which, never 110 + 11 written beside 21 % (round 8) nor his 21 % dropped (check A of round 10)
++    // (round 13, checks of round 12) asked where a choice makes the total: at 125 neither does, so "Is the total 121?"
++    // first, and "Which base and IVA?" at 121; the same end results
+     const q4 = await e.say('no, the IVA was 21% after all', { vat_pct: 21 });
+-    assert.equal(q4.question && q4.question.field, 'figures', 'a rate alone: asked which base and IVA');
+-    const q5 = await e.say('__mine', null);
+-    assert.equal(q5.question && q5.question.field, 'amount', 'his 110 + 11 do not make 125: Is the total 121?');
+-    assert.deepEqual(split(await e.say('no, 121', { amount: 121 })), [121, 110, 11, 10], 'his figures with the rate that goes with them');
++    assert.equal(q4.question && q4.question.field, 'amount', 'his 110 + 11 do not make 125: Is the total 121?');
++    assert.deepEqual(split(q4), [null, 110, 11, 10], 'while asked, his held 110 + 11 with the rate that goes with them; his 21 % kept for the question at 121');
++    const q5 = await e.say('no, 121', { amount: 121 });
++    assert.equal(q5.question && q5.question.field, 'figures', 'at 121 both choices make the total: asked which base and IVA');
++    assert.deepEqual(split(await e.say('__mine', null)), [121, 110, 11, 10], 'his figures with the rate that goes with them');
+     const g = await opened(mode);
+     await g.say('the total was 125', { amount: 125 });
+     await g.say('the IVA was at 10%: base 110 and IVA 11', { net: 110, vat: 11, vat_pct: 10 });
+     await g.say('no, the IVA was 21% after all', { vat_pct: 21 });
+-    const q6 = await g.say('__read', null);
+-    assert.equal(q6.question && q6.question.field, 'amount');
+-    assert.deepEqual(split(await g.say('no, 121', { amount: 121 })), [121, 100, 21, 21], 'the figures as read with 21 %');
++    const q6 = await g.say('no, 121', { amount: 121 });
++    assert.equal(q6.question && q6.question.field, 'figures');
++    assert.deepEqual(split(await g.say('__read', null)), [121, 100, 21, 21], 'the figures as read with 21 %');
+   });
+ }
+ 
+@@ -893,3 +896,96 @@
+   for (const [t, k, want] of [['IVA 21 incluido', 'vat', []], ['TVA 21 comprise', 'vat', []], ['inkl. 21 MwSt', 'vat', []], ['lleva el 21 de IVA', 'vat', []], ['base 100 IVA 21', 'vat', [21]], ['base 100 IVA 21', 'net', [100]], ['IVA 21 is right', 'vat', [21]], ['21 de IVA', 'vat', [21]], ['base and IVA 40/8,40', 'vat', []], ['base/IVA 90/18,90', 'vat', []]]) assert.deepEqual(eur(core.labelledIn(t, k)), want, t + ' / ' + k);
+   for (const [n, v, p, want] of [[10, 2.12, 21, true], [1105.5, 232.15, 21, true], [103.31, 21.69, 21, true], [100, 21, 21, true], [110, 11, 21, false], [100, 21, 20, false], [100, 20, 21, false], [1000, 200, 21, false], [100000, 21000, 21, true], [100000, 20000, 21, false]]) assert.equal(inv.rateFits(n, v, p), want, [n, v, p].join(' / '));
+ });
++
++// round 13 (checks of round 12, A and B): "Which base and IVA?" over a rate comes only where a choice makes the total
++// of the message: a rate he gives in a later message at a total that neither choice makes asks nothing and stands; a rate
++// he stated there asks it when the total comes back to one a choice makes ("sorry, it was 121 after all"); a typed reply
++// with a word for a figure that has no number of its own ("the base is right, IVA 21") keeps one figure and gives
++// another, and is asked again; a pair right after the words base and IVA is never a date ("base/IVA 20/2"); a base and an
++// IVA the model works out from a total and a rate must be right to the cent; "mes" in "el 11 del mes" is no word for his
++// choice. Each test fails on round 12 (wip/round5/iva12.patch).
++for (const mode of MODES) {
++  const obras13 = async photo => {
++    const c = chat(mode);
++    assert.deepEqual(split(await c.say(photo ? 'Obras invoice' : 'Obras invoice 121, base 100, IVA 21', readObras, photo ? { image: true } : {})), [121, 100, 21, 21]);
++    await c.say('the IVA was at 10%: base 110 and IVA 11', { net: 110, vat: 11, vat_pct: 10 });
++    return c;
++  };
++  test(mode + ' round 13: a rate in a later message at a total that neither choice makes: nothing asked, his rate stands, the second time too (B: B)', async () => {
++    for (const photo of [true, false]) {
++      for (const fill of [{ vat_pct: 21 }, { net: 200, vat: 42, vat_pct: 21 }, { net: 100, vat: 21, vat_pct: 21 }]) {
++        const c = await obras13(photo);
++        await c.say('no, it was 242', { amount: 242 });
++        for (const words of ['the IVA is at 21%', 'IVA at 21%']) {
++          const r = await c.say(words, fill);
++          assert.equal(r.question, null, words + ' ' + JSON.stringify(fill) + ': neither choice makes 242 (round 12 asked which): ' + JSON.stringify(r.question));
++          assert.deepEqual(split(r), [242, null, null, 21], words + ' ' + JSON.stringify(fill));
++        }
++      }
++    }
++  });
++
++  test(mode + ' round 13: back to a total a choice makes after his rate at one neither made: asked which, his tap decides (A: minor)', async () => {
++    for (const photo of [true, false]) for (const [tap, want] of [['__mine', [121, 110, 11, 10]], ['__read', [121, 100, 21, 21]]]) {
++      const c = await obras13(photo);
++      assert.deepEqual(split(await c.say('no, it was 242 with IVA at 21%', { amount: 242, vat_pct: 21 })), [242, null, null, 21]);
++      const q = await c.say('sorry, it was 121 after all', { amount: 121 });
++      assert.equal(q.question && q.question.field, 'figures', 'his 110 + 11 make 121 at 10 %, the invoice 100 + 21 at the 21 % he gave (round 12 wrote 121/110/11/21): ' + JSON.stringify(q.question));
++      assert.deepEqual(split(await c.say(tap, null)), want, tap);
++    }
++  });
++
++  test(mode + ' round 13: "the base is right, IVA 21" and the like, typed to "Which base and IVA?", keep one figure and give another: asked again (A: A)', async () => {
++    // "Which base and IVA: base 110 and IVA 11 as you said, or base 100 and IVA 21 as on the invoice?"
++    const asked = async photo => { const c = await obras13(photo); const q = await c.say('no, the IVA was 21% after all', { vat_pct: 21 }); assert.equal(q.question && q.question.field, 'figures'); return c; };
++    for (const photo of [true, false]) {
++      for (const [words, fill] of [['the base is right, IVA 21', { vat: 21 }], ['the base is right, IVA 21', { net: 100, vat: 21 }], ['keep the base, IVA 21', { vat: 21 }], ['la base es correcta, IVA 21', { vat: 21 }], ['de basis klopt, btw 21', { vat: 21 }],
++        ['the IVA is right, base 100', { net: 100 }], ['the base is right, IVA 21', null], ['el 11 del mes', { vat: 21 }]]) {
++        const c = await asked(photo);
++        const r = await c.say(words, fill);
++        // asked again, or his own words taken as his correction beside his own other figure, then asked about the total
++        // they make ("Is the total 131?", "Is the total 111?"); never the invoice's choice taken without a word
++        const q = r.question && r.question.field;
++        assert.ok(q === 'figures' || (q === 'amount' && (split(r)[1] === 110 || split(r)[2] === 11)), words + ' (' + JSON.stringify(fill) + '): asked (round 12 took the invoice\'s choice): ' + JSON.stringify(r.question) + ' ' + JSON.stringify(split(r)));
++        if (q === 'figures') assert.deepEqual(split(r).slice(1, 3), [110, 11], words + ': his figures still on the card');
++      }
++      // a word for a figure with its own number: still a pick
++      for (const [words, fill, want] of [['base 110 and IVA 11', null, [121, 110, 11, 10]], ['base and IVA 110 and 11', null, [121, 110, 11, 10]], ['the IVA is 11', { vat: 11 }, [121, 110, 11, 10]], ['base 100, IVA 21', null, [121, 100, 21, 21]]]) {
++        const a = await asked(photo);
++        const r = await a.say(words, fill);
++        assert.equal(r.question, null, words + ': ' + JSON.stringify(r.question)); assert.deepEqual(split(r), want, words);
++      }
++    }
++  });
++
++  test(mode + ' round 13: a pair right after the words base and IVA is a base and an IVA, never a date (B: minor)', async () => {
++    for (const photo of [true, false]) {
++      const c = chat(mode);
++      assert.deepEqual(split(await c.say(photo ? 'Obras invoice' : 'Obras invoice 121, base 100, IVA 21', readObras, photo ? { image: true } : {})), [121, 100, 21, 21]);
++      const r = await c.say('no, 22: base/IVA 20/2', { amount: 22, net: 20, vat: 2 });
++      assert.equal(r.question, null, JSON.stringify(r.question));
++      assert.deepEqual(split(r).slice(0, 3), [22, 20, 2], 'round 12 read 20/2 as a date and left the base and IVA empty');
++    }
++  });
++
++  test(mode + ' round 13: a base and an IVA the model works out from a total and a rate are taken only when right to the cent (A: minor)', async () => {
++    for (const [fill, want] of [[{ net: 50040, vat: 10460, vat_pct: 21 }, [60500, null, null, 21]], [{ net: 50000, vat: 10500, vat_pct: 21 }, [60500, 50000, 10500, 21]]]) {
++      const c = chat(mode);
++      await c.say('Constructora invoice 60500', Object.assign({}, base, { amount: 60500, vendor: 'Constructora', category: 'maintenance_repairs' }));
++      assert.deepEqual(split(await c.say('it has IVA at 21% in it', fill)), want, JSON.stringify(fill) + ' (round 12 took a split 40 € off)');
++    }
++  });
++}
++
++test('round 13: base/IVA pairs, a decimal never split for the IVA, figure words bound to a number, a rate to the cent for a split worked out', async () => {
++  const core = await import('../site/assistant-core.js');
++  const eur = s => [...s].map(c => c / 100).sort((x, y) => x - y);
++  for (const [t, want] of [['base/IVA 20/2', [2, 20]], ['IVA/base 2/20', [2, 20]], ['paid 20/2, 110 and 11', [11, 110]]]) assert.deepEqual(eur(core.amountsIn(t)), want, t);
++  for (const [t, k, want] of [['base 10,50 IVA 2,21', 'vat', [2.21]], ['base 10,50 IVA 2,21', 'net', [10.5]], ['10,50 base and 2,21 IVA', 'vat', [2.21]]]) assert.deepEqual(eur(core.labelledIn(t, k)), want, t + ' ' + k);
++  const st = { figures: { mine: { net: 110, vat: 11, vat_pct: 10 }, read: { net: 100, vat: 21, vat_pct: 21 } } };
++  for (const [t, want] of [['the base is right, IVA 21', null], ['keep the base, IVA 21', null], ['la base es correcta, IVA 21', null], ['de basis klopt, btw 21', null], ['the IVA is right, base 100', null], ['keep the IVA, base 110', null],
++    ['el 11 del mes', null], ['IVA 21', 'read'], ['21 IVA', 'read'], ['the IVA is 21', 'read'], ['21 de IVA', 'read'], ['base and IVA 110 and 11', 'mine'], ['base 100, IVA 21', 'read'], ['110 and 11', 'mine'], ['mine, the 11', 'mine']])
++    assert.equal(core.figuresPicked(t, st), want, t);
++  for (const [n, v, p, strict, want] of [[50040, 10460, 21, false, false], [50040, 10460, 21, true, false], [50000, 10500, 21, true, true], [103.31, 21.69, 21, true, true], [10, 2.12, 21, true, false], [10, 2.12, 21, false, true]])
++    assert.equal(inv.rateFits(n, v, p, strict), want, [n, v, p, strict].join(' '));
++});

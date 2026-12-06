@@ -346,7 +346,7 @@ index a5f44a6..2d295c0 100644
    if (field === 'arrival' && s.draft.departure && s.draft.departure <= r) s.draft.departure = null;
    if (field === 'friend' && r === true) { s.draft.rent = 0; s.draft.commission_pct = null; s.draft.agency_name = null; }
 diff --git a/site/assistant/invoices.js b/site/assistant/invoices.js
-index 19ba070..7dc15d8 100644
+index 19ba070..4590821 100644
 --- a/site/assistant/invoices.js
 +++ b/site/assistant/invoices.js
 @@ -3,6 +3,8 @@
@@ -358,7 +358,7 @@ index 19ba070..7dc15d8 100644
  
  // an invoice number with case, spaces, dashes, dots and slashes folded away: "PI26E-0412987" = "pi26e 0412987"
  export const invoiceKey = s => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
-@@ -45,3 +47,218 @@ export function findInvoice(list, x, opts) {
+@@ -45,3 +47,241 @@ export function findInvoice(list, x, opts) {
    for (const e of list || []) { const m = invoiceMatch(e, x, opts); if (m === 'same') return Object.assign({}, e, { sure: true }); if (m && !maybe) maybe = Object.assign({}, e, { sure: false }); }
    return maybe;
  }
@@ -572,11 +572,34 @@ index 19ba070..7dc15d8 100644
 +    return true;
 +  });
 +}
-+// Do his words point back to the figures as first read ("as printed", "as on the invoice", "forget what I said",
-+// "el IVA es el de la factura", "comme sur la facture", "wie auf der Rechnung", "the original figures")? Then a base or
-+// an IVA as read that the model gives back is his (figuresTurn); without them the app asks.
-+const BACK = /\b(printed|print|imprime\w*|impres[oa]s?|gedruckt\w*|gedrukt\w*|forget|forgot|olvid\w*|oubli\w*|vergiss\w*|vergessen|vergeet|ignore|disregard|scratch that|never mind|as read|original\w*|(as|like) (it is |it was |written |shown )?on the (invoice|receipt|bill|ticket|paper)|(invoice|receipt|bill|ticket) (said|says|shows)|de la factura|en la factura|(pone|dice) la factura|de la facture|sur la facture|auf der rechnung|op de factuur)\b/;
-+export const backSaid = text => BACK.test(String(text == null ? '' : text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9%]+/g, ' '));
++// Do his words point back to the figures as first read ("as printed", "forget what I said", "el IVA es el de la
++// factura", "the original figures", "the IVA as on the invoice")? Then a base or an IVA as read that the model gives
++// back is his (figuresTurn); without them the app asks. Only words that cannot come in an ordinary sentence count
++// alone; a bare "forgot", "print", "original", "never mind" or "de la factura" does not ("I forgot to say it was paid by
++// card", "pagué el total de la factura con tarjeta": then the app asks rather than replace his figures). Words that
++// name the document ("on the invoice", "según la factura", "laut Rechnung") count only beside a word for a figure
++// ("the IVA as on the invoice"), never beside a date or a payment alone ("according to the invoice it was paid on the 3rd").
++const BACK_ALONE = new RegExp('\\b(?:' + [
++  'printed', 'as read', 'impres[oa]s?', 'imprimee?s?', 'gedruckt\\w*', 'gedrukt\\w*',
++  '(?:forget|ignore|disregard) (?:about )?(?:what i (?:said|told you|wrote|typed|sent|gave)|all (?:of )?(?:that|this|i said)|everything(?: i said)?|it all|my (?:last|previous|earlier|own|figures?|numbers?|amounts?|corrections?|changes?|messages?|base|iva|vat))',
++  '(?:olvida|olvidate de|ignora) (?:lo que (?:dije|he dicho|puse|te dije)|todo(?: lo que dije)?|eso|mis? (?:cifras|numeros|importes|correcc\\w*|cambios?|mensajes?))',
++  '(?:oublie|oubliez|ignore|ignorez) (?:ce que j ai (?:dit|ecrit|mis)|tout(?: ce que j ai dit)?|ca|cela|mes (?:chiffres|montants|corrections?|changements?|messages?))',
++  '(?:vergiss|vergessen sie|ignorier\\w*) (?:was ich (?:gesagt|geschrieben)\\w*|alles|das|meine (?:zahlen|betrage|korrektur\\w*|anderung\\w*|nachricht\\w*))',
++  '(?:vergeet|negeer) (?:wat ik (?:zei|zeg|schreef|gezegd)\\w*|alles|dat|mijn (?:cijfers|bedragen|correcties?|wijzigingen?|berichten?))',
++  'the original (?:figures?|numbers?|amounts?|ones|base|iva|vat)', 'cifras originales', 'chiffres d origine', 'ursprunglichen zahlen', 'oorspronkelijke (?:cijfers|bedragen)',
++  '(?:el|la|los|las|lo) de la factura', '(?:celle|celui|ceux|celles) de la facture', '(?:die|der|das) (?:auf|von) der rechnung', '(?:die|het|dat) (?:op|van) de factuur'
++].join('|') + ')\\b');
++const BACK_DOC = new RegExp('\\b(?:' + [
++  '(?:as|like) (?:it is |it was |written |shown |stated )?on the (?:invoice|receipt|bill|ticket|paper)', '(?:invoice|receipt|bill|ticket) (?:said|says|shows|showed)',
++  '(?:according to|as per|per) the (?:invoice|receipt|bill|ticket)', 'as (?:in|on) the original',
++  '(?:como|segun) (?:lo que )?(?:(?:pone|dice|viene|esta|aparece) )?(?:en )?(?:la|el) (?:factura|ticket|recibo)', '(?:pone|dice) (?:la|el) (?:factura|ticket|recibo)', '(?:de|en) la factura',
++  'comme (?:sur|dans|indique sur|ecrit sur) la facture', '(?:selon|d apres) la facture', '(?:de|sur) la facture',
++  'wie (?:auf|in) der rechnung', 'laut (?:der )?rechnung', 'auf der rechnung',
++  'zoals op de (?:factuur|bon)', 'volgens de (?:factuur|bon)', 'op de factuur'
++].join('|') + ')\\b');
++const BACK_FIG = /\b(?:base|bases|iva|vat|tax|tva|mwst|ust|btw|net|neto|netto|ht|rate|tipo|taux|steuersatz|tarief|figures?|numbers?|amounts?|cifras|importes|numeros|chiffres|montants|zahlen|betrage|cijfers|bedragen)\b/;
++const backText = text => String(text == null ? '' : text).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9%]+/g, ' ');
++export const backSaid = text => { const t = backText(text); return BACK_ALONE.test(t) || (BACK_DOC.test(t) && BACK_FIG.test(t)); };
 diff --git a/site/chat.js b/site/chat.js
 index 73e07b1..63a8b48 100644
 --- a/site/chat.js
@@ -1914,10 +1937,10 @@ index 0000000..062abc4
 +});
 diff --git a/tests/iva-turn-worker.test.mjs b/tests/iva-turn-worker.test.mjs
 new file mode 100644
-index 0000000..f1bb5c9
+index 0000000..be05856
 --- /dev/null
 +++ b/tests/iva-turn-worker.test.mjs
-@@ -0,0 +1,554 @@
+@@ -0,0 +1,581 @@
 +// (4/24) James, 5 December 2026: THE rule for the base, IVA and rate of an expense in the chat on live (/ai/intake, the
 +// shared core site/assistant-core.js finalize, the rule in site/assistant/invoices.js figuresTurn, totalByHand and
 +// figuresFor), rounds 4 to 9 (round 9 at the end: the model's figures are his only when his words carry them). Round 7 replaced the figures remembered per total (round 4 to 6: offers, 'kept', his
@@ -2157,6 +2180,13 @@ index 0000000..f1bb5c9
 +  assert.deepEqual(run({ amount: 242, net: 200, vat: 42, vat_pct: 21 }, { rateNow: 21 }, { amount: 242, net: null, vat: null, vat_pct: 21 }), [242, null, null, 21], '(round 9, check B T242R twice) the model\'s arithmetic never replaces the base and IVA held (100 + 21 as read)');
 +  assert.deepEqual(run({ net: 200, vat: 42, vat_pct: 21 }, { rateNow: 21 }, { amount: 242, net: null, vat: null, vat_pct: null }, { amount: 242, net: null, vat: null, vat_pct: null }), [242, 200, 42, 21], '(GUARD) none held: worked out from the rate he states and the total that stays, checked by the code: taken, as on live');
 +  assert.deepEqual(run({ net: 200, vat: 41, vat_pct: 21 }, { rateNow: 21 }, { amount: 242, net: null, vat: null, vat_pct: null }, { amount: 242, net: null, vat: null, vat_pct: null }), [242, null, null, 21], '(round 9) ...not when they do not make it at that rate');
++  // round 9: words that point back to the figures as read, and everyday words that only look like it
++  if (inv.backSaid) {
++    for (const t of ['as printed', 'forget what I said about the IVA', 'el IVA es el de la factura', 'the IVA as on the invoice', 'the original figures', 'la TVA comme sur la facture', 'die MwSt wie auf der Rechnung', 'de btw zoals op de factuur', 'olvida lo que dije', 'oublie ce que j\'ai dit', 'vergiss was ich gesagt habe', 'vergeet wat ik zei'])
++      assert.equal(inv.backSaid(t), true, t);
++    for (const t of ['I forgot to say it was paid by card', 'olvidé decir que pagué con tarjeta', "j'ai oublié de dire que j'ai payé par carte", 'pagué el total de la factura con tarjeta', 'I will print it later', 'the original was paid by card', 'never mind, it was paid by card', 'forget that, it was paid by card', 'according to the invoice it was paid on the 3rd', 'the invoice says it was paid by card', 'la fecha de la factura es el 3', 'ich habe vergessen zu sagen, mit Karte bezahlt', 'ik vergat te zeggen dat het per kaart was'])
++      assert.equal(inv.backSaid(t), false, t);
++  }
 +  assert.deepEqual(run({ vat: 11, vat_pct: 10 }, said(1100), { amount: 121, net: null, vat: 21, vat_pct: 21 }, { amount: 121, net: null, vat: 21, vat_pct: 21 }), [121, null, 11, 10], '(round 8) his IVA alone with the model\'s rate that makes the total: kept (IVA 11 at 10 % of 110 = 121)');
 +  assert.deepEqual(run({ vat_pct: 10 }), [121, 100, 21, 21], '(a) a rate that does not go with them and is not his: not taken');
 +  assert.deepEqual(run({ vat_pct: 10 }, { rateNow: 10 }), [121, 100, 21, 10], '(a) his rate: taken');
@@ -2401,8 +2431,14 @@ index 0000000..f1bb5c9
 +    const d = await opened(mode);
 +    await d.say('the base was 110 and the IVA 11', { net: 110, vat: 11 });
 +    await d.say('the total was 125', { amount: 125 });
-+    const back = await d.say('no, 121, as on the invoice', { amount: 121, net: 100, vat: 21 });
++    const back = await d.say('no, 121, the base and IVA as on the invoice', { amount: 121, net: 100, vat: 21 });
 +    assert.equal(back.question, null); assert.deepEqual(split(back), [121, 100, 21, 21]);
++    // "as on the invoice" with no word for a figure may be about the total alone: asked which (never a guess)
++    const d2 = await opened(mode);
++    await d2.say('the base was 110 and the IVA 11', { net: 110, vat: 11 });
++    await d2.say('the total was 125', { amount: 125 });
++    const q2 = await d2.say('no, 121, as on the invoice', { amount: 121, net: 100, vat: 21 });
++    assert.equal(q2.question && q2.question.field, 'figures'); assert.deepEqual(split(q2), [121, 110, 11, 21]);
 +    // F3: "IVA at 10%: base 110 and IVA 11", a typo, "sorry, 121", the model filling 100/21/21: asked, his 10 % with his
 +    const e = await opened(mode);
 +    await e.say('IVA at 10%: base 110 and IVA 11', { net: 110, vat: 11, vat_pct: 10 });
@@ -2470,6 +2506,20 @@ index 0000000..f1bb5c9
 +    const hm = await d.say('hmm, let me check', { net: 100, vat: 21 });
 +    assert.equal(hm.question && hm.question.field, 'amount', 'P1: round 8 closed the question on the figures as read');
 +    assert.deepEqual(hm.question.options.map(x => x.id), ['131', '121']);
++  });
++
++  test(mode + ' round 9: everyday words that only look like a take-back ("I forgot to say", "de la factura", "never mind") never swap his base and IVA for those as read: asked which', async () => {
++    for (const words of ['I forgot to say, it was paid by card', 'pagué el total de la factura con tarjeta', 'never mind, it was paid by card', 'according to the invoice it was paid on the 18th', 'the invoice says it was paid by card', "j'ai oublié de dire que j'ai payé par carte"]) {
++      const c = await opened(mode);
++      assert.deepEqual(split(await c.say('the base was 110 and the IVA 11', { net: 110, vat: 11 })), [121, 110, 11, 21]);
++      const q = await c.say(words, { method: 'card', net: 100, vat: 21 });
++      assert.equal(q.question && q.question.field, 'figures', words + ': asked which (the round 9 word list took them as "as printed" and wrote 100 + 21): ' + JSON.stringify(q.question));
++      assert.deepEqual(split(q), [121, 110, 11, 21], words + ': his, while asked');
++    }
++    const d = await opened(mode);
++    await d.say('the base was 110 and the IVA 11', { net: 110, vat: 11 });
++    const back = await d.say('sorry, the base and the IVA as on the invoice', { net: 100, vat: 21 });
++    assert.equal(back.question, null, 'his words point back to them'); assert.deepEqual(split(back), [121, 100, 21, 21]);
 +  });
 +}
 diff --git a/worker/src/propose.js b/worker/src/propose.js

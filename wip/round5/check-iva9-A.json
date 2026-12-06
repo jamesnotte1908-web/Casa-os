@@ -1,0 +1,33 @@
+{
+"verdict": "fix_needed",
+"blocking": [
+{
+"kind": "F1 class still reachable: take-back words about the total (or 'that'/'my last message') make backSaid true, and the base and IVA as read that the model fills in replace his own with no question",
+"input": "photo or typed Obras 121/100/21; 'the base was 110 and the IVA 11' (121/110/11); 'the total was 125' (125, Left empty); then 'forget what I said about the total, it is 121' (or 'sorry, ignore my last message, it was 121', 'forget my last message, it is 121', 'disregard my previous message, 121', 'olvida eso, son 121', 'perdona, olvida lo que dije del total, son 121', 'oublie \u00e7a, c'est 121', 'oublie ce que j'ai dit sur le total, c'est 121', 'vergiss das, es waren 121', 'vergeet dat, het was 121', 'no, the invoice says 121, I typed the amount wrong', 'no, 121, I misread the printed total') with the check-B-round-8 FILL model",
+"happened": "card 121/100/21/21 with no question for every take-back phrase, both model modes, photo and typed (60/60 rows, 15 phrases; final rerun q9.mjs); on the screens Confirm writes 12100/10000/2100/2100 and the export shows 100,00;21,00;121,00 (e9w.test.mjs); only the bare 'no, 121' asks 'Which base and IVA?' (4/4)",
+"should": "HEAD v70 writes his 121/110/11 for every phrase (64/64 rows; screens 12100/11000/1100/2100, export 110,00;11,00;121,00). His words take back the TOTAL (his last message), not his base and IVA: keep his base and IVA, or at least ask 'Which base and IVA?' as for 'no, 121'",
+"where": "site/assistant/invoices.js BACK_ALONE (bare forget/ignore/disregard 'what I said' or 'my last/previous message', 'olvida eso', 'oublie \u00e7a', 'vergiss das', 'vergeet dat', 'printed'), BACK_DOC + BACK_FIG ('invoice says' + 'amount'); figuresTurn asRead branch takes on back",
+"script": "node check-iva9-A/scripts/q9.mjs <tree>/ ; ROOT=<tree>/ ONLY='F1 \"base' node --test check-iva9-A/scripts/e9w.test.mjs"
+},
+{
+"kind": "an IVA he took back comes back because a number in his words (a date, a percentage) equals it: said() is now checked before the as-read rule at a total that stays",
+"input": "photo or typed Obras 121/100/21; 'the base was 110 and the IVA 11'; 'the total was 131' (131, Left empty); then 'it was paid on the 21st' (model fills the empty base and IVA from the invoice: 100/21, check-B FILL persona) or 'no, the IVA was 21% after all' / 'and the IVA rate is 21%'",
+"happened": "16/16 rows (both model modes, photo and typed): card 131/110/21 with no question; rate 21 for the % phrasings, null for 'paid on the 21st'. Base 110 is his, IVA 21 is the invoice's that he corrected to 11; 21 is not 21% of 110 (23,10), and with 'the IVA was at 10%' first it is not 10% either. Explorer fill/fillchanged: BV11 T131 R21 and R10BV T131 R21 -> 131/110/21/21",
+"should": "HEAD asks 'The base of 110 and the IVA of 11 make 121, not 131. Is the total 121?' keeping 110/11 (16/16). A number his words carry as a day ('21st') or a percentage ('21%') is not an IVA amount: the IVA as read should go through backSaid / the 'Which base and IVA?' question, or stay empty",
+"where": "site/assistant/invoices.js figuresTurn: said(money(fr[k])) before asRead(k); site/assistant-core.js finalize said = centsIn(saidNow) includes days and percentages",
+"script": "node check-iva9-A/scripts/q9d.mjs <tree>/"
+}
+],
+"minor": [
+"Stale card stays confirmable while 'Which base and IVA?' is open (e8F wrote 12500/null/null); same pattern on live with 'Is the total X?'.",
+"Card Total edited by hand to 131 while 'Which base and IVA?' is open, then 'Base 110 and IVA 11 as you said' tapped: total goes back to 121 and 12100/11000/1100 is written; the button names only base and IVA (card shows 121 before Confirm; HEAD's 'Is the total 131?' tap also overrides a hand edit) (e9q.test.mjs Q1).",
+"Another expense typed, or 'paid by card', while the figures question is open is dropped and the question re-asked (as on live with 'Is the total X?').",
+"Tampered state.stood (string or negative) re-asks without buttons and drops his IVA; tamper only, nothing written without Confirm.",
+"R1: the model's rate 21 replaces his stated 10 (same as HEAD).",
+"Question card shows the rate as read beside his base and IVA (known from round 8).",
+"backSaid word lists differ across en/es/fr/de/nl (part of B1).",
+"Worker reask now sets state.lastQuestion for every reask kind (side effect; makes [STATE] match the shown question).",
+"FILL persona overrides his rate in T242R R10 (persona artifact, present in round 8)."
+],
+"checked": "Patch applied with git apply --3way to my worktree, npm run stamp. Full npm test on cluster r3iva9a: 2620 tests, 2616 pass, 0 fail, 4 todo. smoke:layout: all layout checks passed. wrangler deploy --dry-run: OK (1783 KiB). Every earlier checker script (runold9.sh): exit codes and normalized outputs identical to the shipper's r9b; round-8 blockers fixed (p8b P12/P13; n8 F1-F4 bare 'no, 121' asks; n8b C1/C2 125/null/null and 131/null/null; T242R). Whole diff read: changes in invoices.js figuresTurn/backSaid/NOT_TAX, assistant-core.js ownChange/figures question/totalQuestion re-ask, worker.js figuresOpen branch and reask; chat.js/forms.js/ops.js/propose.js/i18n.js as round 8. Screens with three-villa data (cmp.mjs) at schema 7, 8 and 60 plus season views at 7 and 60, HEAD vs fix: every money figure on Today, Calendar, Accounts, Operations, stay sheets and export identical; only differences are the decision 33 label ('Agency commission (15%)' -> 'Agency commission' beside agreed 15.000 on 120.000; '(20%)' dropped beside agreed 111.876,55 on 560.000), random row ids, and the order of three same-date expense rows. tests/ diff: one comment change in fix-expense-settings-expense-form.test.mjs, 9 new files; evals/ unchanged; no row weakened. New probes: q9.mjs (B1, 60/60 lose his figures, HEAD 64/64 keeps), q9d.mjs (B2, 16/16), q9b.mjs (replies to the figures question: taps, typed mine/invoice/numbers, skip, photo, other expense), q9c.mjs (backSaid unit list), e9w.test.mjs and e9q.test.mjs (screens, Confirm and export: taps 'as you said'/'as in your first message' write 12100/11000/1100 and 12100/10000/2100), explore9 (3 messages, photo/typed, complete/changed/fill/fillchanged) with an.mjs vs round 8 and HEAD, explore7 + analyze7."
+}

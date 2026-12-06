@@ -346,7 +346,7 @@ index a5f44a6..2d295c0 100644
    if (field === 'arrival' && s.draft.departure && s.draft.departure <= r) s.draft.departure = null;
    if (field === 'friend' && r === true) { s.draft.rent = 0; s.draft.commission_pct = null; s.draft.agency_name = null; }
 diff --git a/site/assistant/invoices.js b/site/assistant/invoices.js
-index 19ba070..3fda9ae 100644
+index 19ba070..7dc15d8 100644
 --- a/site/assistant/invoices.js
 +++ b/site/assistant/invoices.js
 @@ -3,6 +3,8 @@
@@ -358,7 +358,7 @@ index 19ba070..3fda9ae 100644
  
  // an invoice number with case, spaces, dashes, dots and slashes folded away: "PI26E-0412987" = "pi26e 0412987"
  export const invoiceKey = s => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
-@@ -45,3 +47,213 @@ export function findInvoice(list, x, opts) {
+@@ -45,3 +47,218 @@ export function findInvoice(list, x, opts) {
    for (const e of list || []) { const m = invoiceMatch(e, x, opts); if (m === 'same') return Object.assign({}, e, { sure: true }); if (m && !maybe) maybe = Object.assign({}, e, { sure: false }); }
    return maybe;
  }
@@ -369,12 +369,17 @@ index 19ba070..3fda9ae 100644
 +// (checks of rounds 2 to 6 kept finding message sequences where a remembered figure came back wrong): one held set of
 +// figures and one test, nothing remembered per total.
 +// HELD: his base, IVA and rate as they stand: as read, then each one he gives (his words carry it), each one the model
-+//     gives on a message where the total stays (the model works out 110 + 11 at 10 % from "the IVA was 10%, not 21%";
-+//     "the IVA is as printed" gives the IVA as read: round 8), the figures as read when the model gives both back with a
-+//     new total ("forget all that, everything as printed"), a rate he states (a percentage in his words: round 8), a
-+//     rate the model gives that goes with the base and IVA held (IVA = base x rate, to the cent) or, at the total that
-+//     stays, with an IVA or a base alone. A new total never empties them: a typo and the right total again finds them as
-+//     he left them, and a figure he took back is replaced, so it never comes back.
++//     changes on a message where the total stays among those the card SHOWS (the model works out 110 + 11 at 10 % from
++//     "the IVA was 10%, not 21%"; "the IVA is as printed" gives the IVA as read: round 8), a rate he states (a
++//     percentage in his words: round 8), a rate the model gives that goes with the base and IVA held (IVA = base x
++//     rate, to the cent) or, at the total that stays, with an IVA or a base alone. Round 9 (checks of round 8): a base
++//     and an IVA as read the model gives back in place of his are his only when his words point back to them
++//     ("forget all that, everything as printed": backSaid); otherwise the chat asks once "Which base and IVA: ... as
++//     you said, or ... as on the invoice?" (assistant-core.js figuresAsk), and after that his figures stand. A base
++//     and an IVA the model fills in where the card shows none are not his (they are its arithmetic, or the invoice),
++//     except, where none is held, those that make the total that stays at the rate he states in that message (checked
++//     here). A new total never empties them: a typo and the right total again finds them as he left them, and a
++//     figure he took back is replaced, so it never comes back.
 +// BESIDE A TOTAL: the held base, IVA and rate when they fit it (base + IVA = total to the cent; an IVA alone with its
 +//     rate: the rate of total - IVA; a base alone with its rate: base + base x rate); beside the total as read, the
 +//     figures as read while he has not changed them (a cent of rounding on the document is no reason to drop them);
@@ -1909,13 +1914,13 @@ index 0000000..062abc4
 +});
 diff --git a/tests/iva-turn-worker.test.mjs b/tests/iva-turn-worker.test.mjs
 new file mode 100644
-index 0000000..4795f9e
+index 0000000..f1bb5c9
 --- /dev/null
 +++ b/tests/iva-turn-worker.test.mjs
 @@ -0,0 +1,554 @@
 +// (4/24) James, 5 December 2026: THE rule for the base, IVA and rate of an expense in the chat on live (/ai/intake, the
 +// shared core site/assistant-core.js finalize, the rule in site/assistant/invoices.js figuresTurn, totalByHand and
-+// figuresFor), rounds 4 to 8. Round 7 replaced the figures remembered per total (round 4 to 6: offers, 'kept', his
++// figuresFor), rounds 4 to 9 (round 9 at the end: the model's figures are his only when his words carry them). Round 7 replaced the figures remembered per total (round 4 to 6: offers, 'kept', his
 +// last figures) with ONE HELD SET of his base, IVA and rate and ONE TEST (they fit the total, or none):
 +// HELD: as read, then each one his words carry; at a total that stays, the model's reading of his message (round 8:
 +//     "the IVA is as printed", 110 + 11 worked out from "the IVA was 10%"); with a total that moves, the figures as

@@ -1,0 +1,61 @@
+diff --git ship20q/site/assistant-core.js ship21/site/assistant-core.js
+--- ship20q/site/assistant-core.js
++++ ship21/site/assistant-core.js
+@@ -2848,6 +2848,16 @@ export function finalize(parsed, state, ctx, thread, opts) {
+     else if (owed.back) { figPick = backAsk(v.fields, read.held, owed.read, read); if (figPick && figPick.rate) { if (owed.not_said) figPick.not_said = true; if (owed.not_doc) figPick.not_doc = true; } }
+     else { const at = h => figuresFor(v.fields.amount, h, read, rateHis), a = at(read.held), b = at(owed.read); if (['net', 'vat'].some(k => parseCents(a[k]) !== parseCents(b[k]))) figPick = { mine: read.held, read: owed.read, shown: { mine: read.held, read: owed.read } }; }
+   }
++  // (round 21) the labels of "Which IVA rate?" say only what is so, however the question was reached: "as you said" only on
++  // the rate he stated (rateHis), "as on the invoice" / "as in your first message" only on the invoice's own rate (read, or
++  // carried by its base and IVA where it was read without one). Round 20 set them where the question was first made, and
++  // a question worked out again at a total of his lost them: "he charged 10% extra for the urgency" (the model giving 10),
++  // "Which IVA rate: 21 %, or 10 %?", then "the total was 125" asked "none, or 10 % as on the invoice?", the invoice at 21 %
++  if (kind === 'create_expense' && figPick && figPick.rate) {
++    const pr = x => x && finite(x.vat_pct) ? Number(x.vat_pct) : null, pm = pr(figPick.shown.mine), po = pr(figPick.shown.read);
++    if (pm !== null && !(rateHis !== null && pm === rateHis)) figPick.not_said = true;
++    if (po !== null && !(has(read.vat_pct) ? Number(read.vat_pct) === po : rateFits(read.net, read.vat, po))) figPick.not_doc = true;
++  }
+   const figQ = kind === 'create_expense' && figPick ? (figPick.rate ? rateAskOf : figuresAskOf)(figPick.shown, doc, lang, figPick) : null;
+   // (round 6: a record beside another in a typed message is asked nothing but its kind and the closed villa's question,
+   // worker.js; that question comes first, or another one before it dropped it, and the record went to no villa)
+diff --git ship20q/tests/iva-turn-worker.test.mjs ship21/tests/iva-turn-worker.test.mjs
+--- ship20q/tests/iva-turn-worker.test.mjs
++++ ship21/tests/iva-turn-worker.test.mjs
+@@ -1896,3 +1896,37 @@ for (const mode of MODES) {
+     }
+   });
+ }
++
++// round 21 (the shipper's rerun of the round-8 checks on round 20). The labels of "Which IVA rate?" say only what is so:
++// "as you said" only on the rate he stated, "as on the invoice" / "as in your first message" only on the invoice's own
++// rate. A percent the model takes for the rate ("he charged 10% extra for the urgency") is asked with the rates alone,
++// and a total of his after it asks again at that total with the rates alone (round 20: "none, or 10 % as on the
++// invoice?", the invoice at 21 %); his own take-back keeps both labels at a new total.
++for (const mode of MODES) {
++  const R10t = ['the IVA was at 10%', { vat_pct: 10 }, [121, 100, 21, 10]];
++  const start21 = async (photo, rd, want, first) => {
++    const c = chat(mode);
++    assert.deepEqual(split(await c.say(photo ? 'Obras invoice' : 'Obras invoice 121, base 100, IVA 21', rd, photo ? { image: true } : {})), want);
++    for (const [w, f, cardWant] of first) { const p = await c.say(w, f); if (cardWant) assert.deepEqual(split(p), cardWant, w); }
++    return c;
++  };
++  test(mode + ' round 21: a rate that is not the invoice\'s is never labelled as the invoice\'s, also asked again at a new total', async () => {
++    const P = [['he charged 10% extra for the urgency', 10], ['there is a 15% retention on it', 15], ['and we paid 50% of it upfront', 50]];
++    for (const photo of [true, false]) for (const [w, r] of P) for (const tap of ['__mine', '__read']) {
++      const c = await start21(photo, readObras, [121, 100, 21, 21], []);
++      const q1 = asked(await c.say(w, { vat_pct: r }), w, new RegExp('^Which IVA rate: 21 %, or ' + r + ' %\\?$'));
++      assert.deepEqual(split(q1), [121, 100, 21, 21], w + ': the invoice\'s rate while asked');
++      const q2 = asked(await c.say('the total was 125', { amount: 125 }), w + ', then 125 (round 20: "' + r + ' % as on the invoice")', new RegExp('^Which IVA rate: none, or ' + r + ' %\\?$'));
++      assert.deepEqual(split(q2), [125, null, null, null], w + ': 125 while asked');
++      assert.deepEqual(split(await c.say(tap, null, { tap })), [125, null, null, tap === '__mine' ? null : r], w + ' ' + tap);
++    }
++    // his own take-back, then a total of his: still "10 % as you said, or 21 % as on the invoice?"
++    for (const photo of [true, false]) for (const tap of ['__mine', '__read']) {
++      const c = await start21(photo, readObras, [121, 100, 21, 21], [R10t]);
++      asked(await c.say('sorry, forget that, the IVA is as on the invoice', { vat_pct: 21 }), 'take-back', RATE_Q);
++      const q = asked(await c.say('the total was 125', { amount: 125 }), 'take-back, then 125', RATE_Q);
++      assert.deepEqual(split(q), [125, null, null, 10], 'take-back, then 125: his 10 while asked');
++      assert.deepEqual(split(await c.say(tap, null, { tap })), [125, null, null, tap === '__mine' ? 10 : 21], 'take-back, then 125 ' + tap);
++    }
++  });
++}

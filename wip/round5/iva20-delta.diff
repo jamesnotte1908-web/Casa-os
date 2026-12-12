@@ -1,6 +1,8 @@
---- r19tree/site/assistant-core.js	2026-12-12 22:07:24.696111176 +0000
-+++ r20tree/site/assistant-core.js	2026-12-12 22:57:31.304390811 +0000
-@@ -684,9 +684,6 @@
+diff --git ship19/site/assistant-core.js ship20q/site/assistant-core.js
+index ddc7662..617596f 100644
+--- ship19/site/assistant-core.js
++++ ship20q/site/assistant-core.js
+@@ -994,9 +994,6 @@ const NOT_AMOUNT_RE = new RegExp([
  ].join('|'), 'gi');
  const amountText = text => String(text == null ? '' : text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(NOT_AMOUNT_RE, ' ');
  export const amountsIn = text => centsIn(amountText(text));
@@ -10,7 +12,7 @@
  // (round 11) the amounts his words put right beside a word for the IVA or for the base ("IVA 21 is right", "the IVA was
  // 21", "21 de IVA", "la TVA est de 21", "base 110"): his even when they equal a figure as read. Nothing may stand between
  // but a verb or an article: "the IVA was at 21", "el IVA era al 21", "IVA del 21", "la TVA était à 21" are rates, and a
-@@ -1530,9 +1527,6 @@
+@@ -1840,9 +1837,6 @@ function readOf(st) {
    if (!r) return figuresOf(st && st.draft);
    const out = figuresOf(r), h = r.held && typeof r.held === 'object' && !Array.isArray(r.held) ? figuresOf(r.held) : null;
    if (h) out.held = { net: h.net, vat: h.vat, vat_pct: h.vat_pct };
@@ -20,7 +22,7 @@
    return out;
  }
  // (4/24, round 9) a reply of his while the app asks about this expense ("Is the total X?", "Which base and IVA?") that
-@@ -1589,10 +1583,13 @@
+@@ -1899,10 +1893,13 @@ function figuresAskOf(shown, doc, lang) {
  // (round 17) "Which IVA rate: 10 % as you said, or 21 % as on the invoice?": the question of a take-back (backAsk) where
  // the card differs either way only in its rate (the base and IVA held go with the choice, unnamed)
  const ratePct = (f, lang) => f && finite(f.vat_pct) ? eurWords(f.vat_pct, lang) + ' %' : null;
@@ -36,7 +38,7 @@
    return { field: 'figures', text: S(lang, 'rate_q', { m: mine, r: read }), options: [{ id: '__mine', label: capFirst(mine) }, { id: '__read', label: capFirst(read) }] };
  }
  // (round 17, checks of round 16) his words point back to the invoice and the model gives the invoice's rate in place of
-@@ -1620,11 +1617,17 @@
+@@ -1930,11 +1927,17 @@ function figChoice(st) {
    const f = st && st.figures && typeof st.figures === 'object' && !Array.isArray(st.figures) ? st.figures : null;
    if (!f) return null;
    const mine = figOf(f.mine), read = figOf(f.read), sh = f.shown && typeof f.shown === 'object' ? f.shown : {};
@@ -56,7 +58,7 @@
    return q || { field: 'figures', text: (state && state.lastQuestion) || '', options: [] };
  }
  // his typed figures that are one of the two choices only ("110 and 11", "100 y 21"): 'mine', 'read', or null
-@@ -1875,21 +1878,25 @@
+@@ -2185,21 +2188,25 @@ export function finalize(parsed, state, ctx, thread, opts) {
      const turn = fr => figuresTurn(merged, state.draft, fr, read, { said: c => said.has(c), labelled: (k, c) => !!(lab[k] && lab[k].has(c)), rate: rateHis, rateNow, back: backSaid(saidNow), asked: figAsked, onPick: p => { figPick = p; } });
      const m0 = Object.assign({}, merged);
      if (takeBack) merged.vat_pct = cur;
@@ -92,7 +94,7 @@
        Object.keys(merged).forEach(k => { delete merged[k]; }); Object.assign(merged, m0, { vat_pct: cur });
        held = turn(Object.assign({}, fresh, { vat_pct: cur }));
      }
-@@ -1928,6 +1935,7 @@
+@@ -2238,6 +2245,7 @@ export function finalize(parsed, state, ctx, thread, opts) {
      // figures the model gave back as read, that is its question, the invoice's figures with the invoice's rate
      if (takeBack && figPick) { figPick.back = true; if (rateFits(figPick.read.net, figPick.read.vat, pctNow)) figPick.read = Object.assign({}, figPick.read, { vat_pct: pctNow }); }
      else if (takeBack) figPick = backAsk(merged, read.held, backAlt(read.held, read, pctNow), read);
@@ -100,7 +102,7 @@
      if (figPick && figPick.back && opts.stood) figPick.stood = true;   // asked in place of "Is the total X?" (a total he gives answers that one)
    }
    let kind = parsed.kind;
-@@ -2298,7 +2306,18 @@
+@@ -2829,7 +2837,18 @@ export function finalize(parsed, state, ctx, thread, opts) {
    if (kind === 'record_payment' && !askedKind && state.kind_ask) askKind = true;
    const kindQ = kind === 'record_payment' && askKind && !askedKind ? moneyKindAsk(false, typeof v.fields.amount === 'number' && Number.isFinite(v.fields.amount) ? Math.abs(v.fields.amount) : null) : null;
    if (kindQ && opts.side) parsed.__ask = kindQ;
@@ -117,10 +119,21 @@
 +    else { const at = h => figuresFor(v.fields.amount, h, read, rateHis), a = at(read.held), b = at(owed.read); if (['net', 'vat'].some(k => parseCents(a[k]) !== parseCents(b[k]))) figPick = { mine: read.held, read: owed.read, shown: { mine: read.held, read: owed.read } }; }
 +  }
 +  const figQ = kind === 'create_expense' && figPick ? (figPick.rate ? rateAskOf : figuresAskOf)(figPick.shown, doc, lang, figPick) : null;
-   let question = parsed.__ask || v.ask || villaAsk || figQ || ivaAsk(kind, v.fields, nextState, ctx, { held: newFigs }) || longStayAsk(kind, v.fields, nextState, ctx, doc) || null;
-   if (!question) {
-     const modelQ = parsed.question && parsed.question.field && !has(v.fields[parsed.question.field]) && !nextState.asked.includes(parsed.question.field) ? parsed.question : null;
-@@ -2332,7 +2351,13 @@
+   // (round 6: a record beside another in a typed message is asked nothing but its kind and the closed villa's question,
+   // worker.js; that question comes first, or another one before it dropped it, and the record went to no villa)
+   const sideShut = opts.side && villaAsk && villaAsk.shut && !(kindQ && parsed.__ask === kindQ) ? villaAsk : null;
+@@ -2853,7 +2872,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
+     const all = question.options || [], none = all.filter(o => o && o.id === '__no_stay'), rest = all.filter(o => o && o.id !== '__no_stay' && !/^__new:/.test(String(o.id)));
+     question = Object.assign({}, question, { options: offerNew.map(n => ({ id: '__new:' + n.key, label: newStayLabel(n, ctx) })).concat(rest).slice(0, none.length ? 3 : 4).concat(none) });
+   }
+-  if (question && nextState.questions >= 6 && question !== kindQ && !(question.shut && question.field === 'house_id')) { question = kindQ; if (!kindQ) v.unresolved.push(S(lang, 'missing_flag')); }
++  // (round 20) nor a take-back's question ("Which IVA rate: 10 % as you said, or 21 % as on the invoice?"): a seventh "no,
++  // 21" in one chat kept his 10 with no question (live wrote 21); the rate he takes back is never kept without his answer
++  if (question && nextState.questions >= 6 && question !== kindQ && !(question === figQ && figPick && figPick.back) && !(question.shut && question.field === 'house_id')) { question = kindQ; if (!kindQ) v.unresolved.push(S(lang, 'missing_flag')); }
+   if (kindQ && question !== kindQ) { nextState.kind_ask = true; if (fromDep) nextState.kind_dep = true; }
+   if (question && question === depDateAsk) v.fields.date = null;            // the date still to come is asked: off the card
+   else if (depDateAsk) v.unresolved.push(depDateAsk.text);                 // it cannot be asked any more: said on the card
+@@ -2866,7 +2887,13 @@ export function finalize(parsed, state, ctx, thread, opts) {
    else nextState.mode = 'confirming';
    // (round 9) the two choices of "Which base and IVA?", for his answer; (round 17) a take-back's question (back), and
    // "Which IVA rate?" (rate)
@@ -135,15 +148,15 @@
    // never claim to have saved (rule 6): "I've saved" becomes "I am preparing"; any other sentence that says it is saved,
    // recorded, filed, logged, added, booked or done becomes a neutral one
    let reply = noSavedClaim(String(parsed.reply || '').replace(/\b(I['’]?ve|I have|have) (sent|saved|added|created|recorded|booked)\b/i, 'I am preparing'), lang, kind);
-@@ -2369,6 +2394,7 @@
+@@ -2903,6 +2930,7 @@ export function applyAnswer(state, field, raw, ctx, opts) {
    if (state.kind_said) s.kind_said = state.kind_said;   // ...answered: rent (or an expense)
    if (state.kind === 'create_expense' && state.read) s.read = readOf(state);   // (4/24) the figures as read
    if (rateOf(state) !== null) s.rate_said = rateOf(state);                       // ...and a rate he stated
 +  if (state.kind === 'create_expense' && figOwedOf(state)) s.fig_owed = state.fig_owed;   // (round 20) ...and a question about its figures owed
-   // Rule A: "Is the X € rent, or the security deposit?" cannot be skipped and is never decided without his answer. Skip
-   // (the screen no longer shows it on this question; a typed "skip", or a tap from an older screen), a reply that says
-   // neither or both ('__again', kindSaid) or one that cannot be read: the same question again, with its two buttons. Skip
-@@ -2463,8 +2489,6 @@
+   // round 6 of fix 19: the closed villa's question still owed (true, or the closed villa it named), and the open villa he
+   // gave for it; from the browser, so only true and the ids of his villas are taken
+   if ((ctx.closed_houses || []).length) {
+@@ -3009,8 +3037,6 @@ export function applyAnswer(state, field, raw, ctx, opts) {
      const said = c.rate ? (finite(c.shown[r].vat_pct) ? c.shown[r].vat_pct : null) : c.back && finite(pick.vat_pct) && rateFits(pick.net, pick.vat, pick.vat_pct) ? pick.vat_pct : undefined;
      if (said !== undefined) { if (said !== null) s.rate_said = said; else delete s.rate_said; }
      else if (rateOf(state) !== null && pick.vat_pct !== rateOf(state) && (r === 'read' || !rateFits(pick.net, pick.vat, rateOf(state)))) { if (finite(pick.vat_pct)) s.rate_said = pick.vat_pct; else if (figuresFit(state.draft && state.draft.amount, pick.net, pick.vat)) delete s.rate_said; }
@@ -152,9 +165,11 @@
      return { state: s, ask: null };
    }
    if (r && r.nights != null) { if (s.draft.arrival) s.draft.departure = addDays(s.draft.arrival, r.nights); else s.draft.nights = r.nights; return { state: s, ask: null }; }
---- r19tree/worker/worker.js	2026-12-06 17:07:16.782631186 +0000
-+++ r20tree/worker/worker.js	2026-12-12 22:57:31.305108808 +0000
-@@ -886,6 +886,9 @@
+diff --git ship19/worker/worker.js ship20q/worker/worker.js
+index f2841be..8def489 100644
+--- ship19/worker/worker.js
++++ ship20q/worker/worker.js
+@@ -889,6 +889,9 @@ async function handleIntake(env, req, user, ectx, body, early) {
      if (reask.field === 'amount' && typeof state.stood === 'number' && Number.isFinite(state.stood)) { f2.state.stood = state.stood; if (typeof state.stood_to === 'number' && Number.isFinite(state.stood_to)) f2.state.stood_to = state.stood_to; }   // (round 8) still asked at that total
      f2.state.lastQuestion = reask.text;   // (round 9) the question asked again stays the open question (it became "How much was it?")
      if (reask.field === 'figures' && state.figures) f2.state.figures = state.figures;   // (round 9) its two choices, for his answer
@@ -164,9 +179,11 @@
      // (round 17) the rate he restates answers the rate of a take-back's question: a total he then gives keeps his figures
      // and that rate (round 10), never "Which IVA rate?" again
      if (said !== null && f2.state.figures && f2.state.figures.back) { f2.state.figures = Object.assign({}, f2.state.figures); delete f2.state.figures.back; }
---- r19tree/tests/iva-turn-worker.test.mjs	2026-12-12 22:09:44.137900115 +0000
-+++ r20tree/tests/iva-turn-worker.test.mjs	2026-12-12 23:00:12.770055711 +0000
-@@ -1692,7 +1692,8 @@
+diff --git ship19/tests/iva-turn-worker.test.mjs ship20q/tests/iva-turn-worker.test.mjs
+index 16b3d46..92c2c9c 100644
+--- ship19/tests/iva-turn-worker.test.mjs
++++ ship20q/tests/iva-turn-worker.test.mjs
+@@ -1692,7 +1692,8 @@ for (const mode of MODES) {
  // percent", "es el tipo general", "the invoice is right") after his 10 % beside the invoice's 100 + 21, the model giving
  // 21: asked as a take-back ("Which IVA rate?", or "Which base and IVA?" beside his own 110 + 11), the card keeping 10
  // meanwhile (round 18 kept 10 with no question, his "no, 21" lost). Once he has answered, the model filling in 21 again
@@ -176,7 +193,7 @@
  // rate?" is open, words that point back carrying the invoice's own base and IVA ("no, as on the invoice: base 100 and IVA
  // 21") are not new figures of his: the question stays (round 18 dropped it and wrote 10). (3) A take-back said while a
  // figures question that is not a take-back's is open is asked as one, and a total of his after it keeps that question
-@@ -1727,13 +1728,15 @@
+@@ -1727,13 +1728,15 @@ for (const mode of MODES) {
        c = await start19(photo, readNoPct19, [121, 100, 21, null], [T110R]);
        assert.deepEqual(split(asked(await c.say('no, 21', { vat_pct: 21 }), 'read without a rate (round 18: 110 at 10)', RATE_Q)), [110, null, null, 10]);
        assert.deepEqual(split(await c.say('__read', null, { tap: '__read' })), [110, null, null, 21]);
@@ -195,7 +212,7 @@
        assert.deepEqual(split(asked(await c.say('no, 21', { vat_pct: 21 }), 'no, 21 again', RATE_Q)), [121, 100, 21, 10]);
      }
      // words about something else beside his 10 % (the model leaving the rate alone): no question
-@@ -1785,3 +1788,101 @@
+@@ -1785,3 +1788,111 @@ for (const mode of MODES) {
      }
    });
  }
@@ -284,6 +301,16 @@
 +        assert.deepEqual(split(q), [121, 100, 21, 10], w + ': his 10 while asked');
 +        assert.deepEqual(split(await c.say(tap, null, { tap })), want, w + ' ' + tap);
 +      }
++    }
++    // the limit on questions never drops it: "no, 21" eight times in one chat, his 10 tapped each time, is asked each
++    // time (round 19: the seventh kept his 10 with no question)
++    for (const photo of [true, false]) {
++      const c = await start20(photo, readObras, [121, 100, 21, 21], [R10s]);
++      for (let i = 1; i <= 8; i++) {
++        assert.deepEqual(split(asked(await c.say('no, 21', { vat_pct: 21 }), 'no, 21 #' + i, RATE_Q)), [121, 100, 21, 10], 'no, 21 #' + i);
++        if (i < 8) assert.deepEqual(split(await c.say('__mine', null, { tap: '__mine' })), [121, 100, 21, 10], 'his 10 tapped #' + i);
++      }
++      await tapRead(c, [121, 100, 21, 21], 'no, 21 #8');
 +    }
 +    // a total the app finds too large: "Is the total 600,000 €?" first, then the rate question at that total
 +    for (const photo of [true, false]) {

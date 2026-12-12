@@ -1,7 +1,15 @@
 # Putting Casa OS live, step by step
 
-Nothing in this file has been done yet. Do the parts in order. Each part is safe on its own: the app keeps working
-between them, and the new parts stay switched off until their step is done.
+Where things stand (12 December 2026):
+- Part 1 is done: every push to the working branch publishes the site (Netlify) and the Worker (Cloudflare).
+- Part 2 is done (29 November 2026).
+- Part 3: `005` and `007` ran on live on 3 December 2026 (schema 7). Next is `008` (closing a villa, already in the
+  app since Worker v71: until 008 has run, Settings keeps "Delete this villa"), then `010` to `060` in number order,
+  with the `020` preview first.
+- Parts 4 and 5 are not done yet.
+
+Do the parts in order. Each part is safe on its own: the app keeps working between them, and the new parts stay
+switched off until their step is done.
 No key is ever pasted anywhere: the keys stay in the Worker's Variables and Secrets.
 
 ## Part 1. Deploy from the repository (once)
@@ -49,8 +57,9 @@ token in `tools/site.lock`. No version line at all means the site is older than 
 `SUPABASE_URL`, ...) survive every deploy. Secrets are never touched by a deploy. The same file adds a burst limit
 (30 assistant requests a minute per signed-in person); it needs nothing from you.
 
-After the first deploy, open `https://casa-ai.jamesnotte1908.workers.dev/health`. It must show `"v": 50`, your old
-model under `provider`, and `"chat": "anthropic:claude-sonnet-5-5"`.
+After a deploy, open `https://casa-ai.jamesnotte1908.workers.dev/health`. Its `"v"` must be the number in the
+`/health` line of `worker/worker.js` for the commit you pushed; `provider` shows the model of the live chat and `chat`
+the model of the new assistant.
 
 `ALLOWED_ORIGINS` must list the exact address people open (today `https://casa-os3.netlify.app`). The Worker
 refuses every other address, including Netlify preview links.

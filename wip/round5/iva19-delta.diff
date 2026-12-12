@@ -1,0 +1,201 @@
+diff -ru '--exclude=node_modules' '--exclude=.git' r18tree/site/assistant-core.js r19tree/site/assistant-core.js
+--- r18tree/site/assistant-core.js	2026-12-12 21:09:47.086764976 +0000
++++ r19tree/site/assistant-core.js	2026-12-12 22:07:24.696111176 +0000
+@@ -684,6 +684,9 @@
+ ].join('|'), 'gi');
+ const amountText = text => String(text == null ? '' : text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(NOT_AMOUNT_RE, ' ');
+ export const amountsIn = text => centsIn(amountText(text));
++// (round 19) words that may be about an expense's IVA rate: a word for the tax, for the rate or the percentage, or for
++// the invoice, in the five languages (on fold()ed text, with a space either side); broad on purpose
++const RATE_TALK = / (?:iva|vat|tva|btw|mwst|igic|ust|impuestos?|mehrwertsteuer|umsatzsteuer|rate|rates|tipo|tasa|taux|satz|steuersatz|tarief|percentage|porcentaje|pourcentage|percent|per cent|prozent|procent|por ciento|porciento|pour cent|pourcent|invoice|receipt|bill|ticket|factura|recibo|facture|recu|rechnung|quittung|beleg|factuur|bon|bonnetje)(?= )/;
+ // (round 11) the amounts his words put right beside a word for the IVA or for the base ("IVA 21 is right", "the IVA was
+ // 21", "21 de IVA", "la TVA est de 21", "base 110"): his even when they equal a figure as read. Nothing may stand between
+ // but a verb or an article: "the IVA was at 21", "el IVA era al 21", "IVA del 21", "la TVA était à 21" are rates, and a
+@@ -1527,6 +1530,9 @@
+   if (!r) return figuresOf(st && st.draft);
+   const out = figuresOf(r), h = r.held && typeof r.held === 'object' && !Array.isArray(r.held) ? figuresOf(r.held) : null;
+   if (h) out.held = { net: h.net, vat: h.vat, vat_pct: h.vat_pct };
++  // (round 19) the rate he chose when asked about a take-back ("Which IVA rate?", "Which base and IVA?"): the model
++  // giving the invoice's rate again later, his words saying nothing of it, asks no more (finalize)
++  if (finite(r.kept) && r.kept >= 0 && r.kept <= 100) out.kept = r.kept;
+   return out;
+ }
+ // (4/24, round 9) a reply of his while the app asks about this expense ("Is the total X?", "Which base and IVA?") that
+@@ -1702,8 +1708,22 @@
+   // was 21% after all", then "no wait, the IVA rate is as on the invoice": the 10 % he took back was written), and only
+   // when his words carry no base or IVA of his own: "forget what I said, the base was 105 and the IVA 10.50" is his
+   // correction (round 17 asked the same question again and dropped his 105 + 10.50)
+-  const said18 = stripLabel(String((opts || {}).text || '')), cents18 = amountsIn(said18);
+-  if (state.figures && backSaid(said18) && !(has(f.amount) && parseCents(f.amount) !== parseCents(state.draft.amount)) && !['net', 'vat'].some(k => has(f[k]) && cents18.has(parseCents(f[k])))) return null;
++  // (round 19, check B of round 18) a base or an IVA in his words is his own only when it is not the invoice's ("no, as on
++  // the invoice: base 100 and IVA 21", "it was paid on the 21, everything else as printed" with the model giving the
++  // invoice's IVA 21 back: words that point back, the question asked again; round 18 dropped it and wrote the 10 % he
++  // took back), nor one the model only echoes from the card ("no wait, not 11, the IVA rate is as on the invoice" with
++  // the draft's 110 + 11 given back: check A of round 18); and on a question that is not a take-back's ("IVA 11 € as you said, or IVA 21 € as on the invoice?"),
++  // words that point back with the model giving the invoice's rate in place of the card's are a take-back: made as one
++  // (finalize, takeBack: its question, a total he gives then asks it again at that total), never a plain repeat that
++  // forgets it (round 18 wrote his 10 % at 125, and his 110 + 11 he took back at "no, 121")
++  const said18 = stripLabel(String((opts || {}).text || '')), cents18 = amountsIn(said18), rd = readOf(state);
++  const fig = state.figures && typeof state.figures === 'object' && !Array.isArray(state.figures) ? state.figures : null;
++  const asInv = k => [rd[k], fig && fig.read && fig.read[k], fig && fig.shown && fig.shown.read && fig.shown.read[k]].some(x => finite(x) && parseCents(x) === parseCents(f[k]));
++  const own19 = ['net', 'vat'].some(k => has(f[k]) && parseCents(f[k]) !== parseCents(state.draft[k]) && cents18.has(parseCents(f[k])) && !asInv(k));
++  const p19 = has(f.vat_pct) && Number.isFinite(Number(f.vat_pct)) ? Number(f.vat_pct) : null;
++  const cur19 = rateOf(state) !== null ? rateOf(state) : has(state.draft.vat_pct) && Number.isFinite(Number(state.draft.vat_pct)) ? Number(state.draft.vat_pct) : null;
++  const take19 = !(fig && fig.back === true) && p19 !== null && cur19 !== p19 && !rateSaid(said18, p19) && !pctSaid(said18, p19) && (has(rd.vat_pct) ? Number(rd.vat_pct) === p19 : cur19 !== null && rateFits(rd.net, rd.vat, p19));
++  if (state.figures && backSaid(said18) && !(has(f.amount) && parseCents(f.amount) !== parseCents(state.draft.amount)) && !own19 && !take19) return null;
+   const st = Object.assign({}, state, { field: null });
+   delete st.figures; delete st.lastQuestion;
+   return st;
+@@ -1841,7 +1861,7 @@
+   // is the invoice's rate, where he has one of his own on the card; the take-back is asked as with a rate read (round 17
+   // made 21 his at once there: "the total was 110, IVA at 10%", then "everything else as printed on the invoice")
+   const invPct = has(read.vat_pct) ? Number(read.vat_pct) === pctNow : cur !== null && rateFits(read.net, read.vat, pctNow);
+-  const takeBack = handTurn && rateNow === null && pctNow !== null && invPct && cur !== pctNow && backSaid(saidNow);
++  let takeBack = handTurn && rateNow === null && pctNow !== null && invPct && cur !== pctNow && backSaid(saidNow);
+   let rateHis = rateNow !== null ? rateNow : sameExpense && !newOne ? rateOf(state) : null;
+   // (round 9) a base or an IVA as read the model gives back in place of his, his words not saying which: asked once
+   // ("Which base and IVA?", figPick), after that his figures stand
+@@ -1852,9 +1872,28 @@
+     // (round 17) on a take-back the invoice's rate the model gives is not his: the rule runs as if the model had left
+     // his rate (cur), so the card keeps it ("the IVA was 10%" beside the invoice's 100 + 21, then "everything as printed"
+     // took 21 as the rate going with them, round 8), and the invoice's rate is what he is asked about (backAsk)
+-    const frT = takeBack ? Object.assign({}, fresh, { vat_pct: cur }) : fresh;
++    const turn = fr => figuresTurn(merged, state.draft, fr, read, { said: c => said.has(c), labelled: (k, c) => !!(lab[k] && lab[k].has(c)), rate: rateHis, rateNow, back: backSaid(saidNow), asked: figAsked, onPick: p => { figPick = p; } });
++    const m0 = Object.assign({}, merged);
+     if (takeBack) merged.vat_pct = cur;
+-    read = Object.assign({}, read, { held: figuresTurn(merged, state.draft, frT, read, { said: c => said.has(c), labelled: (k, c) => !!(lab[k] && lab[k].has(c)), rate: rateHis, rateNow, back: backSaid(saidNow), asked: figAsked, onPick: p => { figPick = p; } }) });
++    let held = turn(takeBack ? Object.assign({}, fresh, { vat_pct: cur }) : fresh);
++    // (round 19, check B of round 18) the model gives the invoice's rate in place of the rate he stated, his words stating
++    // none the code reads ("no, 21", "twenty-one percent", "it is the normal rate", "the invoice is right"; or nothing about
++    // it: "paid by card" with 21 filled in) and his base and IVA unchanged by this message: asked as a take-back ("Which
++    // IVA rate: 10 % as you said, or 21 % as on the invoice?", or "Which base and IVA?" beside his own 110 + 11), the card
++    // keeping his rate meanwhile. Rounds 15-17 made the model's rate his in some of these (a slip too) and kept his with no
++    // word in others, round 18 kept his with no word (his "no, 21" lost). Once he has answered that question (read.kept,
++    // his rate still on the card), his answer stands where his words leave the rate alone ("paid by card", the model
++    // filling in 21 from the invoice again); words that may be about it again ask again (RATE_TALK: a word for the tax,
++    // the rate or the invoice, or the model's rate as a number: "no, 21", "twenty-one", "the invoice is right"), broad on
++    // purpose like backSaid: an extra question is never a wrong figure.
++    const again = RATE_TALK.test(' ' + fold(saidNow) + ' ') || /%/.test(saidNow) || amountsIn(saidNow).has(Math.round(pctNow * 100));
++    const kept = !again && state.read && finite(state.read.kept) && state.read.kept === cur;
++    if (!takeBack && !kept && rateNow === null && pctNow !== null && rateHis !== null && rateHis === cur && cur !== pctNow && invPct && ['net', 'vat'].every(k => parseCents(held[k]) === parseCents(h0[k]))) {
++      takeBack = true; figPick = null;
++      Object.keys(merged).forEach(k => { delete merged[k]; }); Object.assign(merged, m0, { vat_pct: cur });
++      held = turn(Object.assign({}, fresh, { vat_pct: cur }));
++    }
++    read = Object.assign({}, read, { held });
+     // (opts.stood: "Is the total X?" was open and this reply changed his figures, ivaStood: asked again from them when
+     // they still do not make that total, a rate alone included)
+     // (round 17) the take-back's question asked in place of "Is the total X?" (stood) and his reply changed the expense
+@@ -2424,6 +2463,8 @@
+     const said = c.rate ? (finite(c.shown[r].vat_pct) ? c.shown[r].vat_pct : null) : c.back && finite(pick.vat_pct) && rateFits(pick.net, pick.vat, pick.vat_pct) ? pick.vat_pct : undefined;
+     if (said !== undefined) { if (said !== null) s.rate_said = said; else delete s.rate_said; }
+     else if (rateOf(state) !== null && pick.vat_pct !== rateOf(state) && (r === 'read' || !rateFits(pick.net, pick.vat, rateOf(state)))) { if (finite(pick.vat_pct)) s.rate_said = pick.vat_pct; else if (figuresFit(state.draft && state.draft.amount, pick.net, pick.vat)) delete s.rate_said; }
++    // (round 19) his answer to a take-back's question stands against the model giving the other rate again (finalize)
++    if ((c.back || c.rate) && rateOf(s) !== null) s.read.kept = rateOf(s);
+     return { state: s, ask: null };
+   }
+   if (r && r.nights != null) { if (s.draft.arrival) s.draft.departure = addDays(s.draft.arrival, r.nights); else s.draft.nights = r.nights; return { state: s, ask: null }; }
+diff -ru '--exclude=node_modules' '--exclude=.git' r18tree/tests/iva-turn-worker.test.mjs r19tree/tests/iva-turn-worker.test.mjs
+--- r18tree/tests/iva-turn-worker.test.mjs	2026-12-12 21:10:55.839314208 +0000
++++ r19tree/tests/iva-turn-worker.test.mjs	2026-12-12 22:09:44.137900115 +0000
+@@ -1688,3 +1688,100 @@
+     }
+   });
+ }
++// round 19 (checks of round 18). (1) His rate restated in words the code does not read as a rate ("no, 21", "twenty-one
++// percent", "es el tipo general", "the invoice is right") after his 10 % beside the invoice's 100 + 21, the model giving
++// 21: asked as a take-back ("Which IVA rate?", or "Which base and IVA?" beside his own 110 + 11), the card keeping 10
++// meanwhile (round 18 kept 10 with no question, his "no, 21" lost). Once he has answered, the model filling in 21 again
++// with words about something else ("paid by card") keeps his answer; "no, 21" again asks again. (2) While "Which IVA
++// rate?" is open, words that point back carrying the invoice's own base and IVA ("no, as on the invoice: base 100 and IVA
++// 21") are not new figures of his: the question stays (round 18 dropped it and wrote 10). (3) A take-back said while a
++// figures question that is not a take-back's is open is asked as one, and a total of his after it keeps that question
++// (round 18: the same question again, then 125 written at 10). (4) Words that point back naming his old figure ("no
++// wait, not 11, the IVA rate is as on the invoice"), the model echoing his 110 + 11 with 21: never his own figures, the
++// question stays (round 18 dropped it).
++for (const mode of MODES) {
++  const readNoPct19 = Object.assign({}, readObras, { vat_pct: null });
++  const start19 = async (photo, rd, want, first) => {
++    const c = chat(mode);
++    assert.deepEqual(split(await c.say(photo ? 'Obras invoice' : 'Obras invoice 121, base 100, IVA 21', rd, photo ? { image: true } : {})), want);
++    for (const [w, f, cardWant] of first) { const p = await c.say(w, f); if (cardWant) assert.deepEqual(split(p), cardWant, w); }
++    return c;
++  };
++  const R10 = ['the IVA was at 10%', { vat_pct: 10 }, [121, 100, 21, 10]];
++  const HIS19 = ['the IVA was at 10%: base 110 and IVA 11', { net: 110, vat: 11, vat_pct: 10 }, [121, 110, 11, 10]];
++  const T110R = ['the total was 110, IVA at 10%', { amount: 110, vat_pct: 10 }, [110, null, null, 10]];
++  const RR = ['no, 21', '21', 'sorry, it was twenty-one percent after all', 'no, es el tipo general', 'the invoice is right', 'it is the normal rate', 'nee, 21', 'non, 21'];
++  test(mode + ' round 19: his rate restated without a % the code reads is asked about, never kept or taken without his answer', async () => {
++    for (const photo of [true, false]) for (const w of RR) {
++      const c = await start19(photo, readObras, [121, 100, 21, 21], [R10]);
++      const q = asked(await c.say(w, { vat_pct: 21 }), w + ' (round 18: 10 kept with no question)', RATE_Q);
++      assert.deepEqual(split(q), [121, 100, 21, 10], w + ': his rate while asked');
++      assert.deepEqual(split(await c.say('__read', null, { tap: '__read' })), [121, 100, 21, 21], w + ': the invoice\'s tapped');
++    }
++    for (const photo of [true, false]) {
++      // his own 110 + 11 at 10 %
++      let c = await start19(photo, readObras, [121, 100, 21, 21], [HIS19]);
++      assert.deepEqual(split(asked(await c.say('no, 21', { vat_pct: 21 }), 'beside his 110 + 11', FIGS_Q)), [121, 110, 11, 10]);
++      assert.deepEqual(split(await c.say('__read', null, { tap: '__read' })), [121, 100, 21, 21]);
++      // an invoice read without its rate, his total 110 at 10 %
++      c = await start19(photo, readNoPct19, [121, 100, 21, null], [T110R]);
++      assert.deepEqual(split(asked(await c.say('no, 21', { vat_pct: 21 }), 'read without a rate (round 18: 110 at 10)', RATE_Q)), [110, null, null, 10]);
++      assert.deepEqual(split(await c.say('__read', null, { tap: '__read' })), [110, null, null, 21]);
++      // his answer stands against the model filling in 21 again; "no, 21" again asks again
++      c = await start19(photo, readObras, [121, 100, 21, 21], [R10]);
++      asked(await c.say('no, 21', { vat_pct: 21 }), 'no, 21', RATE_Q);
++      assert.deepEqual(split(await c.say('__mine', null, { tap: '__mine' })), [121, 100, 21, 10], 'his 10 tapped');
++      const card = await c.say('paid by card', { method: 'card', vat_pct: 21 });
++      assert.ok(!card.question, 'paid by card after his answer: ' + JSON.stringify(card.question));
++      assert.deepEqual(split(card), [121, 100, 21, 10], 'paid by card: his answer stands');
++      assert.deepEqual(split(asked(await c.say('no, 21', { vat_pct: 21 }), 'no, 21 again', RATE_Q)), [121, 100, 21, 10]);
++    }
++    // words about something else beside his 10 % (the model leaving the rate alone): no question
++    for (const photo of [true, false]) {
++      const c = await start19(photo, readObras, [121, 100, 21, 21], [R10]);
++      const p = await c.say('paid by card', { method: 'card' });
++      assert.ok(!p.question, JSON.stringify(p.question));
++      assert.deepEqual(split(p), [121, 100, 21, 10]);
++    }
++  });
++
++  test(mode + ' round 19: "Which IVA rate?" open: words that point back with the invoice\'s own base and IVA keep the question', async () => {
++    const Y = [
++      [false, T110R, 'sorry, forget that, the IVA is as on the invoice', { vat_pct: 21 }, 'no, as on the invoice: base 100 and IVA 21', { net: 100, vat: 21 }],
++      [false, T110R, 'sorry, forget that, everything as printed on the invoice', { net: 100, vat: 21, vat_pct: 21 }, 'olvida lo que dije, base 100 e IVA 21 como en la factura', { net: 100, vat: 21 }],
++      [true, T110R, 'sorry, forget that, the IVA is as on the invoice', { vat_pct: 21 }, 'forget my figures, the invoice\'s 100 and 21 are right', { net: 100, vat: 21 }],
++      [false, ['the total was 125, IVA at 10%', { amount: 125, vat_pct: 10 }, [125, null, null, 10]], 'sorry, forget that, the IVA is as on the invoice', { vat_pct: 21 }, 'forget that, the IVA is 21 as on the invoice', { vat: 21 }],
++    ];
++    for (const photo of [true, false]) for (const [np, first, back, backF, w, f] of Y) {
++      const c = await start19(photo, np ? readNoPct19 : readObras, np ? [121, 100, 21, null] : [121, 100, 21, 21], [first]);
++      const q0 = asked(await c.say(back, backF), 'take-back', RATE_Q);
++      const q = asked(await c.say(w, f), w + ' (round 18: dropped, 10 written)', RATE_Q);
++      assert.deepEqual(split(q), split(q0), w + ': the card as it stood');
++      assert.deepEqual(split(await c.say('__read', null, { tap: '__read' })), [first[2][0], null, null, 21], w + ': the invoice\'s rate tapped');
++    }
++  });
++
++  test(mode + ' round 19: a take-back while another figures question is open is asked as one, and a total of his after it keeps it', async () => {
++    for (const photo of [true, false]) for (const [qw, qf] of [['sorry, the IVA is as printed on the invoice', { vat: 21 }], ['it was paid by card', { method: 'card', net: 100, vat: 21 }]]) for (const [bw, bf] of [['sorry, forget that, everything as printed on the invoice', { net: 100, vat: 21, vat_pct: 21 }], ['forget the 10%, the IVA rate is the one on the invoice', { vat_pct: 21 }]]) {
++      const c = await start19(photo, readObras, [121, 100, 21, 21], [HIS19]);
++      const q1 = asked(await c.say(qw, qf), qw);
++      assert.deepEqual(split(q1), [121, 110, 11, 10], qw);
++      const q2 = asked(await c.say(bw, bf), bw + ' (round 18: the same question again)', FIGS_Q);
++      assert.deepEqual(split(q2), [121, 110, 11, 10], bw + ': his figures while asked');
++      const q3 = asked(await c.say('the total was 125', { amount: 125 }), '125 (round 18: 125 written at 10)', RATE_Q);
++      assert.deepEqual(split(q3), [125, null, null, 10], '125');
++      assert.deepEqual(split(await c.say('__read', null, { tap: '__read' })), [125, null, null, 21], '125: the invoice\'s rate tapped');
++    }
++  });
++
++  test(mode + ' round 19: words that point back naming his old figure, the model echoing it with the invoice\'s rate: the question stays', async () => {
++    const X = ['no wait, not 11, the IVA rate is as on the invoice', 'forget the 11, the IVA is as on the invoice', 'the IVA is as on the invoice, not the 11 I said', 'olvida el 11, el IVA es el de la factura', 'vergiss die 11, die MwSt wie auf der Rechnung'];
++    for (const photo of [true, false]) for (const w of X) for (const [tap, want] of [['__read', [121, 100, 21, 21]], ['__mine', [121, 110, 11, 10]]]) {
++      const c = await start19(photo, readObras, [121, 100, 21, 21], [HIS19]);
++      const q0 = asked(await c.say('no, the IVA was 21% after all', { vat_pct: 21 }), '21 after all', FIGS_Q);
++      const q = asked(await c.say(w, { net: 110, vat: 11, vat_pct: 21 }), w + ' (round 18: dropped)', FIGS_Q);
++      assert.deepEqual(split(q), split(q0), w + ': the card as it stood');
++      assert.deepEqual(split(await c.say(tap, null, { tap })), want, w + ' ' + tap);
++    }
++  });
++}

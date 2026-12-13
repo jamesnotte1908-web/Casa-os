@@ -1,15 +1,15 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vqkc3balri';
+import { html } from './h.js?va3jweiafv';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vqkc3balri';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat, MailSheet, CopySheet, copyMessage, holdToSelect, keepAtEnd } from './ui.js?vqkc3balri';
-import { clashesFor, ClashSheet } from './forms.js?vqkc3balri';
-import * as db from './db.js?vqkc3balri';
-import * as ai from './ai.js?vqkc3balri';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vqkc3balri';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vqkc3balri';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vqkc3balri';
-import { isClosed, openVillas, becomesAhead } from './villas.js?vqkc3balri';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?va3jweiafv';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat, MailSheet, CopySheet, copyMessage, holdToSelect, keepAtEnd } from './ui.js?va3jweiafv';
+import { clashesFor, ClashSheet } from './forms.js?va3jweiafv';
+import * as db from './db.js?va3jweiafv';
+import * as ai from './ai.js?va3jweiafv';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?va3jweiafv';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?va3jweiafv';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?va3jweiafv';
+import { isClosed, openVillas, becomesAhead } from './villas.js?va3jweiafv';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
@@ -1306,7 +1306,7 @@ function Card({ S, m, busy, canAct, onConfirm, onChange, onDiscard, onField, new
       <button class="btn soft" style="min-height:50px;" disabled=${busy} onClick=${() => onTwin && onTwin('same')}>${t('Same page')}</button>
       <button class="btn soft" style="min-height:50px;" disabled=${busy} onClick=${() => onTwin && onTwin('other')}>${t('Other transfers')}</button>
       <button class="link" disabled=${busy} onClick=${onDiscard}>${t('Discard')}</button>
-    </div>` : canAct && html`<p style="margin:12px 0 0;font-size:15px;font-weight:700;color:#3A342D;">${t('Read it over. Tap a line to change it, or just type what to change below.')}</p>
+    </div>` : canAct && html`<p class="cardhint" style="margin:12px 0 0;font-size:15px;font-weight:700;color:#3A342D;">${t('Read it over. Tap a line to change it, or just type what to change below.')}</p>
     <div class="form" style="gap:8px;margin-top:14px;">
       <button class="btn primary" disabled=${busy} onClick=${async () => { const r = await onConfirm(); if (r === 'pick_stay') setEditing('booking_id'); }}>${t(cancelling ? 'Cancel the booking' : SAVE[p.kind] || 'Confirm')}</button>
       <button class="btn soft" style="min-height:50px;" disabled=${busy} onClick=${onDiscard}>${t('Discard')}</button>

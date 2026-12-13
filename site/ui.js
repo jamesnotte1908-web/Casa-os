@@ -1,8 +1,8 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?vqkc3balri';
+import { html } from './h.js?va3jweiafv';
 import { useState, useEffect } from 'preact/hooks';
-import { today } from './lib.js?vqkc3balri';
-import { t, getLang } from './i18n.js?vqkc3balri';
+import { today } from './lib.js?va3jweiafv';
+import { t, getLang } from './i18n.js?va3jweiafv';
 import { mailLinks } from './assistant/cards.js';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
@@ -133,6 +133,7 @@ export function shownText(node, o) {
     if (tag === 'BR') { s += '\n'; return; }
     if (tag === 'IMG') { space(); s += '(photo) '; return; }
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (tag === 'BUTTON' && opt.keep && n.classList && opt.keep.some(c => n.classList.contains(c))) { const v = (n.textContent || '').replace(/\s+/g, ' ').trim(); if (v) { space(); s += v + ' '; } return; }   // words on a button that are the record ("Bob · €120")
     if (tag === 'BUTTON' && opt.buttons === false) return;
     if (tag === 'BUTTON' || tag === 'A') {
       const label = (n.textContent || '').replace(/\s+/g, ' ').trim() || (n.getAttribute && n.getAttribute('aria-label')) || '';
@@ -207,7 +208,7 @@ export function CopyChat({ threadRef, title, toast }) {
 
 // Holding one message down (James, 13 December 2026): Copy, Delete (where the chat allows it), Cancel.
 // The words of that message as on screen, without its buttons, the villa tag or the line it answered.
-export const messageText = el => el ? shownText(el, { buttons: false, skip: ['housetag', 'quote'] }) : '';
+export const messageText = el => el ? shownText(el, { buttons: false, keep: ['savedchip'], skip: ['housetag', 'quote', 'cardhint'] }) : '';
 // Copy inside the tap (iOS); refused: onRefused(text) shows the sheet.
 export function copyMessage(el, toast, onRefused) {
   const text = messageText(el);

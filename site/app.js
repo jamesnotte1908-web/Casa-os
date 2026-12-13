@@ -1,20 +1,20 @@
 window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
 // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
-import { html, render } from './h.js?vqkc3balri';
+import { html, render } from './h.js?va3jweiafv';
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { fmtFull, today, ACCENTS } from './lib.js?vqkc3balri';
-import * as db from './db.js?vqkc3balri';
-import { workerConfigured, shrinkForUpload } from './ai.js?vqkc3balri';
-import { useToast, Chips, Field, Guard } from './ui.js?vqkc3balri';
-import { Today, Calendar, Todo, Accounts } from './screens.js?vqkc3balri';
-import { Operations, StayOps, ensureStayTasks } from './ops.js?vqkc3balri';
-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vqkc3balri';
-import { Chat } from './chat.js?vqkc3balri';
-import { Chat2 } from './chat2.js?vqkc3balri';
-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vqkc3balri';
-import { t, getLang, startAutoTranslate } from './i18n.js?vqkc3balri';
-import './theme.js?vqkc3balri';
-import { openVillas } from './villas.js?vqkc3balri';
+import { fmtFull, today, ACCENTS } from './lib.js?va3jweiafv';
+import * as db from './db.js?va3jweiafv';
+import { workerConfigured, shrinkForUpload } from './ai.js?va3jweiafv';
+import { useToast, Chips, Field, Guard } from './ui.js?va3jweiafv';
+import { Today, Calendar, Todo, Accounts } from './screens.js?va3jweiafv';
+import { Operations, StayOps, ensureStayTasks } from './ops.js?va3jweiafv';
+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?va3jweiafv';
+import { Chat } from './chat.js?va3jweiafv';
+import { Chat2 } from './chat2.js?va3jweiafv';
+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?va3jweiafv';
+import { t, getLang, startAutoTranslate } from './i18n.js?va3jweiafv';
+import './theme.js?va3jweiafv';
+import { openVillas } from './villas.js?va3jweiafv';
 
 const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
 

@@ -11,11 +11,13 @@ import { readFileSync } from 'node:fs';
 import { startStack, BASELINE, migrations } from './stack/mini.mjs';
 import { seed } from './fixtures.mjs';
 
+const GOOGLE = { provider: 'google', providers: ['google'] };
 const M061 = readFileSync(new URL('../sql/migrations/061_admin.sql', import.meta.url), 'utf8');
 let stack, f, admin;
 before(async () => {
   stack = await startStack({ name: 'admin' }); f = await seed(stack);
   admin = await stack.createUser({ email: 'boss@casa.test' });
+  await stack.sql('update auth.users set raw_app_meta_data = $2 where id = $1', [admin.id, JSON.stringify(GOOGLE)]);   // signed in with Google, as everyone in Casa OS
 });
 after(async () => { await stack.close(); });
 
@@ -59,11 +61,14 @@ test('061 puts every workspace on the new assistant: one switched off, one with 
     assert.equal(await enabled({ u: client, ws }), true, 'a workspace created after 061');
     assert.equal((await s.sqlAs(client.token, 'select assistant_v2 from workspace_admin where workspace_id = $1', [ws])).rows[0].assistant_v2, true, 'and the site reads it on');
 
-    // the emergency way back for one workspace still works, and the rest stay on
+    // the emergency way back for one workspace works, the rest stay on, and running 061 again does not undo it
     await s.sql('update workspace_admin set assistant_v2 = false where workspace_id = $1', [none.ws]);
     assert.deepEqual([await enabled(none), await enabled(off)], [false, true]);
-    await s.sql(M061);                                   // run a second time: fine, and everything is on again
-    assert.equal(await enabled(none), true);
+    await s.sql('delete from workspace_admin where workspace_id = $1', [own.ws]);   // a row lost by hand
+    assert.equal(await enabled(own), false, 'a missing row is the old assistant, for the Worker as for the site');
+    await s.sql(M061);
+    assert.equal(await enabled(none), false, 'a second run leaves the switch back alone');
+    assert.equal(await enabled(own), true, 'a second run gives back a lost row, switched on');
     assert.equal((await s.sql('select public.casa_schema_version() v')).rows[0].v, 61);
   } finally { await s.close(); }
 });
@@ -91,6 +96,12 @@ test('only a login whose own confirmed address is on app_admins gets in; everyon
   assert.equal(await stack.rpc(admin.token, 'casa_is_admin', {}), false, 'an address that was never confirmed');
   await stack.sql('update auth.users set email_confirmed_at = now() where id = $1', [admin.id]);
   assert.equal(await stack.rpc(admin.token, 'casa_is_admin', {}), true);
+  // the same confirmed address on an email-and-password login (if Supabase ever allowed one) is not an admin
+  await stack.sql('update auth.users set raw_app_meta_data = $2 where id = $1', [admin.id, JSON.stringify({ provider: 'email', providers: ['email'] })]);
+  assert.equal(await stack.rpc(admin.token, 'casa_is_admin', {}), false, 'not a Google login');
+  await stack.sql('update auth.users set raw_app_meta_data = $2 where id = $1', [admin.id, JSON.stringify({ provider: 'email', providers: ['email', 'google'] })]);
+  assert.equal(await stack.rpc(admin.token, 'casa_is_admin', {}), true, 'Google linked to the login later');
+  await stack.sql('update auth.users set raw_app_meta_data = $2 where id = $1', [admin.id, JSON.stringify(GOOGLE)]);
 });
 
 test('nobody can read, add to or change the list of admins through the app, the admins included', async () => {
@@ -140,21 +151,21 @@ test('the overview: this month and last month in all, and per workspace its owne
 test('invite from the page: the address is cleaned, the note and the allowance can be changed, a wrong address is refused, and removing it stops new set-ups only', async () => {
   await makeAdmin('boss@casa.test');
   const set = (email, note, max) => stack.rpc(admin.token, 'admin_set_invite', { p_email: email, p_note: note, p_max: max });
-  let r = await set('  New.Client@Gmail.COM \n', ' met at the fair ', null);
-  assert.deepEqual([r.email, r.note, r.max_workspaces], ['new.client@gmail.com', 'met at the fair', 2], 'cleaned of spaces and capitals; two workspaces by default');
-  r = await set('new.client@gmail.com', '', 4);
+  let r = await set('  New.Client@Example.COM \n', ' met at the fair ', null);
+  assert.deepEqual([r.email, r.note, r.max_workspaces], ['new.client@example.com', 'met at the fair', 2], 'cleaned of spaces and capitals; two workspaces by default');
+  r = await set('new.client@example.com', '', 4);
   assert.deepEqual([r.note, r.max_workspaces], ['met at the fair', 4], 'an empty note keeps the note; the allowance changes');
-  r = await set('new.client@gmail.com', 'now a client', null);
+  r = await set('new.client@example.com', 'now a client', null);
   assert.deepEqual([r.note, r.max_workspaces], ['now a client', 4]);
   for (const bad of ['bob', '', 'bob@localhost', 'bob@@example.com']) await assert.rejects(() => set(bad, null, null), /invites_email_plain/, JSON.stringify(bad));
-  for (const max of [-1, 21]) await assert.rejects(() => set('new.client@gmail.com', null, max), /between 0 and 20/);
+  for (const max of [-1, 21]) await assert.rejects(() => set('new.client@example.com', null, max), /between 0 and 20/);
 
   // the invited person can now set up a workspace, until the invitation is taken away
-  const client = await stack.createUser({ email: 'new.client@gmail.com' });
+  const client = await stack.createUser({ email: 'new.client@example.com' });
   assert.equal((await stack.rpc(client.token, 'casa_my_access', {})).invited, true);
   const ws = (await stack.sqlAs(client.token, "insert into workspaces (name, owner_id) values ('Client villas', $1) returning id", [client.id])).rows[0].id;
-  assert.equal(await stack.rpc(admin.token, 'admin_remove_invite', { p_email: ' New.Client@gmail.com' }), true);
-  assert.equal(await stack.rpc(admin.token, 'admin_remove_invite', { p_email: 'new.client@gmail.com' }), false, 'already gone');
+  assert.equal(await stack.rpc(admin.token, 'admin_remove_invite', { p_email: ' New.Client@example.com' }), true);
+  assert.equal(await stack.rpc(admin.token, 'admin_remove_invite', { p_email: 'new.client@example.com' }), false, 'already gone');
   assert.equal((await stack.rpc(client.token, 'casa_my_access', {})).invited, false);
   await assert.rejects(() => stack.sqlAs(client.token, "insert into workspaces (name, owner_id) values ('Another', $1)", [client.id]), /row-level security/);
   assert.equal((await stack.sql('select count(*)::int n from workspaces where id = $1', [ws])).rows[0].n, 1, 'the workspace already set up is kept');
@@ -168,8 +179,10 @@ test('the monthly limit: changed from the page, used by the assistant at once, a
   assert.equal((await stack.rpc(f.owner.token, 'assistant_usage_summary', { p_workspace: f.ws })).cap_cents, 5000, 'Settings, Assistant usage shows it');
   for (const bad of [-1, 100001, null]) await assert.rejects(() => cap(f.ws, bad), /between \$0 and \$1000/, String(bad));
   await assert.rejects(() => cap('00000000-0000-0000-0000-000000000000', 1000), /no such workspace/);
-  // a workspace that had lost its row gets one back, on the new assistant
+  // a workspace that had lost its row: the overview says old assistant (as the Worker would), and a limit set from the
+  // page gives the row back, on the new assistant
   await stack.sql('delete from workspace_admin where workspace_id = $1', [f.otherWs]);
+  assert.equal((await stack.rpc(admin.token, 'admin_overview', {})).accounts.find(a => a.id === f.otherWs).new_assistant, false);
   const r = await cap(f.otherWs, 0);
   assert.deepEqual([r.ai_monthly_cap_usd_cents, r.assistant_v2], [0, true]);
   assert.equal((await stack.rpc(f.stranger.token, 'assistant_preflight', { p_workspace: f.otherWs, p_chat: 'all' })).cap.over, true, 'a limit of $0 stops the assistant');

@@ -7,7 +7,10 @@
 --         * a person listed in app_admins sees an Admin page in Settings: who may set up a workspace (invites), what each
 --           workspace spent on the assistant this month, and its monthly limit.
 -- Adds one table, one trigger and six functions, changes one column default and switches the existing rows on.
--- Deletes nothing. Safe to re-run (running it again switches every workspace on again). Requires 008, 050, 052 and 060.
+-- Deletes nothing. Safe to re-run: a second run gives a new workspace its row but leaves alone a workspace you put back
+-- on the old assistant. Requires 008, 050, 052 and 060.
+-- (The SQL editor will ask about a "destructive operation": that is this script removing a trigger of its own that it
+-- puts back on the next line. Press Run.)
 --
 -- Then make yourself admin, with your Google address in lower case:
 --   insert into app_admins (email) values ('you@gmail.com') on conflict do nothing;
@@ -17,12 +20,10 @@
 --   update workspace_admin set assistant_v2 = false where workspace_id = '<the workspace id>';
 
 -- ---------- the new assistant for everyone ----------
--- Every workspace gets its row, switched on. A workspace created later gets its row from the trigger below, so the site
--- and the Worker both find it on, and nothing has to be done by hand for a new client.
+-- Every workspace has its row, switched on. The site, the Worker (assistant_preflight, 052) and the Admin page all read
+-- a MISSING row as "old assistant", so no workspace may be without one: the trigger gives each new workspace its row,
+-- and it is made before the existing workspaces get theirs, so one created while this runs is not missed either.
 alter table workspace_admin alter column assistant_v2 set default true;
-insert into workspace_admin (workspace_id) select w.id from workspaces w on conflict (workspace_id) do nothing;
-update workspace_admin set assistant_v2 = true, updated_at = now() where not assistant_v2;
-
 create or replace function public.casa_workspace_admin_row() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
 begin
@@ -31,6 +32,14 @@ begin
 end $$;
 drop trigger if exists casa_workspace_admin_row on workspaces;
 create trigger casa_workspace_admin_row after insert on workspaces for each row execute function public.casa_workspace_admin_row();
+insert into workspace_admin (workspace_id) select w.id from workspaces w on conflict (workspace_id) do nothing;
+-- The switch to the new assistant happens on the first run only (before this file the schema number is below 61), so
+-- running the file again never undoes an emergency switch back to the old one.
+do $$ begin
+  if public.casa_schema_version() < 61 then
+    update workspace_admin set assistant_v2 = true, updated_at = now() where not assistant_v2;
+  end if;
+end $$;
 
 -- ---------- who is an admin of the app ----------
 -- The app is given NOTHING on this table, as with invites: it asks casa_is_admin(), which answers yes or no.
@@ -44,14 +53,16 @@ revoke all on public.app_admins from anon, authenticated;
 grant all on public.app_admins to service_role;
 alter table app_admins enable row level security;
 
--- Yes when the signed-in login's own address is on the list: the address stored with the login, confirmed by Google, and
--- the one in the login token, both. Nobody becomes admin by typing an address somewhere.
+-- Yes when the signed-in login's own address is on the list: the address stored with the login, confirmed, the same as
+-- the one in the login token, AND the login is a Google one (Casa OS signs in with Google only). An email-and-password
+-- sign-up with an admin's address, if Supabase ever allowed one, is not enough.
 create or replace function public.casa_is_admin() returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
   select auth.uid() is not null and exists (
     select 1 from auth.users u join app_admins a on a.email = lower(u.email)
      where u.id = auth.uid() and u.email_confirmed_at is not null
-       and a.email = lower(coalesce(auth.jwt() ->> 'email', '')));
+       and a.email = lower(coalesce(auth.jwt() ->> 'email', ''))
+       and (coalesce(u.raw_app_meta_data -> 'providers', '[]'::jsonb) ? 'google' or u.raw_app_meta_data ->> 'provider' = 'google'));
 $$;
 
 -- ---------- what the Admin page reads ----------
@@ -75,7 +86,7 @@ begin
        select w.id, w.name, w.created_at, lower(u.email) as owner_email, u.last_sign_in_at,
               (select count(*) from houses h where h.workspace_id = w.id and h.closed_at is null) as villas,
               (select count(*) from members m where m.workspace_id = w.id) as people,
-              coalesce(a.assistant_v2, true) as new_assistant,
+              coalesce(a.assistant_v2, false) as new_assistant,   -- read as assistant_preflight reads it
               coalesce(a.ai_monthly_cap_usd_cents, 2000) as cap_cents,
               (select coalesce(sum(g.cost_microusd), 0) from ai_usage g where g.workspace_id = w.id and g.created_at >= v_month) as spent_microusd,
               (select count(*) from assistant_turns t where t.workspace_id = w.id and t.created_at >= v_month) as messages,

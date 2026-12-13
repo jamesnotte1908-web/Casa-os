@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const FILES = ['sql-grants', 'sql-access', 'sql-security', 'sql-order', 'sql-contacts', 'sql-contacts-030', 'sql-status-020', 'sql-proposals', 'sql-totals', 'chat-write-review'];
+const FILES = ['sql-grants', 'sql-access', 'sql-security', 'sql-order', 'sql-contacts', 'sql-contacts-030', 'sql-status-020', 'sql-proposals', 'sql-totals', 'chat-write-review', 'sql-admin'];
 
 test('the database tests pass with the defaults live has today: ' + FILES.join(', '), { skip: process.env.CASA_DEFAULTS === 'live' && 'this IS that run' }, () => {
   // (NODE_TEST_CONTEXT is how the test runner tells a child it is a child; without removing it this run would report

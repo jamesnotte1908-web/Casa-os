@@ -11,7 +11,7 @@
 //   SUPABASE_URL · SUPABASE_ANON_KEY (Secret) · ALLOWED_ORIGINS (Text, comma separated, no spaces)
 //   GEMINI_PRICE_IN · GEMINI_PRICE_OUT (Text, optional: US dollars per million tokens, used for the monthly cap; default 0.30 and 2.50)
 // Binding (wrangler.jsonc): AI_LIMITER, the burst limit per person.
-import { CATEGORIES, OPS_STATUS, SOURCES, PREF_KEYS, KINDS, RECORD_KINDS, fold, LANG, S, buildContext, resolve, resolveInThread, stripLabel, idleState, interpret, has, contactAnswer, finalize, applyAnswer, summarize, detectContact, forKind, depositFold, requiredFor, namesOther, kindFold, kindQuestion, sideStay, noSavedClaim, openCardsOf } from '../site/assistant-core.js';
+import { CATEGORIES, OPS_STATUS, SOURCES, PREF_KEYS, KINDS, RECORD_KINDS, fold, LANG, S, buildContext, resolve, resolveInThread, stripLabel, idleState, interpret, has, contactAnswer, finalize, applyAnswer, summarize, detectContact, forKind, depositFold, requiredFor, namesOther, kindFold, kindQuestion, sideStay, noSavedClaim, openCardsOf, ivaStood, figuresOpen, figuresQuestion, totalQuestion, rateRestated } from '../site/assistant-core.js';
 import { stripFences, parseLoose, normalise } from './src/normalise.js';
 import { lineSource } from '../site/assistant/payments.js';
 import { handleChat } from './src/chat.js';
@@ -526,7 +526,7 @@ function settleQueue(proposal, nextState, extra, waiting) {
   // the Garcias' 25,000 was asked "rent, or the security deposit?", became a second booking beside the waiting one and the
   // 25,000 was lost (check of round 6, December 2026).
   const main = RECORD_KINDS.includes(proposal.kind) ? Object.assign({}, proposal, { open_card: true }) : null;
-  if (main && st && st.mode === 'confirming') nst.card = { kind: main.kind, draft: main.fields, asked: Array.isArray(st.asked) ? st.asked : [], skipped: Array.isArray(st.skipped) ? st.skipped : [], doc: !!st.doc };
+  if (main && st && st.mode === 'confirming') nst.card = Object.assign({ kind: main.kind, draft: main.fields, asked: Array.isArray(st.asked) ? st.asked : [], skipped: Array.isArray(st.skipped) ? st.skipped : [], doc: !!st.doc }, main.kind === 'create_expense' ? Object.assign(st.read ? { read: st.read } : {}, st.rate_said != null ? { rate_said: st.rate_said } : {}, st.rate_tap != null ? { rate_tap: st.rate_tap } : {}, st.first_said ? { first_said: st.first_said } : {}) : {});   // (4/24) an expense card keeps its figures as read
   return { proposal: np, state: nst, extra: (main ? [main] : []).concat(ready) };
 }
 async function handleIntake(env, req, user, ectx, body, early) {
@@ -610,7 +610,7 @@ async function handleIntake(env, req, user, ectx, body, early) {
   const tapped = body.tapped || null;
   const intent = tapped ? { intent: 'answer', field: tapped.field, value: tapped.value } : interpret(state, lastText, null, ctx);
   if (intent.intent === 'answer' && state.mode === 'gathering') {
-    const ap = applyAnswer(state, intent.field, intent.value, ctx);
+    const ap = applyAnswer(state, intent.field, intent.value, ctx, { tapped: !!tapped });
     if (ap) {
       // "Not yet" to "Has it arrived?": a sentence, nothing filed; the other records of the document still come
       if (ap.say) return respond({ kind: 'answer', reply: ap.say, summary: '', done: true, confidence: 1, question: null, fields: {}, field_sources: [], unresolved: [] }, idleState());
@@ -831,7 +831,7 @@ async function handleIntake(env, req, user, ectx, body, early) {
     const ast = again && again.state ? Object.assign({}, again.state) : null; if (ast) delete ast.pending;
     const item = !again || again.proposal.kind === 'answer' ? [] : [{ proposal: again.proposal, state: again.proposal.done ? null : ast }];
     const queue = item.concat(Array.isArray(state.pending) ? state.pending : []);
-    state = fixesCard ? Object.assign({ mode: 'confirming', kind: c.kind, draft: c.draft, asked: Array.isArray(c.asked) ? c.asked : [], skipped: Array.isArray(c.skipped) ? c.skipped : [], field: null, questions: 0 }, state.doc || c.doc ? { doc: true } : {}, { pending: queue }) : Object.assign(idleState(), { pending: queue });
+    state = fixesCard ? Object.assign({ mode: 'confirming', kind: c.kind, draft: c.draft, asked: Array.isArray(c.asked) ? c.asked : [], skipped: Array.isArray(c.skipped) ? c.skipped : [], field: null, questions: 0 }, state.doc || c.doc ? { doc: true } : {}, c.kind === 'create_expense' ? Object.assign(c.read ? { read: c.read } : {}, c.rate_said != null ? { rate_said: c.rate_said } : {}, c.rate_tap != null ? { rate_tap: c.rate_tap } : {}, c.first_said ? { first_said: c.first_said } : {}) : {}, { pending: queue }) : Object.assign(idleState(), { pending: queue });
   }
   // Fixes 1 and 12: while a finished card waits (mode confirming), a new record is merged into it ONLY when the model says
   // it corrects that card. Anything else starts clean, so a second expense can never overwrite the first one's card.
@@ -841,16 +841,61 @@ async function handleIntake(env, req, user, ectx, body, early) {
   // (a field the model's answer makes needless is not asked again: "Why was part of it kept?" after "nothing was kept")
   const filled = f => state.field === 'kept_or_back' ? ['amount', 'kept'].some(k => has(f && f[k])) : has(f && f[state.field]);
   if (intent.intent === 'model' && state.mode === 'gathering' && parsed.kind === state.kind && state.field && !filled(parsed.fields) && !(state.draft && has(state.draft[state.field])) && !(requiredFor(state.kind, state.draft, ctx).some(r => r[0] === state.field) && !requiredFor(state.kind, Object.assign({}, state.draft, Object.fromEntries(Object.entries(parsed.fields || {}).filter(([, v]) => has(v)))), ctx).some(r => r[0] === state.field))) {
+    // (4/24, round 8) "Is the total X?" open, his reply corrects the base or the IVA: made at the total as it stood, so
+    // the question is worked out again from his figures, or the card comes when they make that total
+    // (round 9: only a correction of this expense in his own words, never another record or a photo: ownChange)
+    // "Which base and IVA?" open, his reply changes the expense in his own words without answering it: made as any
+    // message, and that question is not asked again (his figures then stand), unless (round 10) it gave a total that one
+    // choice makes and the other does not, his base and IVA unchanged: then it is asked again (figWas)
+    const own = { revises: parsed.revises_draft, document: hasPhoto, text: lastText };
+    const figOpen = figuresOpen(state, parsed.fields, own);
+    if (figOpen) {
+      const f4 = finalize(parsed, figOpen, ctx, thread, { intent: intent.intent, tapped, docId, figWas: state.figures });
+      if (!f4.proposal.summary) f4.proposal.summary = summarize(f4.proposal.kind, f4.proposal.fields, ctx);
+      if (state.pending) f4.state.pending = state.pending; if (state.revising) { f4.proposal.revises_open_card = true; if (f4.state.mode === 'gathering') f4.state.revising = true; }
+      return respond(f4.proposal, f4.state, usage);
+    }
+    const stood = ivaStood(state, parsed.fields, own);
+    if (stood) {
+      const f3 = finalize(parsed, stood, ctx, thread, { intent: intent.intent, tapped, docId, stood: true });
+      if (!f3.proposal.summary) f3.proposal.summary = summarize(f3.proposal.kind, f3.proposal.fields, ctx);
+      if (state.pending) f3.state.pending = state.pending; if (state.revising) { f3.proposal.revises_open_card = true; if (f3.state.mode === 'gathering') f3.state.revising = true; }
+      return respond(f3.proposal, f3.state, usage);
+    }
     // the model did not fill the open field from this reply → ask the same question again (never silently move on)
     // (rule A: "rent, or the security deposit?" again with its two buttons; it came back with none)
     // (a closed villa's question still owed, fix 19 round 6: asked again as it is, never "I do not know a villa called
     // 'it was 300 actually'")
     const shutQ = state.field === 'house_id' && (state.shut === true || (ctx.closed_houses || []).some(h => h.id === state.shut));
-    const reask = shutQ ? { field: 'house_id', text: S(lang, 'which_villa_for'), options: ctx.houses.map(h => ({ id: h.id, label: h.short || h.label })), shut: true } : state.field === 'house_id' ? { field: 'house_id', text: S(lang, 'unknown_villa', { v: lastText.slice(0, 40) }), options: ctx.houses.map(h => ({ id: h.id, label: h.short || h.label })) } : state.field === 'money_kind' ? kindQuestion(state, ctx) : state.field === 'kept_or_back' ? { field: state.field, text: state.lastQuestion, options: [{ id: 'kept', label: S(lang, 'dep_opt_kept') }, { id: 'back', label: S(lang, 'dep_opt_back') }] } : { field: state.field, text: state.lastQuestion || S(lang, 'which_villa'), options: [] };
-    const st2 = Object.assign({}, state, { asked: (state.asked || []).filter(f => f !== state.field) });
+    const reask = shutQ ? { field: 'house_id', text: S(lang, 'which_villa_for'), options: ctx.houses.map(h => ({ id: h.id, label: h.short || h.label })), shut: true } : state.field === 'house_id' ? { field: 'house_id', text: S(lang, 'unknown_villa', { v: lastText.slice(0, 40) }), options: ctx.houses.map(h => ({ id: h.id, label: h.short || h.label })) } : state.field === 'money_kind' ? kindQuestion(state, ctx) : state.field === 'figures' ? figuresQuestion(state, ctx) : totalQuestion(state, ctx) ? totalQuestion(state, ctx) : state.field === 'kept_or_back' ? { field: state.field, text: state.lastQuestion, options: [{ id: 'kept', label: S(lang, 'dep_opt_kept') }, { id: 'back', label: S(lang, 'dep_opt_back') }] } : { field: state.field, text: state.lastQuestion || S(lang, 'which_villa'), options: [] };
+    // (round 16) a rate his reply states is his from then on, the question asked again all the same; (round 17) only for
+    // this expense while its figures are asked about (rateRestated), shown on the card beside the question, and a rate
+    // that is one choice of "Which IVA rate?" answers it
+    const said = rateRestated(state, parsed.fields, lastText, hasPhoto, parsed.revises_draft);
+    const rateChoice = said !== null && state.field === 'figures' && state.figures && state.figures.rate === true && state.figures.shown ? ['mine', 'read'].find(k => state.figures.shown[k] && state.figures.shown[k].vat_pct === said) : undefined;
+    if (rateChoice) {
+      const ap = applyAnswer(state, 'figures', '__' + rateChoice, ctx, {});
+      if (ap && ap.state && !ap.ask && !ap.say) {
+        const fa = finalize({ kind: ap.state.kind, reply: '', fields: {}, field_sources: [] }, ap.state, ctx, thread, { docId });
+        if (!fa.proposal.summary) fa.proposal.summary = summarize(fa.proposal.kind, fa.proposal.fields, ctx);
+        if (state.pending) fa.state.pending = state.pending; if (state.revising) { fa.proposal.revises_open_card = true; if (fa.state.mode === 'gathering') fa.state.revising = true; }
+        return respond(fa.proposal, fa.state, usage);
+      }
+    }
+    const st2 = Object.assign({}, state, said !== null ? { rate_said: said } : {}, { asked: (state.asked || []).filter(f => f !== state.field) });
     const f2 = finalize({ kind: state.kind, reply: '', fields: {}, field_sources: [] }, Object.assign({}, st2, { asked: st2.asked.concat([]) }), ctx, thread, { docId });
     f2.proposal.question = reask; f2.proposal.reply = reask.text; f2.proposal.done = false; f2.state.field = reask.field; f2.state.mode = 'gathering'; if (!f2.state.asked.includes(reask.field)) f2.state.asked.push(reask.field);
     if (state.pending) f2.state.pending = state.pending; if (state.dep_pending) f2.state.dep_pending = state.dep_pending; if (state.revising) f2.state.revising = true;
+    if (reask.field === 'amount' && typeof state.stood === 'number' && Number.isFinite(state.stood)) { f2.state.stood = state.stood; if (typeof state.stood_to === 'number' && Number.isFinite(state.stood_to)) f2.state.stood_to = state.stood_to; }   // (round 8) still asked at that total
+    f2.state.lastQuestion = reask.text;   // (round 9) the question asked again stays the open question (it became "How much was it?")
+    if (reask.field === 'figures' && state.figures) f2.state.figures = state.figures;   // (round 9) its two choices, for his answer
+    // (round 20) another question asked again: a question about the figures still owed stays owed behind it (the card
+    // made for it above may have asked it in its place)
+    if (reask.field !== 'figures') { delete f2.state.figures; if (state.kind === 'create_expense' && state.fig_owed) f2.state.fig_owed = state.fig_owed; }
+    // (round 17) the rate he restates answers the rate of a take-back's question: a total he then gives keeps his figures
+    // and that rate (round 10), never "Which IVA rate?" again
+    if (said !== null && f2.state.figures && f2.state.figures.back) { f2.state.figures = Object.assign({}, f2.state.figures); delete f2.state.figures.back; }
+    if (said !== null) { f2.state.rate_said = said; f2.proposal.rate_said = said; delete f2.state.rate_tap; }   // (round 21) said, not tapped
     return respond(f2.proposal, f2.state, usage);
   }
   const fin = finalize(parsed, startState, ctx, thread, { intent: intent.intent, tapped, document: hasPhoto, docId, depositAsk, ownStay });
@@ -955,7 +1000,7 @@ export default {
     const h = cors(env, req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     const url = new URL(req.url);
-    if (url.pathname === '/health') return json({ ok: true, v: 71, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
+    if (url.pathname === '/health') return json({ ok: true, v: 72, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
     if (req.method !== 'POST') return json({ error: 'Use POST' }, 405, h);
     if (!['/ai/chat', '/ai/intake', '/ai/transcribe'].includes(url.pathname)) return json({ error: 'Not found' }, 404, h);
     // fix 16: refuse other websites before anything else happens

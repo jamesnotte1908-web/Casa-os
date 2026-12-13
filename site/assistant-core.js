@@ -1,13 +1,13 @@
 // Casa OS — assistant core. ONE source: the Worker imports this file (bundled by Wrangler), the site and the tests import it too.
 // Pure functions only: no fetch, no DOM. Everything the model is told, and everything decided
 // deterministically about its answer, lives here.
-import { parseMoney as parseCents, moneyCandidates, wordAmounts } from './assistant/money.js';
+import { parseMoney as parseCents, moneyCandidates, wordAmounts, NUMBER_WORDS } from './assistant/money.js';
 import { isDate, nextOccurrence } from './assistant/dates.js';
 // names printed on documents against the guests of stays, and the lines of money on a stay: one source each, shared
 // with the new assistant (worker/src/documents.js) and with the stay sheet and Confirm (site/forms.js, site/chat.js)
 import { namesFit, linePoints, payeeIsGuest, sameName } from './assistant/names.js';
 import { openLineFor, paymentTwin, lineSource } from './assistant/payments.js';
-import { findInvoice } from './assistant/invoices.js';
+import { findInvoice, totalByHand, figuresTurn, figuresOf, figuresFor, figuresFit, heldOf, rateSaid, pctSaid, backSaid, rateFits, rateKept, rateBack } from './assistant/invoices.js';
 import { stayMoney } from './assistant/totals.js';
 
 export const CATEGORIES = ['garden','pool','gas','electricity','water','internet_tv','cleaning','laundry_linen','maintenance_repairs','appliances','pest_control','security_alarm','staff_wages','staff_social_security','chef_catering','concierge_services','transport_fuel','supplies_consumables','furniture_decor','insurance','property_tax_ibi','community_fees','licences_permits','professional_fees','agency_commission','bank_fees','marketing_photography','guest_refund','other'];
@@ -26,11 +26,11 @@ const tokens = s => fold(s).split(' ').filter(w => w && !STOP.has(w));
 // ---------- language ----------
 export const LANG = (l) => /fr/i.test(l || '') ? 'fr' : /es|span/i.test(l || '') ? 'es' : 'en';
 const STR = {
-  en: { how_much_arrived: 'How much arrived?', to_confirm: 'Here it is to confirm.', dep_which_in: 'Is the {n} € rent, or the security deposit?', dep_which_out: 'Is the {n} € an expense, or part of a security deposit given back?', dep_sum: 'Given back and kept do not add up to the {n} € held for this stay: check both.', dep_not_rent: 'A security deposit is not rent, so I have not recorded it as money received.', dep_not_expense: 'A security deposit given back is not an expense, so I have not recorded it as one.', dep_later: 'The app can follow security deposits once its database has been updated.', dep_when: 'Tell me when it arrives.', dep_mixed: 'A security deposit of {n} € was mentioned. It is not rent: check that this amount does not include it.', why_kept: 'Why was part of it kept?', how_much_kept: 'How much of it was kept?', dep_kept_or_back: 'Is the {n} € what was kept, or what was given back?', dep_opt_kept: 'Kept', dep_opt_back: 'Given back', dep_future_in: '{d} is still to come, and a security deposit counts only once it has arrived. On which day did it arrive?', dep_future_back: '{d} is still to come, and a security deposit counts as given back only once it has gone back. On which day was it given back?', dep_back_before_in: 'It cannot have gone back on {d}, before it arrived on {a}. On which day was it given back?', which_villa: 'Which villa?', which_villa_for: 'Which villa is this for?', when_arrive: 'When do they arrive?', when_leave: 'When do they leave?', who_staying: 'Who is staying?', friend_or_paying: 'Friends, or paying guests?', rent: 'What is the rent for the stay?', agency: 'Through an agency, or direct?', commission: 'What commission does {a} take?', how_much: 'How much was it?', who_paid: 'Who did you pay?', how_paid: 'How did you pay?', how_they_paid: 'How did they pay?', who_paid_you: 'Who paid you?', how_much_received: 'How much did you receive?', payment_for: 'What is it for?', channel: 'Email or WhatsApp?', to_email: 'What is their email address?', to_phone: 'What is their WhatsApp number?', message: 'What should it say?', what_todo: 'What needs doing?', when_done: 'When should it be done?', who_does: 'Who should do it?', which_stay: 'Which stay?', service: 'What service?', which_day: 'Which day?', event: 'What is the event?', request: 'What did they ask for?', who_about: 'Who is this about?', remember_what: 'What should I remember?', new_status: 'What is the new status?', source: 'Where did it come from?', unknown_villa: 'I do not know a villa called “{v}”. Which one do you mean?', villa_closed: '{v} is closed, so nothing new can go there. You can reopen it in Settings, Villas. Which villa is this for?', dates_reversed: 'Those dates are the wrong way round — the {a} to the {b}. What are the dates?', rent_implausible: '{n} € for one stay does not look right. What is the rent?', amount_implausible: '{n} € for one invoice does not look right. What is the total?', mk_rent: 'Rent', mk_security: 'Security deposit', mk_expense: 'An expense', mk_back: 'Security deposit given back', dup_invoice_doc: 'This invoice is already recorded: {v}, {n} €, {d}. Nothing new is filed.', cancel_none: 'No stay in the records is in the name “{n}”, so nothing is cancelled.', doc_booked: 'This booking is already recorded: {g} at {h}, {a} to {d}. Nothing new is filed. If something on it changed, tell me what.', doc_booked_year: '{g} already has a stay at {h} from {a} {y}. Is this the same stay, or a new booking?', doc_booked_same: 'Then nothing new is filed.', same_stay: 'Same stay', stay_change: 'This document has {g} from {a} to {d}; their stay in the records is {sa} to {sd}. Does it change that stay, or is it a new booking?', change_stay: 'Change that stay', new_booking: 'New booking', credit_note: 'This is a credit note of {n} € from {v}. Credit notes are not filed from a photo yet, so nothing is filed. To lower what you paid, change the original expense from {v}.', the_supplier: 'the supplier', iva_on_total: 'The IVA of {v} € is {p} % of {a} €, so {a} € is the base, not the total.', iva_sum: 'The base of {n} € and the IVA of {v} € make {x} €, not {a} €.', iva_total: 'Is the total {x} €?', commission_odd: 'A commission of {p} % cannot be right.', the_agency: 'the agency', stay_long: 'The dates read, {a} to {d}, make {n} nights.', which_guest: 'Which {n}?', new_guest: 'New guest', not_decided: 'Not decided', tomorrow: 'Tomorrow', next_sat: 'Next Saturday', nights7: '7 nights', nights10: '10 nights', nights14: '14 nights', paying: 'Paying guests', friends: 'Friends or family', direct: 'Direct', cash: 'Cash', transfer: 'Transfer', card: 'Card', deposit: 'Deposit', balance: 'Balance', tip: 'Tip', this_week: 'This week', no_date: 'No date', nobody: 'Nobody yet', arrival_day: 'Arrival day', chef: 'Private chef', transfer_svc: 'Airport transfer', boat: 'Boat', bday: 'Birthday dinner', dinner: 'Private dinner', boat_trip: 'Boat trip', deposit_paid: 'Deposit paid', checked_in: 'Checked in', checked_out: 'Checked out', airbnb: 'Airbnb', agency_src: 'Agency', shared: 'Shared', email: 'Email', whatsapp: 'WhatsApp',
+  en: { how_much_arrived: 'How much arrived?', to_confirm: 'Here it is to confirm.', dep_which_in: 'Is the {n} € rent, or the security deposit?', dep_which_out: 'Is the {n} € an expense, or part of a security deposit given back?', dep_sum: 'Given back and kept do not add up to the {n} € held for this stay: check both.', dep_not_rent: 'A security deposit is not rent, so I have not recorded it as money received.', dep_not_expense: 'A security deposit given back is not an expense, so I have not recorded it as one.', dep_later: 'The app can follow security deposits once its database has been updated.', dep_when: 'Tell me when it arrives.', dep_mixed: 'A security deposit of {n} € was mentioned. It is not rent: check that this amount does not include it.', why_kept: 'Why was part of it kept?', how_much_kept: 'How much of it was kept?', dep_kept_or_back: 'Is the {n} € what was kept, or what was given back?', dep_opt_kept: 'Kept', dep_opt_back: 'Given back', dep_future_in: '{d} is still to come, and a security deposit counts only once it has arrived. On which day did it arrive?', dep_future_back: '{d} is still to come, and a security deposit counts as given back only once it has gone back. On which day was it given back?', dep_back_before_in: 'It cannot have gone back on {d}, before it arrived on {a}. On which day was it given back?', which_villa: 'Which villa?', which_villa_for: 'Which villa is this for?', when_arrive: 'When do they arrive?', when_leave: 'When do they leave?', who_staying: 'Who is staying?', friend_or_paying: 'Friends, or paying guests?', rent: 'What is the rent for the stay?', agency: 'Through an agency, or direct?', commission: 'What commission does {a} take?', how_much: 'How much was it?', who_paid: 'Who did you pay?', how_paid: 'How did you pay?', how_they_paid: 'How did they pay?', who_paid_you: 'Who paid you?', how_much_received: 'How much did you receive?', payment_for: 'What is it for?', channel: 'Email or WhatsApp?', to_email: 'What is their email address?', to_phone: 'What is their WhatsApp number?', message: 'What should it say?', what_todo: 'What needs doing?', when_done: 'When should it be done?', who_does: 'Who should do it?', which_stay: 'Which stay?', service: 'What service?', which_day: 'Which day?', event: 'What is the event?', request: 'What did they ask for?', who_about: 'Who is this about?', remember_what: 'What should I remember?', new_status: 'What is the new status?', source: 'Where did it come from?', unknown_villa: 'I do not know a villa called “{v}”. Which one do you mean?', villa_closed: '{v} is closed, so nothing new can go there. You can reopen it in Settings, Villas. Which villa is this for?', dates_reversed: 'Those dates are the wrong way round — the {a} to the {b}. What are the dates?', rent_implausible: '{n} € for one stay does not look right. What is the rent?', amount_implausible: '{n} € for one invoice does not look right. What is the total?', mk_rent: 'Rent', mk_security: 'Security deposit', mk_expense: 'An expense', mk_back: 'Security deposit given back', dup_invoice_doc: 'This invoice is already recorded: {v}, {n} €, {d}. Nothing new is filed.', cancel_none: 'No stay in the records is in the name “{n}”, so nothing is cancelled.', doc_booked: 'This booking is already recorded: {g} at {h}, {a} to {d}. Nothing new is filed. If something on it changed, tell me what.', doc_booked_year: '{g} already has a stay at {h} from {a} {y}. Is this the same stay, or a new booking?', doc_booked_same: 'Then nothing new is filed.', same_stay: 'Same stay', stay_change: 'This document has {g} from {a} to {d}; their stay in the records is {sa} to {sd}. Does it change that stay, or is it a new booking?', change_stay: 'Change that stay', new_booking: 'New booking', credit_note: 'This is a credit note of {n} € from {v}. Credit notes are not filed from a photo yet, so nothing is filed. To lower what you paid, change the original expense from {v}.', the_supplier: 'the supplier', iva_on_total: 'The IVA of {v} € is {p} % of {a} €, so {a} € is the base, not the total.', iva_sum: 'The base of {n} € and the IVA of {v} € make {x} €, not {a} €.', iva_total: 'Is the total {x} €?', fig_q: 'Which base and IVA: {m}, or {r}?', fig_said: '{x} as you said', fig_doc: '{x} as on the invoice', fig_first: '{x} as in your first message', fig_none: 'none', fig_both: 'base {n} € and IVA {v} €', fig_net: 'base {n} € and no IVA', fig_vat: 'no base and IVA {v} €', fig_base: 'base {n} €', fig_iva: 'IVA {v} €', fig_nobase: 'no base', fig_noiva: 'no IVA', rate_q: 'Which IVA rate: {m}, or {r}?', rate_none: 'none', commission_odd: 'A commission of {p} % cannot be right.', the_agency: 'the agency', stay_long: 'The dates read, {a} to {d}, make {n} nights.', which_guest: 'Which {n}?', new_guest: 'New guest', not_decided: 'Not decided', tomorrow: 'Tomorrow', next_sat: 'Next Saturday', nights7: '7 nights', nights10: '10 nights', nights14: '14 nights', paying: 'Paying guests', friends: 'Friends or family', direct: 'Direct', cash: 'Cash', transfer: 'Transfer', card: 'Card', deposit: 'Deposit', balance: 'Balance', tip: 'Tip', this_week: 'This week', no_date: 'No date', nobody: 'Nobody yet', arrival_day: 'Arrival day', chef: 'Private chef', transfer_svc: 'Airport transfer', boat: 'Boat', bday: 'Birthday dinner', dinner: 'Private dinner', boat_trip: 'Boat trip', deposit_paid: 'Deposit paid', checked_in: 'Checked in', checked_out: 'Checked out', airbnb: 'Airbnb', agency_src: 'Agency', shared: 'Shared', email: 'Email', whatsapp: 'WhatsApp',
     small_open: 'I am here — the question above is still waiting for your answer.', small_idle: 'Ready when you are — a booking, a payment, a photo of a document or a job.', contact_none: 'No number or email on file for {n}. Add them in the guest profile (Operations → stay → Guest profile).', contact_who: 'Who do you mean?', number: 'number', email_w: 'email', left_blank: '{f} — left blank', usd: 'Amount is in {c} — not converted', iva_mismatch: 'Base + IVA does not equal the total on this document', dep_before_arr: 'Departure must come after arrival', outside_stay: 'Date is outside the stay ({a} → {b}) — check it', dup_booking: 'A stay for {g} at {h} on these dates already exists', dup_invoice: 'Invoice {n} from {v} is already filed', keep_nights: 'Departure moved to {d} to keep {n} nights', cat_unknown: 'Category was not one I know', villa_unknown: 'Villa not recognised', missing_flag: 'Some details are still missing — it will be flagged for review', date_unreadable: 'I could not read the date “{v}”.', inv_date: 'What date is on the invoice?', pay_date: 'On which day did the money arrive?', inv_date_future: '{d} is after today, and this is already paid. Which date is on it?', doc_pay_on_invoice: 'The document also speaks of money received ({s}). An invoice you paid is not proof of money received, so I made no card for it: tell me if it should be filed.', no_stay: 'No stay', today: 'Today', not_yet: 'Not yet', pay_no_match: 'No stay in the records is in the name “{n}”.', doc_other_name: 'The name printed, “{n}”, is not the name on that stay.', pay_pick_stay: 'Choose the stay under “Goes to” before Confirm.', pay_same_ask: 'The stay of {g} already has {n} € received on {d}, from the same payer with the same reference. Is this that payment, or another one?', pay_over_rent: 'Money received on this stay would come to {t} €, more than the rent of {r} €. Check the amount.', pay_over_net: 'Money received on this stay would come to {t} €, more than the {r} € left after the agency’s commission of {c} €. Check the amount: an agency pays out the rent less its commission.', pay_future: '{d} is after today, and money counts as received only once it has arrived. Has it arrived?', pay_future_flag: 'The date is after today: money counts as received only once it has arrived.', pay_not_yet: 'Then it is not money received yet, so nothing is filed. Send it again once it has arrived.', dir_ask: 'Did you pay {n}, or did they pay you?', dir_out: 'I paid them', dir_in: 'They paid me', pay_maybe: 'The stay of {g} already has {n} € received on {d}. Is this that payment, or another one?', inv_maybe: 'This looks like an invoice already recorded: {v}, {n} €, {d}. Is it the same one, or another?', same_one: 'The same one', another_pay: 'Another payment', another_inv: 'Another invoice', dup_same: 'Then nothing new is filed.', pay_twin: 'A {n} € payment on {d} is already on this stay. Is this a second one?' },
-  fr: { how_much_arrived: 'Combien est arrivé ?', to_confirm: 'Voici, à confirmer.', dep_which_in: 'Les {n} € sont-ils un loyer, ou la caution ?', dep_which_out: 'Les {n} € sont-ils une dépense, ou une partie de caution rendue ?', dep_sum: 'Rendu et gardé ne font pas les {n} € détenus pour ce séjour : vérifiez les deux.', dep_not_rent: 'Une caution n’est pas un loyer : je ne l’ai pas enregistrée comme argent reçu.', dep_not_expense: 'Une caution rendue n’est pas une dépense : je ne l’ai pas enregistrée comme telle.', dep_later: 'L’app pourra suivre les cautions une fois sa base de données mise à jour.', dep_when: 'Dites-le-moi quand elle arrive.', dep_mixed: 'Une caution de {n} € a été mentionnée. Ce n’est pas un loyer : vérifiez que ce montant ne l’inclut pas.', why_kept: 'Pourquoi une partie a-t-elle été gardée ?', how_much_kept: 'Combien a été gardé ?', dep_kept_or_back: 'Les {n} € sont-ils ce qui a été gardé, ou ce qui a été rendu ?', dep_opt_kept: 'Gardé', dep_opt_back: 'Rendu', dep_future_in: 'Le {d} est encore à venir : une caution ne compte qu’une fois arrivée. Quel jour est-elle arrivée ?', dep_future_back: 'Le {d} est encore à venir : une caution ne compte comme rendue qu’une fois rendue. Quel jour a-t-elle été rendue ?', dep_back_before_in: 'Elle ne peut pas avoir été rendue le {d}, avant son arrivée le {a}. Quel jour a-t-elle été rendue ?', which_villa: 'Quelle villa ?', which_villa_for: 'Pour quelle villa ?', when_arrive: 'Quand arrivent-ils ?', when_leave: 'Quand partent-ils ?', who_staying: 'Qui séjourne ?', friend_or_paying: 'Des amis, ou des clients payants ?', rent: 'Quel est le loyer du séjour ?', agency: 'Via une agence, ou en direct ?', commission: 'Quelle commission prend {a} ?', how_much: 'Combien ?', who_paid: 'Qui avez-vous payé ?', how_paid: 'Comment avez-vous payé ?', how_they_paid: 'Comment ont-ils payé ?', who_paid_you: 'Qui vous a payé ?', how_much_received: 'Combien avez-vous reçu ?', payment_for: 'Pour quoi ?', channel: 'E-mail ou WhatsApp ?', to_email: 'Quelle est son adresse e-mail ?', to_phone: 'Quel est son numéro WhatsApp ?', message: 'Que doit dire le message ?', what_todo: 'Que faut-il faire ?', when_done: 'Pour quand ?', who_does: 'Qui s’en occupe ?', which_stay: 'Quel séjour ?', service: 'Quel service ?', which_day: 'Quel jour ?', event: 'Quel événement ?', request: 'Qu’ont-ils demandé ?', who_about: 'De qui s’agit-il ?', remember_what: 'Que dois-je retenir ?', new_status: 'Quel est le nouveau statut ?', source: 'D’où vient la réservation ?', unknown_villa: 'Je ne connais pas de villa « {v} ». Laquelle ?', villa_closed: '{v} est fermée : rien de nouveau ne peut y aller. Vous pouvez la rouvrir dans Réglages, Villas. C’est pour quelle villa ?', dates_reversed: 'Les dates sont inversées — du {a} au {b}. Quelles sont les dates ?', rent_implausible: '{n} € pour un séjour semble faux. Quel est le loyer ?', amount_implausible: '{n} € pour une facture semble faux. Quel est le total ?', mk_rent: 'Loyer', mk_security: 'Caution', mk_expense: 'Une dépense', mk_back: 'Caution rendue', dup_invoice_doc: 'Cette facture figure déjà : {v}, {n} €, {d}. Rien de nouveau n’est classé.', cancel_none: 'Aucun séjour enregistré n’est au nom de « {n} » : rien n’est annulé.', doc_booked: 'Cette réservation figure déjà : {g} à {h}, du {a} au {d}. Rien de nouveau n’est classé. Si quelque chose a changé, dites-moi quoi.', doc_booked_year: '{g} a déjà un séjour à {h} à partir du {a} {y}. Est-ce le même séjour, ou une nouvelle réservation ?', doc_booked_same: 'Alors rien de nouveau n’est classé.', same_stay: 'Même séjour', stay_change: 'Ce document a {g} du {a} au {d} ; leur séjour enregistré va du {sa} au {sd}. Modifie-t-il ce séjour, ou est-ce une nouvelle réservation ?', change_stay: 'Modifier ce séjour', new_booking: 'Nouvelle réservation', credit_note: 'C’est un avoir de {n} € de {v}. Les avoirs ne sont pas encore classés depuis une photo : rien n’est classé. Pour baisser ce que vous avez payé, modifiez la dépense d’origine de {v}.', the_supplier: 'le fournisseur', iva_on_total: 'La TVA de {v} € fait {p} % de {a} € : {a} € est la base, pas le total.', iva_sum: 'La base de {n} € et la TVA de {v} € font {x} €, pas {a} €.', iva_total: 'Le total est-il de {x} € ?', commission_odd: 'Une commission de {p} % ne peut pas être juste.', the_agency: 'l’agence', stay_long: 'Les dates lues, du {a} au {d}, font {n} nuits.', which_guest: 'Quel {n} ?', new_guest: 'Nouveau client', not_decided: 'Pas décidé', tomorrow: 'Demain', next_sat: 'Samedi prochain', nights7: '7 nuits', nights10: '10 nuits', nights14: '14 nuits', paying: 'Clients payants', friends: 'Amis ou famille', direct: 'Direct', cash: 'Espèces', transfer: 'Virement', card: 'Carte', deposit: 'Acompte', balance: 'Solde', tip: 'Pourboire', this_week: 'Cette semaine', no_date: 'Sans date', nobody: 'Personne pour l’instant', arrival_day: 'Jour d’arrivée', chef: 'Chef privé', transfer_svc: 'Transfert aéroport', boat: 'Bateau', bday: 'Dîner d’anniversaire', dinner: 'Dîner privé', boat_trip: 'Sortie en bateau', deposit_paid: 'Acompte reçu', checked_in: 'Arrivé', checked_out: 'Parti', airbnb: 'Airbnb', agency_src: 'Agence', shared: 'Partagé', email: 'E-mail', whatsapp: 'WhatsApp',
+  fr: { how_much_arrived: 'Combien est arrivé ?', to_confirm: 'Voici, à confirmer.', dep_which_in: 'Les {n} € sont-ils un loyer, ou la caution ?', dep_which_out: 'Les {n} € sont-ils une dépense, ou une partie de caution rendue ?', dep_sum: 'Rendu et gardé ne font pas les {n} € détenus pour ce séjour : vérifiez les deux.', dep_not_rent: 'Une caution n’est pas un loyer : je ne l’ai pas enregistrée comme argent reçu.', dep_not_expense: 'Une caution rendue n’est pas une dépense : je ne l’ai pas enregistrée comme telle.', dep_later: 'L’app pourra suivre les cautions une fois sa base de données mise à jour.', dep_when: 'Dites-le-moi quand elle arrive.', dep_mixed: 'Une caution de {n} € a été mentionnée. Ce n’est pas un loyer : vérifiez que ce montant ne l’inclut pas.', why_kept: 'Pourquoi une partie a-t-elle été gardée ?', how_much_kept: 'Combien a été gardé ?', dep_kept_or_back: 'Les {n} € sont-ils ce qui a été gardé, ou ce qui a été rendu ?', dep_opt_kept: 'Gardé', dep_opt_back: 'Rendu', dep_future_in: 'Le {d} est encore à venir : une caution ne compte qu’une fois arrivée. Quel jour est-elle arrivée ?', dep_future_back: 'Le {d} est encore à venir : une caution ne compte comme rendue qu’une fois rendue. Quel jour a-t-elle été rendue ?', dep_back_before_in: 'Elle ne peut pas avoir été rendue le {d}, avant son arrivée le {a}. Quel jour a-t-elle été rendue ?', which_villa: 'Quelle villa ?', which_villa_for: 'Pour quelle villa ?', when_arrive: 'Quand arrivent-ils ?', when_leave: 'Quand partent-ils ?', who_staying: 'Qui séjourne ?', friend_or_paying: 'Des amis, ou des clients payants ?', rent: 'Quel est le loyer du séjour ?', agency: 'Via une agence, ou en direct ?', commission: 'Quelle commission prend {a} ?', how_much: 'Combien ?', who_paid: 'Qui avez-vous payé ?', how_paid: 'Comment avez-vous payé ?', how_they_paid: 'Comment ont-ils payé ?', who_paid_you: 'Qui vous a payé ?', how_much_received: 'Combien avez-vous reçu ?', payment_for: 'Pour quoi ?', channel: 'E-mail ou WhatsApp ?', to_email: 'Quelle est son adresse e-mail ?', to_phone: 'Quel est son numéro WhatsApp ?', message: 'Que doit dire le message ?', what_todo: 'Que faut-il faire ?', when_done: 'Pour quand ?', who_does: 'Qui s’en occupe ?', which_stay: 'Quel séjour ?', service: 'Quel service ?', which_day: 'Quel jour ?', event: 'Quel événement ?', request: 'Qu’ont-ils demandé ?', who_about: 'De qui s’agit-il ?', remember_what: 'Que dois-je retenir ?', new_status: 'Quel est le nouveau statut ?', source: 'D’où vient la réservation ?', unknown_villa: 'Je ne connais pas de villa « {v} ». Laquelle ?', villa_closed: '{v} est fermée : rien de nouveau ne peut y aller. Vous pouvez la rouvrir dans Réglages, Villas. C’est pour quelle villa ?', dates_reversed: 'Les dates sont inversées — du {a} au {b}. Quelles sont les dates ?', rent_implausible: '{n} € pour un séjour semble faux. Quel est le loyer ?', amount_implausible: '{n} € pour une facture semble faux. Quel est le total ?', mk_rent: 'Loyer', mk_security: 'Caution', mk_expense: 'Une dépense', mk_back: 'Caution rendue', dup_invoice_doc: 'Cette facture figure déjà : {v}, {n} €, {d}. Rien de nouveau n’est classé.', cancel_none: 'Aucun séjour enregistré n’est au nom de « {n} » : rien n’est annulé.', doc_booked: 'Cette réservation figure déjà : {g} à {h}, du {a} au {d}. Rien de nouveau n’est classé. Si quelque chose a changé, dites-moi quoi.', doc_booked_year: '{g} a déjà un séjour à {h} à partir du {a} {y}. Est-ce le même séjour, ou une nouvelle réservation ?', doc_booked_same: 'Alors rien de nouveau n’est classé.', same_stay: 'Même séjour', stay_change: 'Ce document a {g} du {a} au {d} ; leur séjour enregistré va du {sa} au {sd}. Modifie-t-il ce séjour, ou est-ce une nouvelle réservation ?', change_stay: 'Modifier ce séjour', new_booking: 'Nouvelle réservation', credit_note: 'C’est un avoir de {n} € de {v}. Les avoirs ne sont pas encore classés depuis une photo : rien n’est classé. Pour baisser ce que vous avez payé, modifiez la dépense d’origine de {v}.', the_supplier: 'le fournisseur', iva_on_total: 'La TVA de {v} € fait {p} % de {a} € : {a} € est la base, pas le total.', iva_sum: 'La base de {n} € et la TVA de {v} € font {x} €, pas {a} €.', iva_total: 'Le total est-il de {x} € ?', fig_q: 'Quelle base et quelle TVA : {m}, ou {r} ?', fig_said: '{x} comme vous l’avez dit', fig_doc: '{x} comme sur la facture', fig_first: '{x} comme dans votre premier message', fig_none: 'aucune', fig_both: 'base {n} € et TVA {v} €', fig_net: 'base {n} € sans TVA', fig_vat: 'pas de base et TVA {v} €', fig_base: 'base {n} €', fig_iva: 'TVA {v} €', fig_nobase: 'pas de base', fig_noiva: 'pas de TVA', rate_q: 'Quel taux de TVA : {m}, ou {r} ?', rate_none: 'aucun', commission_odd: 'Une commission de {p} % ne peut pas être juste.', the_agency: 'l’agence', stay_long: 'Les dates lues, du {a} au {d}, font {n} nuits.', which_guest: 'Quel {n} ?', new_guest: 'Nouveau client', not_decided: 'Pas décidé', tomorrow: 'Demain', next_sat: 'Samedi prochain', nights7: '7 nuits', nights10: '10 nuits', nights14: '14 nuits', paying: 'Clients payants', friends: 'Amis ou famille', direct: 'Direct', cash: 'Espèces', transfer: 'Virement', card: 'Carte', deposit: 'Acompte', balance: 'Solde', tip: 'Pourboire', this_week: 'Cette semaine', no_date: 'Sans date', nobody: 'Personne pour l’instant', arrival_day: 'Jour d’arrivée', chef: 'Chef privé', transfer_svc: 'Transfert aéroport', boat: 'Bateau', bday: 'Dîner d’anniversaire', dinner: 'Dîner privé', boat_trip: 'Sortie en bateau', deposit_paid: 'Acompte reçu', checked_in: 'Arrivé', checked_out: 'Parti', airbnb: 'Airbnb', agency_src: 'Agence', shared: 'Partagé', email: 'E-mail', whatsapp: 'WhatsApp',
     small_open: 'Je suis là — la question ci-dessus attend toujours votre réponse.', small_idle: 'Prêt quand vous voulez — une réservation, un paiement, la photo d’un document ou une tâche.', contact_none: 'Ni numéro ni e-mail pour {n}. Ajoutez-les dans sa fiche (Opérations → séjour → Fiche client).', contact_who: 'De qui parlez-vous ?', number: 'numéro', email_w: 'e-mail', left_blank: '{f} — non renseigné', usd: 'Montant en {c} — non converti', iva_mismatch: 'Base + IVA ne fait pas le total de ce document', dep_before_arr: 'Le départ doit suivre l’arrivée', outside_stay: 'Date hors séjour ({a} → {b}) — à vérifier', dup_booking: 'Un séjour pour {g} à {h} à ces dates existe déjà', dup_invoice: 'La facture {n} de {v} est déjà enregistrée', keep_nights: 'Départ déplacé au {d} pour garder {n} nuits', cat_unknown: 'Catégorie inconnue', villa_unknown: 'Villa non reconnue', missing_flag: 'Des détails manquent — sera marqué à vérifier', date_unreadable: 'Je n’ai pas pu lire la date « {v} ».', inv_date: 'Quelle date figure sur la facture ?', pay_date: 'Quel jour l’argent est-il arrivé ?', inv_date_future: 'Le {d} est après aujourd’hui, et c’est déjà payé. Quelle date y figure ?', doc_pay_on_invoice: 'Le document parle aussi d’argent reçu ({s}). Une facture que vous avez payée ne prouve pas un encaissement : je n’ai pas fait de carte. Dites-moi s’il faut l’enregistrer.', no_stay: 'Aucun séjour', today: 'Aujourd’hui', not_yet: 'Pas encore', pay_no_match: 'Aucun séjour enregistré n’est au nom de « {n} ».', doc_other_name: 'Le nom imprimé, « {n} », n’est pas celui de ce séjour.', pay_pick_stay: 'Choisissez le séjour sous « Pour » avant de confirmer.', pay_same_ask: 'Le séjour de {g} a déjà {n} € reçus le {d}, du même payeur avec la même référence. Est-ce ce paiement, ou un autre ?', pay_over_rent: 'L’argent reçu sur ce séjour ferait {t} €, plus que le loyer de {r} €. Vérifiez le montant.', pay_over_net: 'L’argent reçu sur ce séjour ferait {t} €, plus que les {r} € qui restent après la commission de l’agence de {c} €. Vérifiez le montant : une agence verse le loyer moins sa commission.', pay_future: 'Le {d} est après aujourd’hui : l’argent ne compte comme reçu qu’une fois arrivé. Est-il arrivé ?', pay_future_flag: 'La date est après aujourd’hui : l’argent ne compte comme reçu qu’une fois arrivé.', pay_not_yet: 'Ce n’est donc pas encore de l’argent reçu : rien n’est classé. Renvoyez-le quand il sera arrivé.', dir_ask: 'Avez-vous payé {n}, ou vous ont-ils payé ?', dir_out: 'Je les ai payés', dir_in: 'Ils m’ont payé', pay_maybe: 'Le séjour de {g} a déjà {n} € reçus le {d}. Est-ce ce paiement, ou un autre ?', inv_maybe: 'Cela ressemble à une facture déjà enregistrée : {v}, {n} €, {d}. Est-ce la même, ou une autre ?', same_one: 'La même', another_pay: 'Un autre paiement', another_inv: 'Une autre facture', dup_same: 'Alors rien de nouveau n’est classé.', pay_twin: 'Un paiement de {n} € du {d} figure déjà sur ce séjour. Est-ce un deuxième ?' },
-  es: { how_much_arrived: '¿Cuánto llegó?', to_confirm: 'Aquí está, para confirmar.', dep_which_in: '¿Los {n} € son alquiler, o la fianza?', dep_which_out: '¿Los {n} € son un gasto, o parte de una fianza devuelta?', dep_sum: 'Lo devuelto y lo retenido no suman los {n} € de esta estancia: revisa ambos.', dep_not_rent: 'Una fianza no es alquiler: no la he anotado como dinero recibido.', dep_not_expense: 'Una fianza devuelta no es un gasto: no la he anotado como gasto.', dep_later: 'La app podrá seguir las fianzas cuando se actualice su base de datos.', dep_when: 'Avísame cuando llegue.', dep_mixed: 'Se ha mencionado una fianza de {n} €. No es alquiler: comprueba que este importe no la incluye.', why_kept: '¿Por qué se quedó una parte?', how_much_kept: '¿Cuánto se quedó?', dep_kept_or_back: '¿Los {n} € son lo que se retuvo, o lo que se devolvió?', dep_opt_kept: 'Retenido', dep_opt_back: 'Devuelto', dep_future_in: 'El {d} todavía no ha llegado: una fianza cuenta solo cuando ha llegado. ¿Qué día llegó?', dep_future_back: 'El {d} todavía no ha llegado: una fianza cuenta como devuelta solo cuando se ha devuelto. ¿Qué día se devolvió?', dep_back_before_in: 'No puede haberse devuelto el {d}, antes de llegar el {a}. ¿Qué día se devolvió?', which_villa: '¿Qué villa?', which_villa_for: '¿Para qué villa?', when_arrive: '¿Cuándo llegan?', when_leave: '¿Cuándo se van?', who_staying: '¿Quién se aloja?', friend_or_paying: '¿Amigos o huéspedes que pagan?', rent: '¿Cuál es el alquiler de la estancia?', agency: '¿Por agencia o directo?', commission: '¿Qué comisión cobra {a}?', how_much: '¿Cuánto fue?', who_paid: '¿A quién pagaste?', how_paid: '¿Cómo pagaste?', how_they_paid: '¿Cómo pagaron?', who_paid_you: '¿Quién te pagó?', how_much_received: '¿Cuánto recibiste?', payment_for: '¿Para qué es?', channel: '¿Email o WhatsApp?', to_email: '¿Cuál es su correo?', to_phone: '¿Cuál es su número de WhatsApp?', message: '¿Qué debe decir?', what_todo: '¿Qué hay que hacer?', when_done: '¿Para cuándo?', who_does: '¿Quién lo hace?', which_stay: '¿Qué estancia?', service: '¿Qué servicio?', which_day: '¿Qué día?', event: '¿Qué evento es?', request: '¿Qué han pedido?', who_about: '¿De quién se trata?', remember_what: '¿Qué debo recordar?', new_status: '¿Cuál es el nuevo estado?', source: '¿De dónde viene la reserva?', unknown_villa: 'No conozco una villa llamada «{v}». ¿Cuál es?', villa_closed: '{v} está cerrada: no se puede añadir nada nuevo allí. Puedes reabrirla en Ajustes, Villas. ¿Para qué villa es?', dates_reversed: 'Las fechas están al revés — del {a} al {b}. ¿Qué fechas son?', rent_implausible: '{n} € por una estancia no parece correcto. ¿Cuál es el alquiler?', amount_implausible: '{n} € por una factura no parece correcto. ¿Cuál es el total?', mk_rent: 'Alquiler', mk_security: 'Fianza', mk_expense: 'Un gasto', mk_back: 'Fianza devuelta', dup_invoice_doc: 'Esta factura ya figura: {v}, {n} €, {d}. No se archiva nada nuevo.', cancel_none: 'Ninguna estancia registrada está a nombre de «{n}»: no se cancela nada.', doc_booked: 'Esta reserva ya figura: {g} en {h}, del {a} al {d}. No se archiva nada nuevo. Si algo ha cambiado, dime qué.', doc_booked_year: '{g} ya tiene una estancia en {h} desde el {a} de {y}. ¿Es la misma estancia, o una reserva nueva?', doc_booked_same: 'Entonces no se archiva nada nuevo.', same_stay: 'Misma estancia', stay_change: 'Este documento tiene a {g} del {a} al {d}; su estancia registrada es del {sa} al {sd}. ¿Cambia esa estancia, o es una reserva nueva?', change_stay: 'Cambiar esa estancia', new_booking: 'Reserva nueva', credit_note: 'Es una factura de abono de {n} € de {v}. Los abonos aún no se archivan desde una foto, así que no se archiva nada. Para bajar lo que pagaste, cambia el gasto original de {v}.', the_supplier: 'el proveedor', iva_on_total: 'El IVA de {v} € es el {p} % de {a} €: {a} € es la base, no el total.', iva_sum: 'La base de {n} € y el IVA de {v} € suman {x} €, no {a} €.', iva_total: '¿El total es {x} €?', commission_odd: 'Una comisión del {p} % no puede ser correcta.', the_agency: 'la agencia', stay_long: 'Las fechas leídas, del {a} al {d}, son {n} noches.', which_guest: '¿Qué {n}?', new_guest: 'Huésped nuevo', not_decided: 'Sin decidir', tomorrow: 'Mañana', next_sat: 'Próximo sábado', nights7: '7 noches', nights10: '10 noches', nights14: '14 noches', paying: 'Huéspedes que pagan', friends: 'Amigos o familia', direct: 'Directo', cash: 'Efectivo', transfer: 'Transferencia', card: 'Tarjeta', deposit: 'Depósito', balance: 'Resto', tip: 'Propina', this_week: 'Esta semana', no_date: 'Sin fecha', nobody: 'Nadie aún', arrival_day: 'Día de llegada', chef: 'Chef privado', transfer_svc: 'Traslado aeropuerto', boat: 'Barco', bday: 'Cena de cumpleaños', dinner: 'Cena privada', boat_trip: 'Paseo en barco', deposit_paid: 'Depósito pagado', checked_in: 'Llegó', checked_out: 'Salió', airbnb: 'Airbnb', agency_src: 'Agencia', shared: 'Compartido', email: 'Email', whatsapp: 'WhatsApp',
+  es: { how_much_arrived: '¿Cuánto llegó?', to_confirm: 'Aquí está, para confirmar.', dep_which_in: '¿Los {n} € son alquiler, o la fianza?', dep_which_out: '¿Los {n} € son un gasto, o parte de una fianza devuelta?', dep_sum: 'Lo devuelto y lo retenido no suman los {n} € de esta estancia: revisa ambos.', dep_not_rent: 'Una fianza no es alquiler: no la he anotado como dinero recibido.', dep_not_expense: 'Una fianza devuelta no es un gasto: no la he anotado como gasto.', dep_later: 'La app podrá seguir las fianzas cuando se actualice su base de datos.', dep_when: 'Avísame cuando llegue.', dep_mixed: 'Se ha mencionado una fianza de {n} €. No es alquiler: comprueba que este importe no la incluye.', why_kept: '¿Por qué se quedó una parte?', how_much_kept: '¿Cuánto se quedó?', dep_kept_or_back: '¿Los {n} € son lo que se retuvo, o lo que se devolvió?', dep_opt_kept: 'Retenido', dep_opt_back: 'Devuelto', dep_future_in: 'El {d} todavía no ha llegado: una fianza cuenta solo cuando ha llegado. ¿Qué día llegó?', dep_future_back: 'El {d} todavía no ha llegado: una fianza cuenta como devuelta solo cuando se ha devuelto. ¿Qué día se devolvió?', dep_back_before_in: 'No puede haberse devuelto el {d}, antes de llegar el {a}. ¿Qué día se devolvió?', which_villa: '¿Qué villa?', which_villa_for: '¿Para qué villa?', when_arrive: '¿Cuándo llegan?', when_leave: '¿Cuándo se van?', who_staying: '¿Quién se aloja?', friend_or_paying: '¿Amigos o huéspedes que pagan?', rent: '¿Cuál es el alquiler de la estancia?', agency: '¿Por agencia o directo?', commission: '¿Qué comisión cobra {a}?', how_much: '¿Cuánto fue?', who_paid: '¿A quién pagaste?', how_paid: '¿Cómo pagaste?', how_they_paid: '¿Cómo pagaron?', who_paid_you: '¿Quién te pagó?', how_much_received: '¿Cuánto recibiste?', payment_for: '¿Para qué es?', channel: '¿Email o WhatsApp?', to_email: '¿Cuál es su correo?', to_phone: '¿Cuál es su número de WhatsApp?', message: '¿Qué debe decir?', what_todo: '¿Qué hay que hacer?', when_done: '¿Para cuándo?', who_does: '¿Quién lo hace?', which_stay: '¿Qué estancia?', service: '¿Qué servicio?', which_day: '¿Qué día?', event: '¿Qué evento es?', request: '¿Qué han pedido?', who_about: '¿De quién se trata?', remember_what: '¿Qué debo recordar?', new_status: '¿Cuál es el nuevo estado?', source: '¿De dónde viene la reserva?', unknown_villa: 'No conozco una villa llamada «{v}». ¿Cuál es?', villa_closed: '{v} está cerrada: no se puede añadir nada nuevo allí. Puedes reabrirla en Ajustes, Villas. ¿Para qué villa es?', dates_reversed: 'Las fechas están al revés — del {a} al {b}. ¿Qué fechas son?', rent_implausible: '{n} € por una estancia no parece correcto. ¿Cuál es el alquiler?', amount_implausible: '{n} € por una factura no parece correcto. ¿Cuál es el total?', mk_rent: 'Alquiler', mk_security: 'Fianza', mk_expense: 'Un gasto', mk_back: 'Fianza devuelta', dup_invoice_doc: 'Esta factura ya figura: {v}, {n} €, {d}. No se archiva nada nuevo.', cancel_none: 'Ninguna estancia registrada está a nombre de «{n}»: no se cancela nada.', doc_booked: 'Esta reserva ya figura: {g} en {h}, del {a} al {d}. No se archiva nada nuevo. Si algo ha cambiado, dime qué.', doc_booked_year: '{g} ya tiene una estancia en {h} desde el {a} de {y}. ¿Es la misma estancia, o una reserva nueva?', doc_booked_same: 'Entonces no se archiva nada nuevo.', same_stay: 'Misma estancia', stay_change: 'Este documento tiene a {g} del {a} al {d}; su estancia registrada es del {sa} al {sd}. ¿Cambia esa estancia, o es una reserva nueva?', change_stay: 'Cambiar esa estancia', new_booking: 'Reserva nueva', credit_note: 'Es una factura de abono de {n} € de {v}. Los abonos aún no se archivan desde una foto, así que no se archiva nada. Para bajar lo que pagaste, cambia el gasto original de {v}.', the_supplier: 'el proveedor', iva_on_total: 'El IVA de {v} € es el {p} % de {a} €: {a} € es la base, no el total.', iva_sum: 'La base de {n} € y el IVA de {v} € suman {x} €, no {a} €.', iva_total: '¿El total es {x} €?', fig_q: '¿Qué base e IVA: {m}, o {r}?', fig_said: '{x} como dijiste', fig_doc: '{x} como en la factura', fig_first: '{x} como en tu primer mensaje', fig_none: 'ninguno', fig_both: 'base {n} € e IVA {v} €', fig_net: 'base {n} € sin IVA', fig_vat: 'sin base e IVA {v} €', fig_base: 'base {n} €', fig_iva: 'IVA {v} €', fig_nobase: 'sin base', fig_noiva: 'sin IVA', rate_q: '¿Qué tipo de IVA: {m}, o {r}?', rate_none: 'ninguno', commission_odd: 'Una comisión del {p} % no puede ser correcta.', the_agency: 'la agencia', stay_long: 'Las fechas leídas, del {a} al {d}, son {n} noches.', which_guest: '¿Qué {n}?', new_guest: 'Huésped nuevo', not_decided: 'Sin decidir', tomorrow: 'Mañana', next_sat: 'Próximo sábado', nights7: '7 noches', nights10: '10 noches', nights14: '14 noches', paying: 'Huéspedes que pagan', friends: 'Amigos o familia', direct: 'Directo', cash: 'Efectivo', transfer: 'Transferencia', card: 'Tarjeta', deposit: 'Depósito', balance: 'Resto', tip: 'Propina', this_week: 'Esta semana', no_date: 'Sin fecha', nobody: 'Nadie aún', arrival_day: 'Día de llegada', chef: 'Chef privado', transfer_svc: 'Traslado aeropuerto', boat: 'Barco', bday: 'Cena de cumpleaños', dinner: 'Cena privada', boat_trip: 'Paseo en barco', deposit_paid: 'Depósito pagado', checked_in: 'Llegó', checked_out: 'Salió', airbnb: 'Airbnb', agency_src: 'Agencia', shared: 'Compartido', email: 'Email', whatsapp: 'WhatsApp',
     small_open: 'Aquí estoy — la pregunta de arriba sigue esperando tu respuesta.', small_idle: 'Cuando quieras — una reserva, un pago, la foto de un documento o una tarea.', contact_none: 'No tengo número ni correo de {n}. Añádelos en su ficha (Operaciones → estancia → Ficha del huésped).', contact_who: '¿De quién hablas?', number: 'número', email_w: 'correo', left_blank: '{f} — sin rellenar', usd: 'Importe en {c} — sin convertir', iva_mismatch: 'Base + IVA no cuadra con el total del documento', dep_before_arr: 'La salida debe ser después de la llegada', outside_stay: 'Fecha fuera de la estancia ({a} → {b}) — revísala', dup_booking: 'Ya existe una estancia de {g} en {h} en esas fechas', dup_invoice: 'La factura {n} de {v} ya está registrada', keep_nights: 'Salida movida al {d} para mantener {n} noches', cat_unknown: 'Categoría desconocida', villa_unknown: 'Villa no reconocida', missing_flag: 'Faltan detalles — se marcará para revisar', date_unreadable: 'No he podido leer la fecha «{v}».', inv_date: '¿Qué fecha tiene la factura?', pay_date: '¿Qué día llegó el dinero?', inv_date_future: 'El {d} es posterior a hoy, y ya está pagada. ¿Qué fecha tiene?', doc_pay_on_invoice: 'El documento también habla de dinero recibido ({s}). Una factura que pagaste no prueba un cobro, así que no he hecho tarjeta: dime si hay que anotarlo.', no_stay: 'Ninguna estancia', today: 'Hoy', not_yet: 'Todavía no', pay_no_match: 'Ninguna estancia registrada está a nombre de «{n}».', doc_other_name: 'El nombre impreso, «{n}», no es el de esa estancia.', pay_pick_stay: 'Elige la estancia en «Para» antes de confirmar.', pay_same_ask: 'La estancia de {g} ya tiene {n} € recibidos el {d}, del mismo ordenante con la misma referencia. ¿Es ese pago, u otro?', pay_over_rent: 'El dinero recibido en esta estancia sumaría {t} €, más que el alquiler de {r} €. Revisa el importe.', pay_over_net: 'El dinero recibido en esta estancia sumaría {t} €, más que los {r} € que quedan tras la comisión de la agencia de {c} €. Revisa el importe: una agencia paga el alquiler menos su comisión.', pay_future: 'El {d} es posterior a hoy, y el dinero cuenta como recibido solo cuando ha llegado. ¿Ha llegado?', pay_future_flag: 'La fecha es posterior a hoy: el dinero cuenta como recibido solo cuando ha llegado.', pay_not_yet: 'Entonces todavía no es dinero recibido, así que no se anota nada. Vuelve a enviarlo cuando haya llegado.', dir_ask: '¿Pagaste tú a {n}, o te pagaron ellos?', dir_out: 'Les pagué yo', dir_in: 'Me pagaron ellos', pay_maybe: 'La estancia de {g} ya tiene {n} € recibidos el {d}. ¿Es ese pago, u otro?', inv_maybe: 'Parece una factura ya registrada: {v}, {n} €, {d}. ¿Es la misma, u otra?', same_one: 'La misma', another_pay: 'Otro pago', another_inv: 'Otra factura', dup_same: 'Entonces no se archiva nada nuevo.', pay_twin: 'Ya hay un pago de {n} € del {d} en esta estancia. ¿Es un segundo pago?' }
 };
 // a day as he says it ("27 July", "27 juillet", "27 de julio"), for a question; the ISO date if the runtime cannot
@@ -250,6 +250,9 @@ export function parseAnswer(field, raw, ctx) {
     // "No stay": money received that belongs to no stay (only he says so). An answer that names no stay goes to the model.
     case 'booking_id': { if (/^__new:[\w-]{1,64}$/.test(v)) return { newStay: v.slice(6) }; if (v === '__no_stay' || /^(no stay|none of them|not for a stay|no booking|aucun sejour|pas de sejour|ninguna estancia|sin estancia|ninguna)$/.test(l)) return { noStay: true }; const r = resolve(v, 'stay', ctx); if (r.id) return r.id; if (/new guest|nouveau client|huesped nuevo/.test(l)) return { newGuest: true }; return r.candidates.length > 1 ? { ask: r.candidates } : undefined; }
     case 'money_kind': return v === '__rent' || /^(rent|the rent|rent payment|alquiler|el alquiler|loyer|le loyer|miete|die miete|huur|de huur)$/.test(l) ? 'rent' : v === '__security' || /^(security deposit|the security deposit|deposit|fianza|la fianza|caution|la caution|garantia|kaution|die kaution|borg|de borg|waarborg)$/.test(l) ? 'security' : v === '__expense' || /^(expense|an expense|gasto|un gasto|depense|une depense)$/.test(l) ? 'expense' : v === '__deposit_back' || /^(deposit back|security deposit given back|given back|fianza devuelta|caution rendue)$/.test(l) ? 'back' : undefined;
+    // "Which base and IVA: ... as you said, or ... as on the invoice?" (4/24, round 9): his own or those as read; figures he
+    // types are matched to the two choices by figuresPicked (interpret)
+    case 'figures': return v === '__mine' || /^(mine|my figures|my numbers|mine please|as i said|what i said|the new ones?|las mias|los mios|mis cifras|como dije|lo que dije|les miennes|mes chiffres|comme j ai dit|ce que j ai dit)$/.test(l) ? 'mine' : v === '__read' || /^(printed|as printed|the printed ones?|the invoice|invoice|as on the invoice|the invoice ones?|the original|original|as read|first message|my first message|la factura|factura|como en la factura|las de la factura|impreso|lo impreso|la facture|facture|comme sur la facture|celles de la facture|mon premier message|mi primer mensaje)$/.test(l) ? 'read' : undefined;
     case 'same_stay': return v === '__same' || /^(same|the same|same stay|the same stay|yes|already|meme|meme sejour|le meme|misma|la misma|misma estancia)$/.test(l) ? 'same' : v === '__new_stay' || /^(new|new booking|a new booking|new stay|nouvelle|nouvelle reservation|nueva|reserva nueva|nueva reserva)$/.test(l) ? 'new' : undefined;
     case 'stay_change': return v === '__change' || /^(change|change it|change that stay|modify|move it|the same stay|modifier|modifier ce sejour|cambiar|cambiar esa estancia|cambiala)$/.test(l) ? 'change' : v === '__new_stay' || /^(new|new booking|a new booking|new stay|nouvelle|nouvelle reservation|nueva|reserva nueva|nueva reserva)$/.test(l) ? 'new' : undefined;
     case 'dup_check': return v === '__same' || /^(same|the same|same one|the same one|that one|that payment|that invoice|yes|already|la meme|le meme|meme|ce paiement|celle la|la misma|el mismo|mismo|misma|ese pago|esa)$/.test(l) ? 'same' : v === '__another' || /^(another|another one|another payment|another invoice|other|a new one|new|different|un autre|une autre|autre|un autre paiement|une autre facture|nouveau|nouvelle|otro|otra|otro pago|otra factura|nuevo|nueva|distinto|distinta)$/.test(l) ? 'another' : undefined;
@@ -512,6 +515,15 @@ export function interpret(state, userText, tapped, ctx) {
     if (ns && typeof ns === 'object' && ns.noStay) return { intent: 'answer', field: 'booking_id', value: userText.trim() };
     const p = m.length > 1 ? parseAnswer('booking_id', userText.trim(), ctx) : undefined;
     return p && typeof p === 'object' && p.ask ? { intent: 'answer', field: 'booking_id', value: userText.trim() } : { intent: 'model', newMessage: true };
+  }
+  // (4/24, round 9) "Which base and IVA?": a short reply that names one of the two (its words, or its figures alone)
+  if (state.mode === 'gathering' && state.field === 'figures' && state.kind === 'create_expense') {
+    const w = l.split(' ').filter(Boolean).length, said = parseAnswer('figures', userText.trim(), ctx);
+    if (typeof said === 'string' && w <= 6) return { intent: 'answer', field: 'figures', value: said === 'mine' ? '__mine' : '__read' };
+    if (said && typeof said === 'object' && said.skip && w <= 3) return { intent: 'answer', field: 'figures', value: userText.trim() };
+    const pk = w <= 8 ? figuresPicked(userText, state) : null;
+    if (pk) return { intent: 'answer', field: 'figures', value: pk === 'mine' ? '__mine' : '__read' };
+    return { intent: 'model' };
   }
   // his typed answer to "Which villa is this for?" while a villa is closed (round 5 of fix 19): read only when it is an open
   // villa's name and nothing else (openAnswered: "not Jondal" is never Jondal); a closed villa's name alone is told it is
@@ -965,6 +977,39 @@ const NOT_YET_RE = /\b(?:will|ll|going to|next week|next month|tomorrow|later|co
 const INCL_RE = /\b(?:including|included|incl|inclusive|with|plus|con|incluid[ao]s?|incluye|dont|compris|inklusive|inkl|einschliesslich|mit|inclusief|compreso)\b/;
 const clausesOf = text => String(text || '').split(/[.;:!?\n]+(?!\d)|,\s+|\s+(?:and|y|et|und|but|pero|mais|aber|plus)\s+/i).map(x => x.trim()).filter(Boolean);
 const centsIn = part => { const out = new Set(moneyCandidates(part)); for (const e of wordAmounts(part)) out.add(e * 100); return out; };
+// (4/24, rounds 10-11) the amounts in his words that can be a base or an IVA he gives: never a percentage ("the IVA
+// rate is 21%", "IVA al 21 por ciento", "21 pct"), an ordinal ("paid on the 21st", "el 21º") or a date ("21/11",
+// "21-11-2026", "21.11.2026", "21 de noviembre", "November 21"). Only forms that cannot be an amount: round 10 also took
+// "the 22", "op 22", "dice 22" (a month's first letters), "maar" and "may" for days and months, and his base and IVA were
+// lost (checks of round 10). A figure as read that the model gives back goes to the question even when his words carry
+// it (assistant/invoices.js figuresTurn), so a day or a count this lets through ("21 days late") is never taken for it.
+const MONTH_W = '(?:january|february|march|april|june|july|august|september|october|november|december|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|januar|februar|marz|maerz|juni|juli|oktober|dezember|januari|februari|maart|mei|augustus)';
+const NOT_AMOUNT_RE = new RegExp([
+  '\\d+(?:[.,]\\d+)?\\s*(?:%|per ?cent\\b|percent\\b|pct\\b|p\\.\\s?c\\.|por ?ciento\\b|por 100\\b|por cien\\b|pour ?cent\\b|prozent\\b|procent\\b)',
+  '\\b\\d{1,2}(?:st|nd|rd|th|er|eme|ste)\\b', '\\b\\d{1,2}\\s*[ºª]',
+  // (round 12) a day and a month that can be one, never followed by cents: '50/10,50' and '40/8,40' are a base and an IVA
+  '(?<!\\b(?:iva|vat|btw|tva|mwst|base|b\\.\\s?i\\.?)\\s*[:=]?\\s*)\\b(?:0?[1-9]|[12]\\d|3[01])/(?:0?[1-9]|1[0-2])(?:/\\d{2,4})?\\b(?![.,]\\d)', '\\b\\d{1,2}-\\d{1,2}-\\d{2,4}\\b', '\\b\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}\\b',
+  '\\b\\d{1,2}\\.?\\s+(?:de\\s+|of\\s+)?' + MONTH_W + '\\b',
+  '\\b' + MONTH_W + '\\s+(?:the\\s+)?\\d{1,2}\\b(?![.,]\\d|\\s*(?:€|eur))'
+].join('|'), 'gi');
+const amountText = text => String(text == null ? '' : text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(NOT_AMOUNT_RE, ' ');
+export const amountsIn = text => centsIn(amountText(text));
+// (round 11) the amounts his words put right beside a word for the IVA or for the base ("IVA 21 is right", "the IVA was
+// 21", "21 de IVA", "la TVA est de 21", "base 110"): his even when they equal a figure as read. Nothing may stand between
+// but a verb or an article: "the IVA was at 21", "el IVA era al 21", "IVA del 21", "la TVA était à 21" are rates, and a
+// number elsewhere ("paid 21 days late", "room 21") need not be the figure; those go to the question (figuresTurn).
+const TAX_W = '(?:iva|vat|btw|tva|mwst|ust|tax|impuesto)', BASE_W = '(?:base(?: imponible)?|net|neto|netto|basis|grondslag|ht|hors taxe)';
+const LINK_W = '(?:\\s+(?:is|was|were|are|es|era|fue|est|etait|ist|war|bedraagt|wordt|of|de|the|el|la|le|het|die|der)){0,2}';
+const NUM_W = '(\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?![\\d.,]*\\d)(?!\\s*(?:incl|inclu|compris|inkl))(?!\\s*/\\s*\\d)';
+const LABEL_RE = { net: BASE_W, vat: TAX_W };
+export function labelledIn(text, key) {
+  const t = amountText(text), w = LABEL_RE[key], out = new Set();
+  if (!w) return out;
+  const before = new RegExp('\\b' + w + '\\s*[:=]?' + LINK_W + '\\s*[:=]?\\s*(?:€\\s*)?' + NUM_W, 'g');
+  const after = new RegExp('(?<!\\b(?:' + BASE_W + '|' + TAX_W + ')\\s*[:=]?\\s*(?:€\\s*)?)(?<!\\b(?:incl|inkl|including|inclusive|incluido|incluida|incluye|inclus|lleva|con|avec|mit)\\.?\\s+(?:(?:el|la|le|de|the|den|die)\\s+)?)(?<!\\d[.,])\\b' + NUM_W + '\\s*(?:€|eur(?:o|os)?\\b)?\\s*(?:(?:of|de|d|du)\\s+)?(?:(?:the|el|la|l)\\s+)?' + w + '\\b', 'g');
+  for (const re of [before, after]) for (const m of t.matchAll(re)) for (const c of centsIn(m[1])) out.add(c);
+  return out;
+}
 // the deposit's own figure: said right beside its words ("the 25,000 security deposit", "la caution de 25 000",
 // "25,000 of their security deposit"); a date or "14 nights" elsewhere is not it
 const keepNums = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9.,€ ]+/g, ' ').replace(/(?<!\d)[.,]|[.,](?!\d)/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1758,17 +1803,274 @@ function docUpdateStay(merged, state, ctx, opts) {
 // inv5: a total the base and IVA printed contradict is never kept without his answer. The IVA is the percent printed of
 // the amount read (the base was read as the total: 1,000 € with IVA 21 % of 210 €), or the base and IVA printed differ
 // from the total by more than 1 €: "Is the total X €?", X the base plus the IVA, the figure read offered too. Asked once.
-function ivaAsk(kind, f, st, ctx) {
+function ivaAsk(kind, f, st, ctx, opts) {
   if (kind !== 'create_expense' || (st.asked || []).includes('amount') || (st.skipped || []).includes('amount')) return null;
-  const n = k => typeof f[k] === 'number' && Number.isFinite(f[k]);
-  if (!n('amount') || !n('vat') || f.amount <= 0 || f.vat <= 0) return null;
-  const c = x => Math.round(x * 100), lang = ctx.language, a = f.amount;
+  // (4/24, round 7) his base, IVA and rate held (assistant/invoices.js figuresTurn): when a base or an IVA he gives on a
+  // message where the total stays does not fit it (opts.held: this message changed them), the draft shows none, so the
+  // question is worked out from the held ones. A total he changes himself is not asked about: the base and IVA that do not fit it are left
+  // empty (James, 4/24)
+  const held = opts && opts.held && st.read && st.read.held && typeof st.read.held === 'object' ? st.read.held : null;
+  const g = held ? Object.assign({}, f, { net: held.net, vat: held.vat, vat_pct: held.vat_pct }) : f;
+  const n = k => typeof g[k] === 'number' && Number.isFinite(g[k]);
+  if (!n('amount') || !n('vat') || g.amount <= 0 || g.vat <= 0) return null;
+  const c = x => Math.round(x * 100), lang = ctx.language, a = g.amount;
   let lead = null, x = null;
-  if (n('vat_pct') && f.vat_pct > 0 && Math.abs(c(a * f.vat_pct / 100) - c(f.vat)) <= 5) { x = (c(n('net') ? f.net : a) + c(f.vat)) / 100; lead = S(lang, 'iva_on_total', { v: eurWords(f.vat, lang), p: eurWords(f.vat_pct, lang), a: eurWords(a, lang) }); }
-  else if (n('net') && f.net > 0 && Math.abs(c(f.net) + c(f.vat) - c(a)) > 100) { x = (c(f.net) + c(f.vat)) / 100; lead = S(lang, 'iva_sum', { n: eurWords(f.net, lang), v: eurWords(f.vat, lang), x: eurWords(x, lang), a: eurWords(a, lang) }); }
+  if (n('vat_pct') && g.vat_pct > 0 && Math.abs(c(a * g.vat_pct / 100) - c(g.vat)) <= 5) { x = (c(n('net') ? g.net : a) + c(g.vat)) / 100; lead = S(lang, 'iva_on_total', { v: eurWords(g.vat, lang), p: eurWords(g.vat_pct, lang), a: eurWords(a, lang) }); }
+  else if (n('net') && g.net > 0 && Math.abs(c(g.net) + c(g.vat) - c(a)) > 100) { x = (c(g.net) + c(g.vat)) / 100; lead = S(lang, 'iva_sum', { n: eurWords(g.net, lang), v: eurWords(g.vat, lang), x: eurWords(x, lang), a: eurWords(a, lang) }); }
   if (x === null || c(x) === c(a)) return null;
+  // while it is asked the draft has no total, and shows his figures as they stand; his answer, tapped or typed, goes
+  // through the same rule (they stay beside the total they fit, else none)
+  if (held) { f.net = n('net') ? g.net : null; f.vat = g.vat; f.vat_pct = n('vat_pct') ? g.vat_pct : null; }
+  // the total as it stood is kept with the question: a base or an IVA he corrects while it is open is made at that total
+  // (round 8, ivaStood; live dropped them and asked the same question again)
+  st.stood = a; st.stood_to = x;
   f.amount = null;
   return { field: 'amount', text: lead + ' ' + S(lang, 'iva_total', { x: eurWords(x, lang) }), options: [x, a].map(v => ({ id: String(v), label: eurWords(v, lang) + ' €' })) };
+}
+// (4/24) the figures as read of the expense a state is about ({ amount, net, vat, vat_pct } in euros, null when not read;
+// held: his base, IVA and rate as they stand, assistant/invoices.js figuresTurn): they travel with it through the app's
+// questions, a typed correction, its card and back. A state of the Worker before carries none: the figures of its
+// draft then. Only numbers are taken from the state the browser sends back.
+const finite = x => typeof x === 'number' && Number.isFinite(x);
+function readOf(st) {
+  const r = st && st.read && typeof st.read === 'object' && !Array.isArray(st.read) ? st.read : null;
+  if (!r) return figuresOf(st && st.draft);
+  const out = figuresOf(r), h = r.held && typeof r.held === 'object' && !Array.isArray(r.held) ? figuresOf(r.held) : null;
+  if (h) out.held = { net: h.net, vat: h.vat, vat_pct: h.vat_pct };
+  return out;
+}
+// (4/24, round 9) a reply of his while the app asks about this expense ("Is the total X?", "Which base and IVA?") that
+// changes its figures in his own words: a total, a base or an IVA his words carry, a rate he states, or words that
+// point back to the figures as read ("as printed", "forget what I said": backSaid). Only for this same expense: never
+// a record the model marks as another (revises_draft false), another payee or invoice number, or a photo (check A of
+// round 8: the Luz SA bill typed while "Is the total 131?" was open became the Obras expense). keys: the fields looked at.
+function ownChange(state, f, o, keys) {
+  if (o.document || o.revises === false) return false;
+  const d = state.draft, other = k => has(f[k]) && has(d[k]) && fold(String(f[k])) !== fold(String(d[k]));
+  if (other('vendor') || other('invoice_number')) return false;
+  const text = String(o.text == null ? '' : o.text), cents = amountsIn(text);
+  const changed = keys.filter(k => has(f[k]) && (k === 'vat_pct' ? Number(f[k]) !== Number(d[k]) : parseCents(f[k]) !== parseCents(d[k])));
+  if (!changed.length) return false;
+  // (round 10) words that point back ("as printed", "forget what I said") count only for figures the model gives back
+  // as read: those then go to the question "Which base and IVA?" (figuresTurn), never to a figure the model works out
+  const r = readOf(state), asRead = k => has(r[k]) && (k === 'vat_pct' ? Number(f[k]) === Number(r[k]) : parseCents(f[k]) === parseCents(r[k]));
+  if (backSaid(text) && changed.every(asRead)) return true;
+  return changed.some(k => k === 'vat_pct' ? rateSaid(text, Number(f[k])) || pctSaid(text, Number(f[k])) : cents.has(parseCents(f[k])));
+}
+// (4/24, round 8) "Is the total X?" is open and his reply corrects the base or the IVA without answering it ("sorry,
+// base 100 and IVA 21 as printed", "and the IVA was 11"): the state to make that reply in, at the total as it stood when
+// it was asked (state.stood, a number the Worker set), the question withdrawn, so THE rule (finalize, figuresTurn) takes
+// his figures and asks again from them, or gives the card when they make that total. null: not this case (round 9: also
+// when his words do not carry the change, ownChange; then the question is asked again, as on live). opts: { revises:
+// the model's revises_draft, document: a photo with this reply, text: his words }.
+export function ivaStood(state, fields, opts) {
+  const f = fields || {};
+  if (!state || state.kind !== 'create_expense' || state.mode !== 'gathering' || state.field !== 'amount' || !state.draft) return null;
+  if (!finite(state.stood) || state.stood <= 0 || has(state.draft.amount) || has(f.amount)) return null;
+  if (!ownChange(state, f, opts || {}, ['net', 'vat', 'vat_pct'])) return null;
+  const st = Object.assign({}, state, { field: null, draft: Object.assign({}, state.draft, { amount: state.stood }), asked: (state.asked || []).filter(k => k !== 'amount') });
+  delete st.stood; delete st.stood_to; delete st.lastQuestion;
+  return st;
+}
+// (4/24, round 9) "Which base and IVA: base 110 € and IVA 11 € as you said, or base 100 € and IVA 21 € as on the
+// invoice?": asked once, when the model gives back a base or an IVA as read in place of his and his words do not say
+// which (assistant/invoices.js figuresTurn, opts.onPick), and only when the card would show other figures with them.
+// state.figures keeps both choices (his figures held either way, and what the card shows either way: numbers only, the
+// state comes back from the browser) for his answer (applyAnswer) and for the question asked again.
+const figPair = (f, lang) => { const n = f && finite(f.net) ? f.net : null, v = f && finite(f.vat) ? f.vat : null; return n !== null && v !== null ? S(lang, 'fig_both', { n: eurWords(n, lang), v: eurWords(v, lang) }) : n !== null ? S(lang, 'fig_net', { n: eurWords(n, lang) }) : v !== null ? S(lang, 'fig_vat', { v: eurWords(v, lang) }) : null; };
+const capFirst = t => String(t).charAt(0).toUpperCase() + String(t).slice(1);
+// (round 10) each button names only what differs between the two: "IVA 11 € as you said, or IVA 21 € as on the
+// invoice?" when only the IVA does, both figures when both do
+const figOne = (f, k, lang) => { const x = f && finite(f[k]) ? f[k] : null; return k === 'net' ? (x !== null ? S(lang, 'fig_base', { n: eurWords(x, lang) }) : S(lang, 'fig_nobase')) : (x !== null ? S(lang, 'fig_iva', { v: eurWords(x, lang) }) : S(lang, 'fig_noiva')); };
+function figuresAskOf(shown, doc, lang) {
+  const same = k => { const a = shown.mine && finite(shown.mine[k]) ? Math.round(shown.mine[k] * 100) : null, b = shown.read && finite(shown.read[k]) ? Math.round(shown.read[k] * 100) : null; return a === b; };
+  const only = same('net') && !same('vat') ? 'vat' : same('vat') && !same('net') ? 'net' : null;
+  const m = only ? figOne(shown.mine, only, lang) : figPair(shown.mine, lang), r = only ? figOne(shown.read, only, lang) : figPair(shown.read, lang);
+  if (!r) return null;
+  const mine = m ? S(lang, 'fig_said', { x: m }) : S(lang, 'fig_none'), read = S(lang, doc ? 'fig_doc' : 'fig_first', { x: r });
+  return { field: 'figures', text: S(lang, 'fig_q', { m: mine, r: read }), options: [{ id: '__mine', label: capFirst(mine) }, { id: '__read', label: capFirst(read) }] };
+}
+// (round 17) "Which IVA rate: 10 % as you said, or 21 % as on the invoice?": the question of a take-back (backAsk) where
+// the card differs either way only in its rate (the base and IVA held go with the choice, unnamed)
+const ratePct = (f, lang) => f && finite(f.vat_pct) ? eurWords(f.vat_pct, lang) + ' %' : null;
+// (round 20) a rate alone, without "as you said", where the card's rate is not one he stated (not_said), and without "as on
+// the invoice" where the other is not the invoice's (not_doc: a rate he changes in words the code does not read as a
+// rate, "no, 10", "IVA reducido": "Which IVA rate: 21 %, or 10 %?")
+function rateAskOf(shown, doc, lang, c) {
+  const m = ratePct(shown.mine, lang), r = ratePct(shown.read, lang);
+  if (!r) return null;
+  const mine = m ? (c && c.not_said ? m : S(lang, 'fig_said', { x: m })) : S(lang, 'rate_none'), read = c && c.not_doc ? r : S(lang, doc ? 'fig_doc' : 'fig_first', { x: r });
+  return { field: 'figures', text: S(lang, 'rate_q', { m: mine, r: read }), options: [{ id: '__mine', label: capFirst(mine) }, { id: '__read', label: capFirst(read) }] };
+}
+// (round 17, checks of round 16) his words point back to the invoice and the model gives the invoice's rate in place of
+// his (assistant-core.js finalize, takeBack): what he is asked. card: the card as the rule leaves it, his figures and his
+// rate; held: his base and IVA held; alt: what his words point back to, with the invoice's rate (backAlt). About what
+// differs on the card at its total: "Which base and IVA?" when the base or the IVA does (the buttons name the figures
+// held, as in round 10), else "Which IVA rate?" (the figures held go with the choice); nothing when the card is the same
+// either way. { mine, read, shown, back: true, rate: true when only the rate differs }, or null.
+function backAsk(card, held, alt, read) {
+  const p = x => finite(x) ? Number(x) : null, a = { net: finite(alt.net) ? alt.net : null, vat: finite(alt.vat) ? alt.vat : null, vat_pct: p(alt.vat_pct) };
+  const o = figuresFor(card.amount, a, read, a.vat_pct), figs = ['net', 'vat'].some(k => parseCents(card[k]) !== parseCents(o[k]));
+  if (figs && (a.net !== null || a.vat !== null)) return { mine: held, read: a, shown: { mine: held, read: a }, back: true };
+  if (p(card.vat_pct) === p(o.vat_pct)) return null;
+  return { mine: held, read: a, shown: { mine: { vat_pct: p(card.vat_pct) }, read: { vat_pct: p(o.vat_pct) } }, back: true, rate: true };
+}
+// what his words point back to, with the invoice's rate (pct): his base and IVA when they go with it, else the
+// invoice's when they do, else none
+function backAlt(held, r, pct) {
+  if (rateFits(held.net, held.vat, pct)) return { net: held.net, vat: held.vat, vat_pct: pct };
+  if (finite(r.net) && finite(r.vat) && rateFits(r.net, r.vat, pct)) return { net: r.net, vat: r.vat, vat_pct: pct };
+  return { net: null, vat: null, vat_pct: pct };
+}
+const figOf = x => x && typeof x === 'object' && !Array.isArray(x) ? figuresOf(x) : null;
+function figChoice(st) {
+  const f = st && st.figures && typeof st.figures === 'object' && !Array.isArray(st.figures) ? st.figures : null;
+  if (!f) return null;
+  const mine = figOf(f.mine), read = figOf(f.read), sh = f.shown && typeof f.shown === 'object' ? f.shown : {};
+  return mine && read ? Object.assign({ mine, read, shown: { mine: figOf(sh.mine) || mine, read: figOf(sh.read) || read } }, f.back === true ? { back: true } : {}, f.rate === true ? { rate: true } : {}, f.stood === true ? { stood: true } : {}, f.not_said === true ? { not_said: true } : {}, f.not_doc === true ? { not_doc: true } : {}, f.total === true ? { total: true } : {}) : null;
+}
+// (round 20) a question about the figures owed behind another question (state.fig_owed): its choices, and the total it
+// was asked at (at)
+// (round 22) what his first message's words hold (state.first_said: { pct, figs }), or null
+function firstSaidOf(st) {
+  const f = st && st.first_said && typeof st.first_said === 'object' && !Array.isArray(st.first_said) ? st.first_said : null;
+  return f ? { pct: finite(f.pct) && f.pct >= 0 && f.pct <= 100 ? Number(f.pct) : null, figs: f.figs === true } : null;
+}
+function figOwedOf(st) {
+  const c = figChoice({ figures: st && st.fig_owed }), at = c && finite(st.fig_owed.at) ? st.fig_owed.at : null;
+  return c ? Object.assign(c, { at }) : null;
+}
+// the same question again (a reply that does not answer it): its words and its two buttons
+export function figuresQuestion(state, ctx) {
+  const c = figChoice(state), q = c ? (c.rate ? rateAskOf : figuresAskOf)(c.shown, !!(state && state.doc), ctx.language, c) : null;
+  return q || { field: 'figures', text: (state && state.lastQuestion) || '', options: [] };
+}
+// his typed figures that are one of the two choices only ("110 and 11", "100 y 21"): 'mine', 'read', or null
+// (round 10, check B of round 9) never a reply that turns a figure down ("not 110", "the 110 was a mistake", "el 110
+// estaba mal", "pas 110") or gives a total ("actually the total is 110", "the total was 100, no IVA"), nor one with a
+// figure in neither choice: those go to the model (his own correction, figuresOpen) or the question is asked again.
+const FIG_NOT_RE = /\b(?:not|no|isn t|wasn t|wrong|mistake\w*|mistaken|incorrect\w*|error\w*|neither|nor|mal|equivocad\w*|ninguno|ninguna|ni|non|pas|faux|fausse|erreur\w*|aucun\w*|nein|nicht|falsch\w*|fehler\w*|kein\w*|nee|niet|fout\w*|verkeerd\w*|geen)\b/;
+const FIG_TOTAL_RE = /\b(?:total\w*|totaal|gesamt\w*|insgesamt|importe|montant|betrag|bedrag|altogether|in all|all in|en tout|au total)\b/;
+// (round 12, checks of round 11) nothing but his figures and a few plain words ("110 and 11", "the 21", "21 euros", "ok
+// 21", "11 graag"): any other word ("the invoice ones, paid on the 11", "and the date is the 21", "for 21 guests", "mine,
+// it was paid on the 21") is no pick: a day, a count or a choice word beside a number goes to the model, or the question
+// is asked again
+const FIG_PLAIN = new Set(('the a an and plus ok okay yes yep please keep is it its s was that this one ones euro euros eur iva vat base net '
+  + 'el la lo los las y e si vale de del es era son por favor le les l et oui d accord du est c sil vous plait tva '
+  + 'der die das den und ja bitte ist war mwst ust basis netto het en graag btw alstublieft '
+  + 'as i right correct correcto correcta exacto exact exactly juste richtig stimmt klopt goed bien good fine').split(' '));
+// his word for one choice ("mine, the 11", "the invoice ones, 21"): a pick only when the number is of that same choice
+const FIG_SIDE = { mine: new Set('mine my figures numbers said mias mios mis cifras dije miennes chiffres dit meine zahlen gesagt mijn cijfers gezegd'.split(' ')),
+  read: new Set('invoice printed original ticket receipt first message factura impreso primer mensaje facture imprime premier rechnung gedruckt erste factuur bon eerste'.split(' ')) };
+// an amount in words ("eleven", "once", "vingt et un") counts as a figure, like digits
+const FIG_NUMW = new RegExp('\\b(?:' + NUMBER_WORDS + ')\\b', 'g');
+// (round 13, check A of round 12) a word for a figure with no number of its own beside it ("the base is right, IVA 21",
+// "keep the base, IVA 21", "la base es correcta, IVA 21", "de basis klopt, btw 21", "the IVA is right, base 100"): he
+// keeps one figure and gives another, perhaps one of each choice: no pick, the question is asked again. Beside: a number
+// right before or after it, give or take a verb or an article ("IVA 21", "21 IVA", "the IVA is 21", "21 de IVA"), or
+// "base and IVA" before them ("base and IVA 110 and 11")
+const FIG_WORD = new Set('iva vat tva btw mwst ust base net netto basis'.split(' '));
+const FIG_LINK = new Set('is was es era est ist war of de del the el la le l d du het die der a at al euro euros eur'.split(' '));
+const FIG_AND = new Set('and y e et und en'.split(' '));
+// (round 14, checks of round 13) in his own words as typed: a comma, a full stop or a semicolon ends what a word for a
+// figure can reach ("IVA 21, the base is right", "21, base right", "IVA 21. Base right.", "the base, 21"); each word takes
+// a number of its own ("iva 21 the base is right" spoken, one number for two words); and that number is that figure in
+// one of the two choices ("the base is 21", "IVA 100": a base of 21 or an IVA of 100 is in neither). A number in words
+// ("IVA eleven") is taken as it stands. ok(kind, cents): the number is that figure ('net' or 'vat') in a choice.
+const FIG_VAT = new Set('iva vat tva btw mwst ust'.split(' '));
+const figWordsBound = (text, ok) => {
+  const l = String(text == null ? '' : text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9,;.!? ]+/g, ' ').replace(FIG_NUMW, ' nw ');
+  const t = l.match(/\d+(?:[.,]\d+)*|[a-z]+|[,;.!?]/g) || [];
+  const num = k => k >= 0 && k < t.length && (t[k] === 'nw' || /^\d/.test(t[k]));
+  const near = (i, d) => { let k = i + d; while (k >= 0 && k < t.length && FIG_LINK.has(t[k])) k += d; return num(k) ? k : -1; };
+  const cand = t.map((x, i) => FIG_WORD.has(x) ? [near(i, 1), near(i, -1)] : null);
+  // "base and IVA 110 and 11", "base/IVA 110/11": the first word the first number after them, the second the next
+  t.forEach((x, i) => {
+    if (!cand[i]) return;
+    const j = cand[i + 1] ? i + 1 : FIG_AND.has(t[i + 1]) && cand[i + 2] ? i + 2 : -1, k1 = j < 0 ? -1 : near(j, 1);
+    const k2 = k1 < 0 ? -1 : num(k1 + 1) ? k1 + 1 : FIG_AND.has(t[k1 + 1]) && num(k1 + 2) ? k1 + 2 : -1;
+    if (k2 >= 0) { cand[i].push(k1); cand[j].push(k2); }
+  });
+  const words = t.map((x, i) => cand[i] ? cand[i].filter(k => k >= 0 && (t[k] === 'nw' || ok(FIG_VAT.has(x) ? 'vat' : 'net', parseCents(t[k])))) : null).filter(Boolean);
+  // each word a number of its own: every assignment tried (a few words at most)
+  const fits = (w, used) => w === words.length || words[w].some(k => !used.has(k) && fits(w + 1, new Set(used).add(k)));
+  return fits(0, new Set());
+};
+export function figuresPicked(text, state) {
+  const c = figChoice(state); if (!c) return null;
+  const l = fold(String(text == null ? '' : text));
+  const isFig = (k, cents) => cents !== null && [c.shown.mine, c.shown.read].some(f => f && finite(f[k]) && Math.round(f[k] * 100) === cents);
+  if (FIG_NOT_RE.test(l) || FIG_TOTAL_RE.test(l) || !figWordsBound(text, isFig)) return null;
+  const words = l.replace(/\d+(?:[.,]\d+)*/g, ' ').replace(FIG_NUMW, ' ').split(/[^a-z]+/).filter(w => w && !FIG_PLAIN.has(w));
+  const side = words.length ? (words.every(w => FIG_SIDE.mine.has(w)) ? 'mine' : words.every(w => FIG_SIDE.read.has(w)) ? 'read' : 'other') : null;
+  if (side === 'other') return null;
+  const said = amountsIn(text); if (!said.size) return null;
+  const set = f => new Set([f.net, f.vat].filter(finite).map(x => Math.round(x * 100)));
+  const m = set(c.shown.mine), r = set(c.shown.read);
+  if ([...said].some(x => !m.has(x) && !r.has(x))) return null;
+  const onlyM = [...said].some(x => m.has(x) && !r.has(x)), onlyR = [...said].some(x => r.has(x) && !m.has(x));
+  const pick = onlyM && !onlyR ? 'mine' : onlyR && !onlyM ? 'read' : null;
+  return side && pick !== side ? null : pick;
+}
+// "Which base and IVA?" is open and his reply changes the expense in his own words without answering it ("no, the total
+// was 131", "base 120 and IVA 12"): the state to make it in, the question withdrawn and not asked again (his figures
+// then stand). null: not this case (the question is asked again).
+export function figuresOpen(state, fields, opts) {
+  const f = fields || {};
+  if (!state || state.kind !== 'create_expense' || state.mode !== 'gathering' || state.field !== 'figures' || !state.draft) return null;
+  if (!ownChange(state, f, opts || {}, ['amount', 'net', 'vat', 'vat_pct'])) return null;
+  // (round 17) a take-back's question is open and his words point back to the invoice again with no other total ("sorry,
+  // the IVA is as printed on the invoice", the model giving the invoice's IVA and no rate): not a correction of his own,
+  // the question is asked again (his rate on the card), never dropped with the rate he took back kept without a word
+  // (round 18, check B of round 17) the same for any question about the figures ("Which base and IVA?" after "no, the IVA
+  // was 21% after all", then "no wait, the IVA rate is as on the invoice": the 10 % he took back was written), and only
+  // when his words carry no base or IVA of his own: "forget what I said, the base was 105 and the IVA 10.50" is his
+  // correction (round 17 asked the same question again and dropped his 105 + 10.50)
+  // (round 19, check B of round 18) a base or an IVA in his words is his own only when it is not the invoice's ("no, as on
+  // the invoice: base 100 and IVA 21", "it was paid on the 21, everything else as printed" with the model giving the
+  // invoice's IVA 21 back: words that point back, the question asked again; round 18 dropped it and wrote the 10 % he
+  // took back), nor one the model only echoes from the card ("no wait, not 11, the IVA rate is as on the invoice" with
+  // the draft's 110 + 11 given back: check A of round 18); and on a question that is not a take-back's ("IVA 11 € as you said, or IVA 21 € as on the invoice?"),
+  // words that point back with the model giving the invoice's rate in place of the card's are a take-back: made as one
+  // (finalize, takeBack: its question, a total he gives then asks it again at that total), never a plain repeat that
+  // forgets it (round 18 wrote his 10 % at 125, and his 110 + 11 he took back at "no, 121")
+  const said18 = stripLabel(String((opts || {}).text || '')), cents18 = amountsIn(said18), rd = readOf(state);
+  const fig = state.figures && typeof state.figures === 'object' && !Array.isArray(state.figures) ? state.figures : null;
+  const asInv = k => [rd[k], fig && fig.read && fig.read[k], fig && fig.shown && fig.shown.read && fig.shown.read[k]].some(x => finite(x) && parseCents(x) === parseCents(f[k]));
+  const own19 = ['net', 'vat'].some(k => has(f[k]) && parseCents(f[k]) !== parseCents(state.draft[k]) && cents18.has(parseCents(f[k])) && !asInv(k));
+  const p19 = has(f.vat_pct) && Number.isFinite(Number(f.vat_pct)) ? Number(f.vat_pct) : null;
+  const cur19 = rateOf(state) !== null ? rateOf(state) : has(state.draft.vat_pct) && Number.isFinite(Number(state.draft.vat_pct)) ? Number(state.draft.vat_pct) : null;
+  const take19 = !(fig && fig.back === true) && p19 !== null && cur19 !== p19 && !rateSaid(said18, p19) && !pctSaid(said18, p19) && (has(rd.vat_pct) ? Number(rd.vat_pct) === p19 : cur19 !== null && rateFits(rd.net, rd.vat, p19));
+  if (state.figures && backSaid(said18) && !(has(f.amount) && parseCents(f.amount) !== parseCents(state.draft.amount)) && !own19 && !take19) return null;
+  const st = Object.assign({}, state, { field: null });
+  delete st.figures; delete st.lastQuestion;
+  return st;
+}
+// (round 9) "Is the total X?" asked again after a reply that does not answer it: its words and its two buttons (live
+// asked it again with none, then "How much was it?"; check B of round 8, S1). null: not that question.
+export function totalQuestion(state, ctx) {
+  if (!state || state.kind !== 'create_expense' || state.field !== 'amount' || typeof state.lastQuestion !== 'string' || !state.lastQuestion) return null;
+  const a = state.stood, x = state.stood_to, ok = v => finite(v) && v > 0 && v <= 9999999;
+  if (!ok(a) || !ok(x) || Math.round(a * 100) === Math.round(x * 100)) return null;
+  return { field: 'amount', text: state.lastQuestion, options: [x, a].map(v => ({ id: String(v), label: eurWords(v, ctx.language) + ' €' })) };
+}
+// ...and the IVA rate he stated himself in an earlier message (a percent), or null
+const rateOf = st => st && finite(st.rate_said) && st.rate_said >= 0 && st.rate_said <= 100 ? st.rate_said : null;
+// (round 16, check B of round 15) a question about an expense's figures is open ("Which base and IVA?", "Is the total
+// X?") and his reply, which does not answer it, states a rate ("no, the IVA was 10%, not 21", "no, el IVA era del 10%",
+// "my figures, IVA at 10%"): the question is asked again (worker.js) and that rate is his from then on (rate_said), as a
+// rate in his own words is in any message: never the rate he has just turned down beside a later total. The rate: the
+// model's, when his words give it (beside a word for the tax, or as a percentage of his). null: none, or a photo.
+// (round 17, check A of round 16) only while "Which base and IVA?", "Which IVA rate?" or "Is the total X?" is open, and
+// only for this expense: never a record the model marks as another (revises false), another payee or invoice number, or
+// another total (the 4 % of "Luz SA 50, IVA at 4%" typed while it was open became the Obras expense's rate)
+export function rateRestated(state, fields, text, document, revises) {
+  if (document || !state || state.kind !== 'create_expense' || !state.draft || !['figures', 'amount'].includes(state.field) || revises === false) return null;
+  const f = fields || {}, d = state.draft, other = k => has(f[k]) && has(d[k]) && fold(String(f[k])) !== fold(String(d[k]));
+  if (other('vendor') || other('invoice_number') || (has(f.amount) && parseCents(f.amount) !== parseCents(d.amount))) return null;
+  const p = has(f.vat_pct) ? Number(f.vat_pct) : null;
+  if (p === null || !Number.isFinite(p) || p < 0 || p > 100) return null;
+  return rateSaid(text, p) || pctSaid(text, p) ? p : null;
 }
 // boo11: a stay read off a document of more than 31 nights is asked about once: a date read month first ("07/03/2027"
 // read as 7 March) made a stay of 132 nights. The date the other way round is offered first when it makes a stay of 31
@@ -1837,6 +2139,144 @@ export function finalize(parsed, state, ctx, thread, opts) {
   opts = opts || {}; const lang = ctx.language;
   const merged = Object.assign({}, state.draft || {});
   const fresh = parsed.fields || {}; Object.keys(fresh).forEach(k => { if (has(fresh[k])) merged[k] = fresh[k]; });
+  // (4/24, James, 5 December 2026) the figures of an expense as read travel with it (state.read, proposal.read for the
+  // card's Total, with each total the app offered in "Is the total X?" and the figures it was worked out from). Each
+  // message of his about the expense goes through THE rule (assistant/invoices.js figuresTurn, one rule with the card,
+  // the form and the Worker), whatever the model returns: the complete draft each turn ([STATE] asks it to) or only what
+  // changed. A total that differs from the draft's before this message is a total set by hand; the same total again
+  // changes no money figure but a base and an IVA that make it, or that his words carry, and a rate that goes with
+  // them or that he states (round 3 put back the base and IVA read with 121 beside his "the IVA was 10%, not 21%").
+  const sameExpense = !!state.draft && state.kind === 'create_expense' && state.mode !== 'idle';
+  const saidNow = stripLabel(([...(thread || [])].reverse().find(m => m.role === 'user') || {}).text || '');
+  const mine = k => has(fresh[k]) && parseCents(fresh[k]) !== parseCents(state.draft[k]);
+  // A photo with this message is read, not set by hand: a clearer photo of the same invoice, read as a correction of its
+  // card, keeps the base and IVA read off it (round 3 emptied them). So is an expense the model files as a new record
+  // under another one's question (revises_draft false, another total, another payee or invoice number): its own base,
+  // IVA and rate, never the draft's.
+  const other = k => has(fresh[k]) && has(state.draft[k]) && fold(String(fresh[k])) !== fold(String(state.draft[k]));
+  const newOne = sameExpense && !opts.document && parsed.revises_draft === false && mine('amount') && (other('vendor') || other('invoice_number'));
+  const handTurn = sameExpense && !opts.document && !newOne;
+  if (newOne) for (const k of ['net', 'vat', 'vat_pct']) merged[k] = has(fresh[k]) ? fresh[k] : null;
+  let read = handTurn ? readOf(state) : figuresOf(merged), newFigs = false;
+  // (d) a rate in his own words (rateSaid: beside a word for the tax) is his in any message of a typed expense, the first
+  // one too ("Plumber 300 with IVA 21% included", then "no, it was 350", keeps 21); a rate read off a document is not
+  const pctNow = has(fresh.vat_pct) ? Number(fresh.vat_pct) : null;
+  // In a later message of his about it, a percentage in his words that the model takes as the rate is his too ("sorry,
+  // the rate is 21% after all", "no, 21%": round 8, pctSaid), not a discount or a tip
+  let rateNow = !opts.document && pctNow !== null && pctNow >= 0 && pctNow <= 100 && (rateSaid(saidNow, pctNow) || (handTurn && pctSaid(saidNow, pctNow))) ? pctNow : null;
+  // (round 17, checks of round 16) his words point back to the invoice (backSaid: "sorry, forget that, everything as
+  // printed on the invoice", "no wait, the IVA rate is as on the invoice", "forget that") and the model gives the
+  // invoice's rate in place of his (one he stated, or the one the card shows): the invoice's rate is never his without his
+  // answer. The card keeps his figures and his rate as the rule leaves them, and he is asked (backAsk): "Which IVA rate:
+  // 10 % as you said, or 21 % as on the invoice?", or "Which base and IVA?" where his base and IVA differ from what his
+  // words point back to. Rounds 15-16 made the invoice's rate his at once on such words (round 16 only on words about the
+  // rate or everything, rateBackSaid); the checks of round 16 found words it read wrong both ways, in all five languages
+  // ("forget the 10%, it is as on the invoice" kept 10; "the invoice number is as printed", "everything else as printed"
+  // gave 21). A word list cannot tell them apart; his answer can.
+  const cur = rateOf(state) !== null ? rateOf(state) : sameExpense && has(state.draft.vat_pct) && Number.isFinite(Number(state.draft.vat_pct)) ? Number(state.draft.vat_pct) : null;
+  // (round 18, check B of round 17) an invoice read without its rate (a receipt that prints a base and an IVA but no
+  // %, or "Obras invoice 121, base 100, IVA 21" typed: the model never works out a rate): the rate its base and IVA carry
+  // is the invoice's rate, where he has one of his own on the card; the take-back is asked as with a rate read (round 17
+  // made 21 his at once there: "the total was 110, IVA at 10%", then "everything else as printed on the invoice")
+  const invPct = has(read.vat_pct) ? Number(read.vat_pct) === pctNow : cur !== null && rateFits(read.net, read.vat, pctNow);
+  let takeBack = handTurn && rateNow === null && pctNow !== null && invPct && cur !== pctNow && backSaid(saidNow);
+  let rateHis = rateNow !== null ? rateNow : sameExpense && !newOne ? rateOf(state) : null;
+  // (round 9) a base or an IVA as read the model gives back in place of his, his words not saying which: asked once
+  // ("Which base and IVA?", figPick), after that his figures stand
+  let figPick = null, figTap = null;   // (round 22) figTap: the rate his base and IVA carry, kept as his (not said)
+  if (handTurn) {
+    const said = amountsIn(saidNow), lab = { net: labelledIn(saidNow, 'net'), vat: labelledIn(saidNow, 'vat') }; const h0 = heldOf(read, state.draft);
+    const figAsked = (state.asked || []).includes('figures') || (state.skipped || []).includes('figures');
+    // (round 17) on a take-back the invoice's rate the model gives is not his: the rule runs as if the model had left
+    // his rate (cur), so the card keeps it ("the IVA was 10%" beside the invoice's 100 + 21, then "everything as printed"
+    // took 21 as the rate going with them, round 8), and the invoice's rate is what he is asked about (backAsk)
+    const turn = fr => figuresTurn(merged, state.draft, fr, read, { said: c => said.has(c), labelled: (k, c) => !!(lab[k] && lab[k].has(c)), rate: rateHis, rateNow, back: backSaid(saidNow), asked: figAsked, onPick: p => { figPick = p; } });
+    const m0 = Object.assign({}, merged);
+    if (takeBack) merged.vat_pct = cur;
+    let held = turn(takeBack ? Object.assign({}, fresh, { vat_pct: cur }) : fresh), notDoc = false;
+    // (round 19, check B of round 18) the model gives the invoice's rate in place of the rate he stated, his words stating
+    // none the code reads ("no, 21", "twenty-one percent", "it is the normal rate", "the invoice is right"; or nothing about
+    // it: "paid by card" with 21 filled in) and his base and IVA unchanged by this message: asked as a take-back ("Which
+    // IVA rate: 10 % as you said, or 21 % as on the invoice?", or "Which base and IVA?" beside his own 110 + 11), the card
+    // keeping his rate meanwhile. Rounds 15-17 made the model's rate his in some of these (a slip too) and kept his with no
+    // word in others, round 18 kept his with no word (his "no, 21" lost).
+    // (round 20, check B of round 19) any rate the model gives in place of the card's that his words do not state as a
+    // rate, his base and IVA unchanged: also after his answer to that question ("no, the other one", "wrong button",
+    // "einundzwanzig" after his tap on "10 % as you said": round 19 kept his tap against them, read.kept), and toward a
+    // rate that is not the invoice's ("the rate is 10, not 21", "IVA reducido", "no, 4", "no, está exento": round 19 kept
+    // the card's rate with no word). Asked "Which IVA rate: 21 %, or 10 %?" with the rates alone (plain) where the card's
+    // rate is not one he stated or the other is not the invoice's; a card with no rate yet too, for a rate that is neither
+    // the invoice's nor one its base and IVA carry ("Which IVA rate: none, or 10 %?": a receipt read without its rate, then
+    // "no, 10"; round 19 left it empty with no word; the invoice's rate the model fills in again after a total of his
+    // emptied it stays off, A6). An extra question is never a wrong figure ("paid by card", the model filling in 21 from
+    // the invoice again, asks again).
+    if (!takeBack && rateNow === null && pctNow !== null && pctNow >= 0 && pctNow <= 100 && cur !== pctNow && ['net', 'vat'].every(k => parseCents(held[k]) === parseCents(h0[k])) && (cur !== null || (!(has(read.vat_pct) && Number(read.vat_pct) === pctNow) && !rateFits(held.net, held.vat, pctNow)))) {
+      takeBack = true; figPick = null; notDoc = !invPct;
+      Object.keys(merged).forEach(k => { delete merged[k]; }); Object.assign(merged, m0, { vat_pct: cur });
+      held = turn(Object.assign({}, fresh, { vat_pct: cur }));
+    }
+    read = Object.assign({}, read, { held });
+    // (opts.stood: "Is the total X?" was open and this reply changed his figures, ivaStood: asked again from them when
+    // they still do not make that total, a rate alone included)
+    // (round 17) the take-back's question asked in place of "Is the total X?" (stood) and his reply changed the expense
+    // without answering it (worker.js figuresOpen): that question comes back, as after a tap
+    newFigs = !mine('amount') && (!!opts.stood || !!(opts.figWas && opts.figWas.stood === true) || !!state.picked || ['net', 'vat'].some(k => parseCents(read.held[k]) !== parseCents(h0[k])));
+    // a rate he stated before gives way to the one his figures took in this message ("everything as printed" after "the
+    // IVA was 10%": 21 then, never the 10 he took back, beside a later total they do not fit)
+    // (round 18, check B of round 17) only when his base or IVA changed in this message: a rate the model only adds to the
+    // figures held (the invoice's 100 + 21, read without a rate, beside his "the total was 110, IVA at 10%", then "paid by
+    // card" with the model filling in 21) is not his and never replaces the one he stated
+    const hr = read.held.vat_pct;
+    if (rateNow === null && rateHis !== null && hr !== null && hr !== h0.vat_pct && hr !== rateHis && ['net', 'vat'].some(k => parseCents(read.held[k]) !== parseCents(h0[k]))) rateHis = hr;
+    // (round 10) "Which base and IVA?" was open and his reply gave a total of his without answering it ("the total was
+    // 131" after "the IVA is as printed"; opts.figWas: its two choices, worker.js figuresOpen): with his base and IVA
+    // unchanged, the same question is asked again when the card would still show other figures with each choice at that
+    // total (his do not make it, the other does: 110 + 21 make 131), never his words about the figures dropped and the
+    // base and IVA left empty; when neither or only his make it, or his reply leaves the total as it was ("the IVA was
+    // 10%"), his figures stand as before
+    const was = figChoice({ figures: opts.figWas });
+    if (!figPick && was && parseCents(merged.amount) !== null && parseCents(merged.amount) !== parseCents(state.draft.amount) && ['net', 'vat'].every(k => parseCents(read.held[k]) === parseCents(was.mine[k]))) {
+      // (round 17, check B of round 16) the question of a take-back (was.back) left by a total of his is asked again at
+      // that total, about what differs there: "Which IVA rate?" where only the rate does (125, beside an empty base and
+      // IVA), "Which base and IVA?" where his figures and those his words pointed back to both make it (then 121: round
+      // 16 wrote his 110 + 11 at 10 with no question); his rate stays on the card meanwhile
+      if (was.back) figPick = backAsk(merged, read.held, was.read, read);
+      else {
+        const at = h => figuresFor(merged.amount, h, read, rateHis), a = at(read.held), b = at(was.read);
+        if (['net', 'vat'].some(k => parseCents(a[k]) !== parseCents(b[k]))) figPick = { mine: read.held, read: was.read, shown: { mine: read.held, read: was.read } };
+      }
+    }
+    // (round 21, check A of round 20) "Which IVA rate?" was open and his reply gave a base and an IVA of his, his words
+    // stating no rate ("no, 10" asked "Which IVA rate: 21 %, or 10 %?", then "the base was 110 and the IVA 11": round 20
+    // dropped the question and wrote them at 21, the model leaving the rate out or echoing 21; live wrote 10): his figures
+    // answer it where they carry one of its two rates and not the other; where they carry neither and make the total, it
+    // is asked again beside them. Figures of his that do not make the total keep "Is the total X?" first, as before (his
+    // base and IVA are never dropped for a question about the rate).
+    // (round 22, check A of round 21) the same for the rate question owed behind another question (state.fig_owed: "no,
+    // 10, and it was for Can Nova", then "Can Blau, and the base was 110 and the IVA 11": round 21 wrote 110 + 11 at 21
+    // with no question; live wrote 10); and figures of his that carry neither rate and do not make the total keep the rate
+    // question, asked after "Is the total X?" (owed, figPick.later) or at once when that is not asked ("the base was 200
+    // and the IVA 8", then 208 tapped: round 21 wrote the rate he had turned down with no question)
+    const owedNow = !figPick && !(was && was.rate) ? figOwedOf(state) : null, pend = was && was.rate ? was : owedNow && owedNow.rate ? owedNow : null;
+    // (round 22) his base and IVA stated again in his words in this message, the same as held ("la base era 110 y el IVA
+    // 11" after a total of his emptied the card's): given in this message, as when they change ("Is the total X?" from
+    // them where they do not make it; round 21 dropped the rate question beside them, the rate left empty)
+    const figsNew = ['net', 'vat'].some(k => parseCents(read.held[k]) !== parseCents(h0[k])), figsSaid = ['net', 'vat'].every(k => finite(read.held[k]) && said.has(parseCents(read.held[k])));
+    if (!figPick && !takeBack && pend && rateNow === null && finite(read.held.net) && finite(read.held.vat) && (figsNew || figsSaid)) {
+      if (!figsNew && !mine('amount')) newFigs = true;
+      const rOf = x => x && finite(x.vat_pct) ? Number(x.vat_pct) : null, pm = rOf(pend.shown.mine), po = rOf(pend.shown.read);
+      const fm = pm !== null && rateFits(read.held.net, read.held.vat, pm), fo = po !== null && rateFits(read.held.net, read.held.vat, po);
+      const amb = rateFits(read.held.net, read.held.vat, 4) && rateFits(read.held.net, read.held.vat, 21);   // (round 22) 0 + 0, a few cents: no rate told
+      if (fo && !fm && !amb) { merged.vat_pct = po; read = Object.assign({}, read, { held: Object.assign({}, read.held, { vat_pct: po }) }); if (rateHis !== null) rateHis = po; else if (finite(merged.amount) && !figuresFit(merged.amount, read.held.net, read.held.vat)) { rateHis = po; figTap = po; } }
+      else if (fm === fo || amb) figPick = Object.assign({ mine: Object.assign({}, read.held, { vat_pct: pm }), read: Object.assign({}, read.held, { vat_pct: po }), shown: { mine: { vat_pct: pm }, read: { vat_pct: po } }, back: !!pend.back, rate: true }, figuresFit(merged.amount, read.held.net, read.held.vat) ? {} : { later: true });
+    }
+    // (round 17) the take-back of this message is asked (backAsk); where the rule already asks "Which base and IVA?" about
+    // figures the model gave back as read, that is its question, the invoice's figures with the invoice's rate
+    if (takeBack && figPick) { figPick.back = true; if (rateFits(figPick.read.net, figPick.read.vat, pctNow)) figPick.read = Object.assign({}, figPick.read, { vat_pct: pctNow }); }
+    else if (takeBack) figPick = backAsk(merged, read.held, backAlt(read.held, read, pctNow), read);
+    if (figPick && figPick.rate && takeBack) { if (!(rateHis !== null && rateHis === cur)) figPick.not_said = true; if (notDoc) figPick.not_doc = true; }
+    if (figPick && figPick.back && opts.stood) figPick.stood = true;   // asked in place of "Is the total X?" (a total he gives answers that one)
+  }
   let kind = parsed.kind;
   // boo6: what he means to do is read from his own words. With a document, those are his messages since the photo, never
   // the message the app sends with it ("...when the document does not name one: ask me" read as "not", an edit verb, so a
@@ -2315,6 +2755,12 @@ export function finalize(parsed, state, ctx, thread, opts) {
   if (kind === 'create_booking' && merged.friend == null && Number(merged.rent) > 0) merged.friend = false;
   if (merged.assignee && ctx.people.some(p => p.id === merged.assignee)) merged.assignee = ctx.people.find(p => p.id === merged.assignee).label;
   if (merged.vendor && ctx.people.some(p => p.id === merged.vendor)) merged.vendor = ctx.people.find(p => p.id === merged.vendor).label;
+  // (4/24) "Change an expense" with a new total: a rate he states with it stays (site/chat.js writes it, shown on the card);
+  // a rate the model only copied, or one with no new total, is no change of his and goes
+  if (kind === 'update_expense' && has(merged.vat_pct)) {
+    const before = state.draft && state.kind === 'update_expense' && has(state.draft.vat_pct) && Number(state.draft.vat_pct) === Number(merged.vat_pct);
+    if (!has(merged.amount) || !(before || rateSaid(saidNow, Number(merged.vat_pct)))) delete merged.vat_pct;
+  }
   const askedNow = state.asked || [];
   // money that no stay takes goes into its villa itself: a closed villa refuses it (validate)
   const noStayNow = kind === 'record_payment' && !has(merged.booking_id) && !pickStay && !forNewStay && !(parsed.__ask && parsed.__ask.field === 'booking_id');
@@ -2373,8 +2819,21 @@ export function finalize(parsed, state, ctx, thread, opts) {
     }
   }
   const nextState = { mode: 'gathering', kind, draft: v.fields, asked: (state.asked || []).slice(), skipped: (state.skipped || []).slice(), field: null, questions: state.questions || 0 };
+  // (4/24) the figures as read, kept while it is asked about, on its card and back; and a rate he stated
+  if (kind === 'create_expense') { nextState.read = read; if (rateHis !== null) nextState.rate_said = rateHis; }
+  // (round 21, check A of round 20) a rate he tapped stays marked as tapped (rate_tap) while it stands and his words do not
+  // state it: "as you said" is never its label
+  if (kind === 'create_expense' && rateHis !== null && rateNow === null && rateOf(state) === rateHis && state.rate_tap === rateHis) nextState.rate_tap = rateHis;
+  if (kind === 'create_expense' && figTap !== null && rateHis === figTap) nextState.rate_tap = figTap;   // (round 22) carried by his figures, not said
   // read off a photographed document (this turn, or the question that began with it); the document's other records wait
   const doc = !!(opts.document || state.doc); if (doc) nextState.doc = true;
+  // (round 22, check B of round 21) what the words of his first message about a typed expense hold (first_said): the rate
+  // he states in them (pct), and whether they carry its base and IVA (figs); "as in your first message" is said only of a
+  // rate they hold, never of one the model filled in ("Plumber 121", the model giving 21: "21 % as in your first message")
+  if (kind === 'create_expense' && !doc) {
+    const said0 = handTurn ? firstSaidOf(state) : (() => { const a = amountsIn(saidNow), c = k => finite(read[k]) && a.has(parseCents(read[k])); return { pct: rateNow, figs: c('net') && c('vat') }; })();
+    if (said0 && (said0.pct !== null || said0.figs)) nextState.first_said = { pct: said0.pct, figs: !!said0.figs };
+  }
   // for a new booking read off the same document: its stay does not exist yet, so no stay is asked; Confirm puts it on
   // the stay of that guest once the booking is confirmed
   if (forNewStay && (kind === 'record_payment' || kind === 'security_deposit')) { nextState.forNewStay = true; if (kind === 'security_deposit' && !nextState.skipped.includes('booking_id')) nextState.skipped.push('booking_id'); }
@@ -2418,10 +2877,36 @@ export function finalize(parsed, state, ctx, thread, opts) {
   if (kind === 'record_payment' && !askedKind && state.kind_ask) askKind = true;
   const kindQ = kind === 'record_payment' && askKind && !askedKind ? moneyKindAsk(false, typeof v.fields.amount === 'number' && Number.isFinite(v.fields.amount) ? Math.abs(v.fields.amount) : null) : null;
   if (kindQ && opts.side) parsed.__ask = kindQ;
+  // (round 20, check B of round 19) a question about the figures that another question took the place of ("forget that,
+  // the IVA is as on the invoice, and it was for Can Nova": "Which villa?" first, round 19 then wrote the 10 % he took
+  // back with no question): owed (state.fig_owed) and asked once nothing comes before it, while the card still shows what
+  // it showed then (his rate, his base and IVA held); at another total, worked out again at that total, as after a total
+  // he gives to the question itself (figWas)
+  const owed = kind === 'create_expense' && handTurn && !figPick ? figOwedOf(state) : null;
+  if (owed && ['net', 'vat'].every(k => parseCents(read.held && read.held[k]) === parseCents(owed.mine[k])) && (!owed.rate || (finite(v.fields.vat_pct) ? Number(v.fields.vat_pct) : null) === (finite(owed.shown.mine.vat_pct) ? owed.shown.mine.vat_pct : null) || (owed.total && !finite(v.fields.vat_pct)))) {
+    if (owed.total || parseCents(v.fields.amount) === parseCents(owed.at)) { figPick = owed; delete figPick.at; }
+    else if (owed.back) { figPick = backAsk(v.fields, read.held, owed.read, read); if (figPick && figPick.rate) { if (owed.not_said) figPick.not_said = true; if (owed.not_doc) figPick.not_doc = true; } }
+    else { const at = h => figuresFor(v.fields.amount, h, read, rateHis), a = at(read.held), b = at(owed.read); if (['net', 'vat'].some(k => parseCents(a[k]) !== parseCents(b[k]))) figPick = { mine: read.held, read: owed.read, shown: { mine: read.held, read: owed.read } }; }
+  }
+  // (round 21) the labels of "Which IVA rate?" say only what is so, however the question was reached: "as you said" only on
+  // the rate he stated (rateHis), "as on the invoice" / "as in your first message" only on the invoice's own rate (read, or
+  // carried by its base and IVA where it was read without one). Round 20 set them where the question was first made, and
+  // a question worked out again at a total of his lost them: "he charged 10% extra for the urgency" (the model giving 10),
+  // "Which IVA rate: 21 %, or 10 %?", then "the total was 125" asked "none, or 10 % as on the invoice?", the invoice at 21 %
+  if (kind === 'create_expense' && figPick && figPick.rate) {
+    const pr = x => x && finite(x.vat_pct) ? Number(x.vat_pct) : null, pm = pr(figPick.shown.mine), po = pr(figPick.shown.read);
+    const tapped = rateNow === null && finite(state && state.rate_tap) && state.rate_tap === rateHis;   // a rate he only tapped
+    if (pm !== null && !(rateHis !== null && pm === rateHis && !tapped)) figPick.not_said = true;
+    if (po !== null && !(has(read.vat_pct) ? Number(read.vat_pct) === po : rateFits(read.net, read.vat, po))) figPick.not_doc = true;
+    const f0 = firstSaidOf(nextState);
+    if (po !== null && !doc && !(f0 && (f0.pct === po || (f0.figs && rateFits(read.net, read.vat, po))))) figPick.not_doc = true;   // (round 22)
+  }
+  const figQ = kind === 'create_expense' && figPick ? (figPick.rate ? rateAskOf : figuresAskOf)(figPick.shown, doc, lang, figPick) : null;
   // (round 6: a record beside another in a typed message is asked nothing but its kind and the closed villa's question,
   // worker.js; that question comes first, or another one before it dropped it, and the record went to no villa)
   const sideShut = opts.side && villaAsk && villaAsk.shut && !(kindQ && parsed.__ask === kindQ) ? villaAsk : null;
-  let question = sideShut || parsed.__ask || v.ask || villaAsk || ivaAsk(kind, v.fields, nextState, ctx) || longStayAsk(kind, v.fields, nextState, ctx, doc) || null;
+  const ivaQ = () => ivaAsk(kind, v.fields, nextState, ctx, { held: newFigs });
+  let question = sideShut || parsed.__ask || v.ask || villaAsk || (figPick && figPick.later ? ivaQ() || figQ : figQ || ivaQ()) || longStayAsk(kind, v.fields, nextState, ctx, doc) || null;
   if (!question) {
     const modelQ = parsed.question && parsed.question.field && !has(v.fields[parsed.question.field]) && !nextState.asked.includes(parsed.question.field) ? parsed.question : null;
     // what is missing on the card (the villa, who paid, how, what for) comes after it, since a security deposit needs none
@@ -2441,7 +2926,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
     const all = question.options || [], none = all.filter(o => o && o.id === '__no_stay'), rest = all.filter(o => o && o.id !== '__no_stay' && !/^__new:/.test(String(o.id)));
     question = Object.assign({}, question, { options: offerNew.map(n => ({ id: '__new:' + n.key, label: newStayLabel(n, ctx) })).concat(rest).slice(0, none.length ? 3 : 4).concat(none) });
   }
-  if (question && nextState.questions >= 6 && question !== kindQ && !(question.shut && question.field === 'house_id')) { question = kindQ; if (!kindQ) v.unresolved.push(S(lang, 'missing_flag')); }
+  // (round 20) nor a take-back's question ("Which IVA rate: 10 % as you said, or 21 % as on the invoice?"): a seventh "no,
+  // 21" in one chat kept his 10 with no question (live wrote 21); the rate he takes back is never kept without his answer
+  if (question && nextState.questions >= 6 && question !== kindQ && !(question === figQ && figPick && figPick.back) && !(question.shut && question.field === 'house_id')) { question = kindQ; if (!kindQ) v.unresolved.push(S(lang, 'missing_flag')); }
   if (kindQ && question !== kindQ) { nextState.kind_ask = true; if (fromDep) nextState.kind_dep = true; }
   if (question && question === depDateAsk) v.fields.date = null;            // the date still to come is asked: off the card
   else if (depDateAsk) v.unresolved.push(depDateAsk.text);                 // it cannot be asked any more: said on the card
@@ -2452,6 +2939,15 @@ export function finalize(parsed, state, ctx, thread, opts) {
   const done = !question;
   if (question) { nextState.field = question.field; nextState.lastQuestion = question.text; nextState.asked.push(question.field); nextState.questions += 1; }
   else nextState.mode = 'confirming';
+  // (round 9) the two choices of "Which base and IVA?", for his answer; (round 17) a take-back's question (back), and
+  // "Which IVA rate?" (rate)
+  // (round 20) and owed, when another question is asked in its place (state.fig_owed, with the total it is asked at)
+  if (figQ) {
+    const n = f => ({ net: finite(f.net) ? f.net : null, vat: finite(f.vat) ? f.vat : null, vat_pct: finite(f.vat_pct) ? f.vat_pct : null });
+    const fq = Object.assign({ mine: n(figPick.mine), read: n(figPick.read), shown: { mine: n(figPick.shown.mine), read: n(figPick.shown.read) } }, figPick.back ? { back: true } : {}, figPick.rate ? { rate: true } : {}, figPick.stood ? { stood: true } : {}, figPick.not_said ? { not_said: true } : {}, figPick.not_doc ? { not_doc: true } : {}, figPick.later || figPick.total ? { total: true } : {});
+    if (question && question === figQ) nextState.figures = fq;
+    else nextState.fig_owed = Object.assign(fq, { at: finite(v.fields.amount) ? v.fields.amount : null });
+  }
   // never claim to have saved (rule 6): "I've saved" becomes "I am preparing"; any other sentence that says it is saved,
   // recorded, filed, logged, added, booked or done becomes a neutral one
   let reply = noSavedClaim(String(parsed.reply || '').replace(/\b(I['’]?ve|I have|have) (sent|saved|added|created|recorded|booked)\b/i, 'I am preparing'), lang, kind);
@@ -2459,6 +2955,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
   // replaced by "How much was it?" alone, so he did not learn why he was asked)
   if (question && (!reply || /\?\s*$/.test(reply))) { const before = reply.replace(/[^.!?]*\?\s*$/, '').trim(); reply = before && before !== reply ? before + ' ' + question.text : question.text; }
   const proposal = { kind, reply, summary: parsed.summary || '', document: doc, done, confidence: parsed.confidence == null ? 0.8 : parsed.confidence, question: question ? Object.assign({ text: question.text, field: question.field, options: (question.options || []).slice(0, question.field === 'booking_id' ? 4 : 3) }, question.shut ? { shut: true } : {}) : null, fields: v.fields, field_sources: Array.isArray(parsed.field_sources) ? parsed.field_sources : [], unresolved: v.unresolved };
+  // (4/24) the figures as read (with the total "Is the total X?" offered): a total he types in the card's Total goes
+  // through the same rule, never compared with the figure there before alone
+  if (kind === 'create_expense') { proposal.read = nextState.read; if (nextState.rate_said != null) proposal.rate_said = nextState.rate_said; }
   // for a new booking read off the same document: Confirm puts it on the stay that booking card makes, or asks; never on
   // another stay of the same family by its name (site/chat.js newStayOf)
   if (forNewStay && (kind === 'record_payment' || kind === 'security_deposit')) proposal.for_new_stay = true;
@@ -2468,8 +2967,9 @@ export function finalize(parsed, state, ctx, thread, opts) {
   if (nextState.new_stay_key) proposal.new_stay_key = nextState.new_stay_key;
   return { proposal, state: nextState };
 }
-// apply a tapped/typed answer deterministically; returns null when the answer needs the model
-export function applyAnswer(state, field, raw, ctx) {
+// apply a tapped/typed answer deterministically; returns null when the answer needs the model. opts.tapped: a button
+// he tapped (4/24: an "Is the total X?" asked by the Worker before)
+export function applyAnswer(state, field, raw, ctx, opts) {
   ctx = forKind(state.kind, ctx, state.doc);
   const r = parseAnswer(field, raw, ctx);
   const s = { mode: state.mode, kind: state.kind, draft: Object.assign({}, state.draft || {}), asked: (state.asked || []).slice(), skipped: (state.skipped || []).slice(), field: null, questions: state.questions || 0 };
@@ -2482,6 +2982,11 @@ export function applyAnswer(state, field, raw, ctx) {
   if (state.kind_ask) s.kind_ask = true;       // rule A: "rent, or the security deposit?" still to ask
   if (state.kind_dep) s.kind_dep = true;       // ...for a security deposit the model read (a deposit for rule B)
   if (state.kind_said) s.kind_said = state.kind_said;   // ...answered: rent (or an expense)
+  if (state.kind === 'create_expense' && state.read) s.read = readOf(state);   // (4/24) the figures as read
+  if (rateOf(state) !== null) s.rate_said = rateOf(state);                       // ...and a rate he stated
+  if (rateOf(state) !== null && state.rate_tap === rateOf(state)) s.rate_tap = state.rate_tap;   // (round 21) ...or tapped
+  if (state.kind === 'create_expense' && firstSaidOf(state)) s.first_said = firstSaidOf(state);   // (round 22) ...what his first message held
+  if (state.kind === 'create_expense' && figOwedOf(state)) s.fig_owed = state.fig_owed;   // (round 20) ...and a question about its figures owed
   // round 6 of fix 19: the closed villa's question still owed (true, or the closed villa it named), and the open villa he
   // gave for it; from the browser, so only true and the ids of his villas are taken
   if ((ctx.closed_houses || []).length) {
@@ -2566,9 +3071,61 @@ export function applyAnswer(state, field, raw, ctx) {
     if (st0 && !has(s.draft.house_id)) s.draft.house_id = st0.house_id;
     return { state: s, ask: null };
   }
+  // (4/24, round 9) "Which base and IVA: ... as you said, or ... as on the invoice?": the base, IVA and rate he picked are
+  // his figures held from now on (THE rule then puts them beside the total, finalize); a rate he stated before gives way
+  // to the rate of the figures as read he goes back to
+  if (field === 'figures') {
+    const c = figChoice(state), pick = c && (r === 'mine' || r === 'read') ? c[r] : null;
+    if (!pick || state.kind !== 'create_expense') return null;
+    // (round 17) "Which IVA rate?" names the rate alone: his base and IVA held stay, with the rate tapped where they go
+    // with it (a total they make and the invoice's figures make too then asks "Which base and IVA?", as in round 15)
+    // (round 22, check B of round 21) ...and with the rate tapped where they do not: the rate the button names is the rate
+    // written ("21 % as on the invoice" tapped beside his 105 + 16: round 21 wrote the 10 he had taken back, the invoice's
+    // base and IVA going with 21 kept it off his figures, rateKept)
+    // His base and IVA that carry the other rate keep it while they are held: the rate tapped is his (rate_said), and
+    // "Which base and IVA?" then asks between his figures and the invoice's, his carrying their own rate (round 11: 10,
+    // never 21 beside 110 + 11)
+    const tr = c.rate && r === 'read' && finite(c.shown.read.vat_pct) ? Number(c.shown.read.vat_pct) : null, own = c.rate && finite(c.mine.vat_pct) && rateFits(c.mine.net, c.mine.vat, c.mine.vat_pct) && !rateFits(c.mine.net, c.mine.vat, tr);
+    const hp = c.rate ? Object.assign({}, c.mine, r === 'read' && !own ? { vat_pct: tr } : {}) : pick;
+    s.read = Object.assign({}, readOf(state), { held: { net: hp.net, vat: hp.vat, vat_pct: hp.vat_pct } });
+    // (round 10) the figures he picked are new for this turn: when they do not make the total, "Is the total X?" (once)
+    if (!c.rate || c.stood) s.picked = true;
+    // (round 11) a rate he stated stays only beside figures it goes with: the one his pick carries otherwise ("base 110
+    // and IVA 11 as you said" after "the IVA was 21% after all": 10, never 21 beside 110 + 11)
+    // (round 14, check A of round 13) figures he picks that carry no rate and do not make the total ("base 110 as you
+    // said", his 110 beside the invoice's IVA 21, at 121): his rate stays, beside the empty base and IVA; never dropped
+    // for figures the card does not show
+    // (round 17) a take-back's question: the rate the button names is his ("Which IVA rate?": 10 % as you said, or 21 % as
+    // on the invoice, none for none), and so is the rate that goes with the figures he taps ("Which base and IVA?")
+    const said = c.rate ? (finite(c.shown[r].vat_pct) ? c.shown[r].vat_pct : null) : c.back && finite(pick.vat_pct) && rateFits(pick.net, pick.vat, pick.vat_pct) ? pick.vat_pct : undefined;
+    if (said !== undefined) { if (said !== null) s.rate_said = said; else delete s.rate_said; }
+    else if (rateOf(state) !== null && pick.vat_pct !== rateOf(state) && (r === 'read' || !rateFits(pick.net, pick.vat, rateOf(state)))) { if (finite(pick.vat_pct)) s.rate_said = pick.vat_pct; else if (figuresFit(state.draft && state.draft.amount, pick.net, pick.vat)) delete s.rate_said; }
+    // (round 21, check A of round 20) a rate this tap makes his is a rate he tapped, not one he said ("Which IVA rate: 21 %,
+    // or 10 %?" with 21 tapped, then "no, 10": round 20 asked "21 % as you said, or 10 %?")
+    if (rateOf(s) !== null && rateOf(s) !== rateOf(state)) s.rate_tap = rateOf(s); else if (rateOf(s) === null) delete s.rate_tap;
+    return { state: s, ask: null };
+  }
   if (r && r.nights != null) { if (s.draft.arrival) s.draft.departure = addDays(s.draft.arrival, r.nights); else s.draft.nights = r.nights; return { state: s, ask: null }; }
   if (field === 'house_id' && r === '__shared') { s.draft.house_id = null; s.skipped.push('house_id'); delete s.villa_chosen; return { state: s, ask: null }; }
   s.draft[field] = r;
+  // (4/24) his answer to "How much was it?" or to "Is the total X?": the rule of a total set by hand (assistant/invoices.js).
+  // Either figure the app offered gives the base, IVA and rate it was worked out from (the draft as it stood when asked);
+  // a third total he types keeps the base and IVA only when they make it.
+  // A button of an "Is the total X?" asked by the Worker before (its state carries no figures as read, and its draft no
+  // total): either figure he taps changes nothing.
+  if (field === 'amount' && state.kind === 'create_expense' && !(opts && opts.tapped && !state.read)) {
+    // (round 14, check B of round 13) a rate he stated that the card's base and IVA do not go with, the figures as read
+    // going with it: "Which base and IVA?" as for "no, 121" in a sentence (assistant/invoices.js rateBack), his held
+    // figures on the card meanwhile; with no question, his rate stays beside the figures the total keeps (rateKept)
+    const rb = rateBack(s.draft.amount, state.draft, readOf(state), rateOf(state)), q = rb && s.questions < 6 ? figuresAskOf(rb, !!state.doc, ctx.language) : null;
+    if (q) {
+      Object.assign(s.draft, figuresFor(s.draft.amount, rb.mine, readOf(state), rb.mine.vat_pct));
+      s.figures = { mine: rb.mine, read: rb.read, shown: { mine: rb.mine, read: rb.read } }; s.field = 'figures'; s.asked.push('figures'); s.questions += 1;
+      return { state: s, ask: q };
+    }
+    totalByHand(s.draft, state.draft, readOf(state), { rate: rateOf(state) });
+    rateKept(s.draft, rateOf(state), readOf(state), heldOf(readOf(state), state.draft));
+  }
   // (round 6: his answer to the closed villa's question, an open villa tapped or typed alone, stays for the record)
   if (field === 'house_id' && s.shut && typeof r === 'string' && ctx.houses.some(h => h.id === r)) { s.villa_chosen = r; if (closedOf(s.shut, ctx)) s.closed_asked = s.shut; delete s.shut; }
   if (field === 'booking_id') { delete s.draft.no_stay; delete s.draft.payment_line_id; }

@@ -3,8 +3,8 @@
 // 2. Saving an edit always wrote "Typed in by hand" over where the expense came from, also for a photographed invoice
 //    whose photo is still attached.
 // 3. With "-50" in the box the line under it said "Saving −€50" and Save then answered "Put in an amount first".
-// What happens to the base and the IVA when the total of a photographed invoice is corrected is NOT decided here:
-// that is the owner's decision (how the accountant's figures are worked out).
+// What happens to the base and the IVA when the total of a photographed invoice is corrected was the owner's decision
+// (James, 5 December 2026: they are emptied): tests/iva-total-corrected.test.mjs.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { bootApp, HOUSE, WS, sleep } from './helpers/app.mjs';

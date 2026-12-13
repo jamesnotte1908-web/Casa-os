@@ -17,6 +17,7 @@ import { TOOLS, MESSAGE_TOOL, EXPORT_TOOL, parseCall, fieldLabel, toolTitle, con
 import { toolMoney, moneyCandidates, NUMBER_WORDS } from '../../site/assistant/money.js';
 import { addDays, diffDays, resolvePeriod } from '../../site/assistant/dates.js';
 import { LIMITS, SERVICE_STATUS, EVENT_STATUS, REQUEST_STATUS, PREP_STATUS } from '../../site/assistant/constants.js';
+import { ivaCleared, ivaKept, rateSaid } from '../../site/assistant/invoices.js';
 import { fold, isUuid, remember, resolveVilla, villaNamed, stayLabel } from './tools.js';
 import { sameName, namesInFull, namesFit, agencyMatch, agencyOf, agencyReceived, bookingPoints, linePoints, staysNamedBy, otherGuestsNamed, isCompany, receivedText, pendingCards, docAmounts } from './documents.js';
 import { say } from './strings.js';
@@ -1050,6 +1051,23 @@ async function expense(ctx, c) {
   const set = (key, col, type, val, so, sn) => { if (val === undefined) return; const old = before[col] === undefined ? null : before[col]; if (JSON.stringify(type === 'money' && old !== null ? Number(old) : old) === JSON.stringify(val)) return; patch[col] = val; rows.push(row(tool, key, type, so === undefined ? (type === 'money' && old !== null ? Number(old) : old) : so, sn === undefined ? val : sn)); };
   set('amount', 'gross_cents', 'money', v.amount); set('vendor', 'vendor', 'text', v.vendor); set('category', 'category', 'enum', v.category); set('date', 'date', 'date', v.date); set('method', 'method', 'enum', v.method);
   set('invoice_number', 'invoice_number', 'text', v.invoice_number); set('base', 'net_cents', 'money', v.base); set('iva', 'vat_cents', 'money', v.iva); set('iva_pct', 'vat_bps', 'percent', v.iva_pct); set('description', 'description', 'text', v.description === null ? '' : v.description); // NOT NULL on live
+  // (4/24, James, 5 December 2026) a new total empties the base and IVA read with the old one (null, never 0; the rate
+  // with them), unless they make the new total to the cent (site/assistant/invoices.js, one rule with the site). The card
+  // shows each going, struck through. They were kept, and the accountant's file showed a base and an IVA that did not add
+  // up to the total. Base or IVA copied unchanged from find_expenses are not new ones; new ones must make the new total.
+  // A rate he states with the new total stays ("130, IVA at 10%": it was refused again and again, base and IVA being the
+  // old ones); one only copied back from find_expenses goes with the base and IVA.
+  if ('gross_cents' in patch) {
+    const rateHis = typeof v.iva_pct === 'number' && rateSaid(ctx.ownerText, v.iva_pct / 100);
+    if (!('net_cents' in patch) && !('vat_cents' in patch) && (rateHis || !('vat_bps' in patch))) {
+      const gone = ivaCleared(before, patch.gross_cents, rateHis);
+      for (const [key, col, type] of [['base', 'net_cents', 'money'], ['iva', 'vat_cents', 'money'], ['iva_pct', 'vat_bps', 'percent']]) if (col in gone) set(key, col, type, null);
+    } else {
+      const now = col => col in patch ? patch[col] : (before[col] === null || before[col] === undefined ? null : Number(before[col]));
+      const nb = now('net_cents'), ni = now('vat_cents');
+      if ((nb !== null || ni !== null) && !ivaKept(null, patch.gross_cents, nb, ni)) return no('base ' + (nb === null ? 'empty' : eur(nb)) + ' plus IVA ' + (ni === null ? 'empty' : eur(ni)) + ' does not equal the new total ' + eur(patch.gross_cents) + '. Copy the figures exactly from the document, or leave base, iva and iva_pct out: the app then empties them.');
+    }
+  }
   if (v.villa !== undefined) { const nv = villaFor(ctx, v, true, before.house_id); if (nv.reject) return nv; set('villa', 'house_id', 'ref', nv.id, villaName(ctx, before.house_id), villaName(ctx, nv.id)); }
   if (!rows.length) return no('Nothing to change: the expense already has these values.');
   return { table: 'expenses', target: c.targetId, before, patch, rows, warnings: [], subject };

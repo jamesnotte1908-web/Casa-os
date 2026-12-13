@@ -1,19 +1,19 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vtqwz8vl2j';
+import { html } from './h.js?v6cnup3zjq';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vtqwz8vl2j';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?vtqwz8vl2j';
-import { clashesFor, ClashSheet } from './forms.js?vtqwz8vl2j';
-import * as db from './db.js?vtqwz8vl2j';
-import * as ai from './ai.js?vtqwz8vl2j';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vtqwz8vl2j';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vtqwz8vl2j';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vtqwz8vl2j';
-import { isClosed, openVillas, becomesAhead } from './villas.js?vtqwz8vl2j';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?v6cnup3zjq';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v6cnup3zjq';
+import { clashesFor, ClashSheet } from './forms.js?v6cnup3zjq';
+import * as db from './db.js?v6cnup3zjq';
+import * as ai from './ai.js?v6cnup3zjq';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v6cnup3zjq';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v6cnup3zjq';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v6cnup3zjq';
+import { isClosed, openVillas, becomesAhead } from './villas.js?v6cnup3zjq';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
-import { findInvoice } from './assistant/invoices.js';
+import { findInvoice, ivaCleared, clearedWhat, totalByHand, figuresOf, heldOf } from './assistant/invoices.js';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/this villa (is closed|has a history|still has stays to come)/i.test(m)) return db.plainError(e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
 const MAX_Q = 6;
@@ -83,6 +83,8 @@ const dayOr = (v, none) => isDay(v) ? fmtFull(v) : none;
 // newStay: money for a new booking whose card is confirmed: the stay that card made (shown only; Confirm decides again)
 // newOpts: the new bookings read with this money whose cards still wait (rule C, round 9), offered among its stays;
 // picked: the key of the one he picked
+// (4/24) the IVA rate he stated with a new total on "Change an expense" (a percent, 0 to 100), or null
+const rateWithTotal = f => f.amount != null && f.vat_pct != null && f.vat_pct !== '' && Number.isFinite(Number(f.vat_pct)) && Number(f.vat_pct) >= 0 && Number(f.vat_pct) <= 100 ? Number(f.vat_pct) : null;
 function fieldRows(S, p, fromDoc, newStay, newOpts, picked) {
   const f = p.fields || {}; const src = {}; (p.field_sources || []).forEach(x => { src[x.field] = x.source; });
   const H = id => (S.houses.find(h => h.id === id) || {}).name;
@@ -114,6 +116,12 @@ function fieldRows(S, p, fromDoc, newStay, newOpts, picked) {
     if (f.invoice_number) add('invoice_number', 'Invoice number', f.invoice_number, 'text');
     if (f.net != null) add('net', 'Base imponible', fmt(Math.round(f.net * 100), true), 'readonly');
     if (f.vat != null) add('vat', 'IVA' + (f.vat_pct != null ? ' ' + f.vat_pct + '%' : ''), fmt(Math.round(f.vat * 100), true), 'readonly');
+    // (4/24) a rate he stated with a corrected total is written with no IVA beside it: the card shows it before Confirm
+    else if (f.vat_pct != null && f.vat_pct !== '' && Number.isFinite(Number(f.vat_pct))) add('vat_pct', 'IVA rate', Number(f.vat_pct) + '%', 'readonly');
+    // (4/24, round 7) his base and IVA held that do not fit this total are left empty: the card says so, with what they make
+    { const h = f.amount != null && f.net == null && f.vat == null && p.read ? heldOf(p.read) : null;
+      if (h && h.net != null && h.vat != null) add('iva_left', 'Base and IVA', t('Left empty: {n} and {v} make {x}').replace('{n}', fmt(Math.round(h.net * 100), true)).replace('{v}', fmt(Math.round(h.vat * 100), true)).replace('{x}', fmt(Math.round(h.net * 100) + Math.round(h.vat * 100), true)), 'readonly');
+      else if (h && (h.net != null || h.vat != null)) add('iva_left', 'Base and IVA', t('Left empty: they do not fit this total'), 'readonly'); }
     add('description', 'Description', f.description || 'Not set', 'text');
   } else if (p.kind === 'add_extra') {
     const bk = S.bookings.find(b => b.id === f.booking_id);
@@ -215,7 +223,7 @@ function fieldRows(S, p, fromDoc, newStay, newOpts, picked) {
   } else if (p.kind === 'update_expense' || p.kind === 'delete_expense') {
     const e = S.expenses.find(x => x.id === f.expense_id);
     add('target', 'Expense', e ? (e.vendor || 'Expense') + ' · ' + fmt(e.gross_cents) + ' · ' + fmtDay(e.date) : 'Not found', 'readonly');
-    if (p.kind === 'update_expense') { if (f.amount != null) add('amount', 'New total', fmt(Math.round(f.amount * 100), true), 'money'); if (f.vendor) add('vendor', 'Paid to', f.vendor, 'text'); if (f.category) add('category', 'Category', cat(f.category).l, 'choice', Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }))); if (f.date) add('date', 'Date', fmtFull(f.date), 'date'); if (f.method) add('method', 'Paid by', f.method, 'text'); }
+    if (p.kind === 'update_expense') { const rate = rateWithTotal(f); if (f.amount != null) add('amount', 'New total', fmt(Math.round(f.amount * 100), true), 'money'); const gone = e && f.amount != null ? clearedWhat(ivaCleared(e, Math.round(f.amount * 100), rate != null)) : null; if (gone) add('iva_cleared', { base_iva: 'Base and IVA', base: 'Base', iva: 'IVA', rate: 'IVA rate' }[gone], t(gone === 'base_iva' ? 'Left empty: they were read for {x}' : 'Left empty: it was read for {x}').replace('{x}', fmt(e.gross_cents, true)), 'readonly'); if (rate != null) add('vat_pct', 'IVA rate', rate + '%', 'readonly'); if (f.vendor) add('vendor', 'Paid to', f.vendor, 'text'); if (f.category) add('category', 'Category', cat(f.category).l, 'choice', Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }))); if (f.date) add('date', 'Date', fmtFull(f.date), 'date'); if (f.method) add('method', 'Paid by', f.method, 'text'); }
   } else if (p.kind === 'remember_fact') {
     add('fact_label', 'Remember', f.fact_label || p.summary, 'text');
     if (f.people_name) add('people_role', f.people_name + ' is', f.people_role || 'unknown', 'text');
@@ -914,7 +922,9 @@ export function Chat({ S, open, toast }) {
       } else if (p.kind === 'update_booking') {
         const b = S.bookings.find(x => x.id === f.booking_id); if (!b) { toast(t('I could not find that booking')); return; }
         const patchB = {}; ['guest_name', 'arrival', 'departure', 'status', 'house_id', 'guest_count'].forEach(k => { if (f[k] != null) patchB[k] = f[k]; });
-        if (f.rent != null) { patchB.rent_cents = Math.round(f.rent * 100); patchB.commission_cents = b.commission_bps ? applyBps(patchB.rent_cents, b.commission_bps) : 0; }
+        // (33) the commission is worked out again only when the rent changes: a card that repeats the rent as it is keeps
+        // an amount agreed with the agency as recorded (it became rent x percent, or 0 with no percent, without a word)
+        if (f.rent != null) { patchB.rent_cents = Math.round(f.rent * 100); if (patchB.rent_cents !== (b.rent_cents || 0)) patchB.commission_cents = b.commission_bps ? applyBps(patchB.rent_cents, b.commission_bps) : 0; }
         if (f.friend != null) patchB.friend = f.friend;
         // Times were on the assistant's card but never sent: "Change Alexander's check-in to 8 am" sent an empty change,
         // and the database answered "Cannot coerce the result to a single JSON object" (James, 1 December 2026).
@@ -934,6 +944,9 @@ export function Chat({ S, open, toast }) {
       } else if (p.kind === 'update_expense') {
         const e = S.expenses.find(x => x.id === f.expense_id); if (!e) { toast(t('I could not find that expense')); return; }
         const patchE = {}; if (f.amount != null) patchE.gross_cents = Math.round(f.amount * 100); if (f.vendor) patchE.vendor = f.vendor; if (f.category) patchE.category = f.category; if (f.date) patchE.date = f.date; if (f.method) patchE.method = f.method; if (f.house_id) patchE.house_id = f.house_id; if (f.description) patchE.description = f.description;
+        // (4/24) a new total empties the base and IVA read with the old one, as the card says (Undo puts them back); a rate
+        // he stated with it is written (the Worker keeps only one in his words: assistant-core.js finalize)
+        if (patchE.gross_cents != null) { const rate = rateWithTotal(f); Object.assign(patchE, ivaCleared(e, patchE.gross_cents, rate != null)); if (rate != null && Math.round(rate * 100) !== (e.vat_bps == null ? null : Number(e.vat_bps))) patchE.vat_bps = Math.round(rate * 100); }
         await db.update('expenses', e.id, patchE);
         ref = { type: 'expense', id: e.id, undo: Object.fromEntries(Object.keys(patchE).map(k => [k, e[k]])), redo: patchE }; chip = 'Changed · ' + (e.vendor || 'expense') + ' · ' + fmt(patchE.gross_cents || e.gross_cents);
       } else if (p.kind === 'delete_booking' || p.kind === 'delete_task' || p.kind === 'delete_expense') {
@@ -1003,7 +1016,17 @@ export function Chat({ S, open, toast }) {
       await patch(msg.id, { body: Object.assign({}, msg.body, { proposal: p, newStay: k }) });
       return;
     }
+    // (4/24, James, 5 December 2026) a total he types in the card's Total goes through THE rule (assistant/invoices.js
+    // totalByHand) with the figures as read: the Worker gives them (proposal.read, with the totals its "Is the total X?"
+    // offered and the figures each was worked out from); a card from before takes its own figures when he first types a
+    // total. The same total again changes nothing; a total offered brings back the figures it was worked out from; the
+    // total as read, or base + IVA as read, the base, IVA and rate as read (a typo, 1210, and then 121); any other total
+    // empties them (Confirm wrote a base and an IVA that did not make the total into the accountant's file); a rate he
+    // stated in the chat stays.
+    const before = p.kind === 'create_expense' && key === 'amount' ? figuresOf(p.fields) : null;
+    if (before && !(p.read && typeof p.read === 'object')) p.read = before;
     p.fields[key] = value; p.field_sources = (p.field_sources || []).filter(x => x.field !== key).concat([{ field: key, source: 'explicit' }]);
+    if (before) totalByHand(p.fields, before, p.read, { rate: p.rate_said });
     p.summary_edited = true;                                  // the model's headline would still show the old figure
     if (key === 'amount') delete p.fields.currency;          // a total he types himself is in euros
     // a security deposit given back: the figure he types is the one he means; the other one follows from what arrived
@@ -1018,6 +1041,17 @@ export function Chat({ S, open, toast }) {
       delete p.fields.payment_line_id;
       const b1 = S.bookings.find(x => x.id === p.fields.booking_id && !x.deleted_at), c1 = typeof p.fields.amount === 'number' && Number.isFinite(p.fields.amount) ? Math.round(Math.abs(p.fields.amount) * 100) : null;
       const ln = b1 && c1 ? openLineFor(b1.payments, c1, p.fields.payment_label) : null; if (ln) p.fields.payment_line_id = ln.id;
+    }
+    // (4/24) the conversation's draft of this card follows its figures: the next message under the card starts from the
+    // total he typed here (the model is shown that draft and returns it with his change; his 130 came back as the 121
+    // read, with its base and IVA)
+    // (a card of the Worker before carries no figures as read: the card's, taken when he first typed a total, go with it)
+    const st = before && session && session.state;
+    if (st) {
+      const figs = { amount: p.fields.amount, net: p.fields.net == null ? null : p.fields.net, vat: p.fields.vat == null ? null : p.fields.vat, vat_pct: p.fields.vat_pct == null ? null : p.fields.vat_pct };
+      const mine = session.cardMsgId === msg.id && st.mode === 'confirming' && st.kind === 'create_expense' && !!st.draft;
+      const card = !mine && session.openCardId === msg.id && st.card && st.card.kind === 'create_expense' && st.card.draft ? Object.assign({}, st.card, { draft: Object.assign({}, st.card.draft, figs), read: p.read }) : null;
+      if (mine || card) setSession(Object.assign({}, session, { state: Object.assign({}, st, mine ? { draft: Object.assign({}, st.draft, figs), read: p.read } : { card }) }));
     }
     await patch(msg.id, { body: Object.assign({}, msg.body, { proposal: p }) });
   }
@@ -1038,7 +1072,7 @@ export function Chat({ S, open, toast }) {
   const empty = x => x === null || x === undefined || x === '';
   const same = (a, b) => empty(a) ? empty(b) : !empty(b) && (String(a) === String(b) || (/^\d\d:\d\d/.test(String(a)) && String(a).slice(0, 5) === String(b).slice(0, 5)));
   const tableOf = ref => ref.type === 'booking' ? 'bookings' : ref.type === 'task' ? 'tasks' : 'expenses';
-  const FIELD_NAME = { arrival: 'First night', departure: 'Last day', status: 'Status', house_id: 'Villa', guest_name: 'Name', guest_count: 'Guests', rent_cents: 'Rent', commission_cents: 'Commission', check_in_time: 'Check-in time', check_out_time: 'Check-out time', title: 'Job', due: 'Due', assignee: 'Who', category: 'Type', gross_cents: 'Total', vendor: 'Paid to', date: 'Date', method: 'Paid by', description: 'Description', friend: 'Friends or family' };
+  const FIELD_NAME = { arrival: 'First night', departure: 'Last day', status: 'Status', house_id: 'Villa', guest_name: 'Name', guest_count: 'Guests', rent_cents: 'Rent', commission_cents: 'Commission', check_in_time: 'Check-in time', check_out_time: 'Check-out time', title: 'Job', due: 'Due', assignee: 'Who', category: 'Type', gross_cents: 'Total', net_cents: 'Base', vat_cents: 'IVA', vat_bps: 'IVA rate', vendor: 'Paid to', date: 'Date', method: 'Paid by', description: 'Description', friend: 'Friends or family' };
   const recordNow = (ref, cur, expected) => {
     if (!cur) return t('That record is no longer there. Nothing was changed.');
     if (ref.type === 'booking' && Object.keys(expected).some(k => /^deposit_/.test(k))) {
@@ -1048,7 +1082,7 @@ export function Chat({ S, open, toast }) {
         : t('No security deposit is recorded as arrived for it.');
       return t('This stay was changed after this line.') + ' ' + what + ' ' + t('Nothing was changed.');
     }
-    const show = (k, v) => empty(v) ? t('not set') : /_cents$/.test(k) ? fmt(v) : k === 'house_id' ? ((S.houses.find(h => h.id === v) || {}).short_name || String(v)) : /^(arrival|departure|due|date)$/.test(k) ? fmtDay(v) : String(v);
+    const show = (k, v) => empty(v) ? t('not set') : /_cents$/.test(k) ? fmt(v) : k === 'vat_bps' ? Number(v) / 100 + '%' : k === 'house_id' ? ((S.houses.find(h => h.id === v) || {}).short_name || String(v)) : /^(arrival|departure|due|date)$/.test(k) ? fmtDay(v) : String(v);
     const now = Object.keys(expected).filter(k => !same(expected[k], cur[k])).map(k => t(FIELD_NAME[k] || k.replace(/_/g, ' ')) + ': ' + show(k, cur[k]));
     return (now.length ? t('This was changed after this line. Now') + ' ' + now.join(', ') + '.' : t('This was changed after this line.')) + ' ' + t('Nothing was changed.');
   };

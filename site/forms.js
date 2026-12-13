@@ -1,23 +1,25 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?vtqwz8vl2j';
-import { DefaultTasksSettings } from './ops.js?vtqwz8vl2j';
+import { html } from './h.js?v6cnup3zjq';
+import { DefaultTasksSettings } from './ops.js?v6cnup3zjq';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?vtqwz8vl2j';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vtqwz8vl2j';
-import { t, getLang, setLang } from './i18n.js?vtqwz8vl2j';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vtqwz8vl2j';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?v6cnup3zjq';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v6cnup3zjq';
+import { t, getLang, setLang } from './i18n.js?v6cnup3zjq';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v6cnup3zjq';
 function plainErr(e) { const m = String(e && e.message || e); if (/this villa (is closed|has a history|still has stays to come)/i.test(m)) return db.plainError(e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?vtqwz8vl2j';
-import * as db from './db.js?vtqwz8vl2j';
-import { DepositSection } from './deposit-ui.js?vtqwz8vl2j';
-import { depositsOn } from './deposits.js?vtqwz8vl2j';
+import { applyTheme } from './theme.js?v6cnup3zjq';
+import * as db from './db.js?v6cnup3zjq';
+import { DepositSection } from './deposit-ui.js?v6cnup3zjq';
+import { depositsOn } from './deposits.js?v6cnup3zjq';
 // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
 import { markLineReceived, lineOffer } from './assistant/payments.js';
 // a payment line read as the sums read it: the stay's sheet opens with a line whose amount or day cannot be read
 import { lineOf } from './assistant/totals.js';
-import { runningVersion } from './update.js?vtqwz8vl2j';
-import { shrinkImage } from './ai.js?vtqwz8vl2j';
-import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?vtqwz8vl2j';
+// (4/24) a total corrected by hand empties the base and IVA read with the old one: one rule with the chat and the Worker
+import { ivaCleared, clearedWhat } from './assistant/invoices.js';
+import { runningVersion } from './update.js?v6cnup3zjq';
+import { shrinkImage } from './ai.js?v6cnup3zjq';
+import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?v6cnup3zjq';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -258,12 +260,18 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
   const [lock] = useState({ on: false });
   // one test for the line under the box and for Save (the line said "Saving −€50", and Save then refused it)
   const gross = parseMoney(v.amount); const ok = gross > 0;
+  // (4/24, James, 5 December 2026) the base and IVA of an invoice belong to the total they were read with: a total
+  // corrected here empties them (and the rate), unless they make the new total. They were kept as read, and the
+  // accountant's file showed a base and an IVA that did not add up to the total. The line under the box says so first.
+  // (a row with a rate alone is told its rate goes, not "the base and IVA")
+  const cleared = e0 && ok ? ivaCleared(e0, gross) : {}; const clears = clearedWhat(cleared);
+  const LEFT = { base_iva: 'The base and IVA read for {x} will be left empty.', base: 'The base read for {x} will be left empty.', iva: 'The IVA read for {x} will be left empty.', rate: 'The IVA rate read for {x} will be left empty.' };
   async function save() {
     if (lock.on) return;
     const villa = S.houses.find(h => h.id === v.house_id);   // a closed villa takes no new expense (an old one keeps it)
     if (isClosed(villa) && (!e0 || e0.house_id !== v.house_id)) { toast(villa.name + ' ' + t('is closed. Reopen it in Settings, Villas, to add something to it.')); return; }
     if (!ok) { toast(t('Put in an amount first')); return; }
-    const row = { workspace_id: S.ws.id, house_id: v.house_id || null, category: v.category, vendor: v.vendor || null, description: v.description || cat(v.category).l, gross_cents: gross, method: v.method || null, date: v.date, invoice_number: v.invoice_number || null };
+    const row = Object.assign({ workspace_id: S.ws.id, house_id: v.house_id || null, category: v.category, vendor: v.vendor || null, description: v.description || cat(v.category).l, gross_cents: gross, method: v.method || null, date: v.date, invoice_number: v.invoice_number || null }, v.id ? cleared : {});
     lock.on = true; setSaving(true);
     try {
       // where an expense came from is written once, when it is made: a photographed invoice that is corrected is still that invoice
@@ -273,7 +281,7 @@ export function ExpenseForm({ S, initial, onClose, toast }) {
   }
   return html`<${Sheet} title=${v.id ? 'Edit this expense' : 'New expense'} onClose=${onClose}>
     <div class="form">
-      <${Field} label="Total on the invoice" hint=${ok ? 'Saving ' + fmt(gross) : v.amount.trim() ? t('Type the total as an amount above zero, like 1.234,56') : 'Put the total in, exactly as the invoice shows it'}><input class="input" inputmode="decimal" value=${v.amount} onInput=${e => set('amount', e.target.value)} placeholder="1.234,56" /><//>
+      <${Field} label="Total on the invoice" hint=${ok ? 'Saving ' + fmt(gross) + (clears ? '. ' + t(LEFT[clears]).replace('{x}', fmt(e0.gross_cents)) : '') : v.amount.trim() ? t('Type the total as an amount above zero, like 1.234,56') : 'Put the total in, exactly as the invoice shows it'}><input class="input" inputmode="decimal" value=${v.amount} onInput=${e => set('amount', e.target.value)} placeholder="1.234,56" /><//>
       <${Field} label="Villa"><${Chips} options=${[{ value: '', label: 'Shared' }].concat(pickable(S.houses, e0 && e0.house_id).map(h => ({ value: h.id, label: h.short_name })))} value=${v.house_id} onChange=${x => set('house_id', x)} /><//>
       <${Field} label="Paid to"><input class="input" value=${v.vendor} onInput=${e => set('vendor', e.target.value)} placeholder="Antonio Torres" /><//>
       <${Field} label="What it was for"><input class="input" value=${v.description} onInput=${e => set('description', e.target.value)} placeholder="Hedge trimming" /><//>

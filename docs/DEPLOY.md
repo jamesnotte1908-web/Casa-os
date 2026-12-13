@@ -156,7 +156,8 @@ in the app (James, 13 December 2026).
    links to their billing pages.
 3. In an emergency, one workspace can go back to the old assistant (it is still in the app):
    `update workspace_admin set assistant_v2 = false where workspace_id = '<the workspace id>';`
-   Running `061` again switches every workspace on again.
+   Running `061` again leaves that alone. Do not delete a `workspace_admin` row: a workspace without one has the old
+   assistant (the site and the Worker read a missing row that way).
 
 ## Part 5. Measure the real model
 

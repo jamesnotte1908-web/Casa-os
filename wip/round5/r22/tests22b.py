@@ -103,6 +103,22 @@ for (const mode of MODES) {
       assert.deepEqual(split(r), tot === 121 ? [121, 110, 11, 10] : [125, null, null, 10], tot + ' tapped');
     }
   });
+  test(mode + ' round 22: the invoice\'s rate tapped while "Is the total X?" waits, beside his base and IVA that carry his rate: his figures keep it', async () => {
+    for (const photo of [true, false]) for (const last of ['__mine', '__read']) {
+      const c = await begin(photo, readObras, [121, 100, 21, 21]);
+      await c.say('the total was 125', { amount: 125 });
+      const s0 = await c.say('the IVA was at 10%: base 110 and IVA 11', { net: 110, vat: 11, vat_pct: 10 });
+      assert.equal(s0.question && s0.question.field, 'amount', 'his 110 + 11 at 125: ' + JSON.stringify(s0.question));
+      asked(await c.say('sorry, forget the 10%, the IVA is as on the invoice', { vat_pct: 21 }), 'take-back', RATE_Q);
+      const t = await c.say('__read', null, { tap: '__read' });
+      assert.equal(t.question && t.question.field, 'amount', '21 tapped: "Is the total 121?" again: ' + JSON.stringify(t.question));
+      const o = t.question.options.find(x => Number(x.id) === 121);
+      assert.ok(o, JSON.stringify(t.question.options));
+      const f = await c.say(o.label, null, { tap: o.id });
+      assert.equal(f.question && f.question.field, 'figures', '121: "Which base and IVA?": ' + JSON.stringify(f.question));
+      assert.deepEqual(split(await c.say(last, null, { tap: last })), last === '__mine' ? [121, 110, 11, 10] : [121, 100, 21, 21], last + ' (round 22 before this: his 110 + 11 with the rate left empty)');
+    }
+  });
   test(mode + ' round 22: "as in your first message" only on a rate his first message held, never one the model filled in', async () => {
     const rdP = Object.assign({}, base, { vendor: 'Plumber', category: 'maintenance_repairs', amount: 121, net: 100, vat: 21, vat_pct: 21 });
     for (const [first, re] of [['Plumber 121', /^Which IVA rate: 10 % as you said, or 21 %\?$/], ['Plumber 121 with IVA 21% included', /^Which IVA rate: 10 % as you said, or 21 % as in your first message\?$/]]) for (const tap of ['__mine', '__read']) {

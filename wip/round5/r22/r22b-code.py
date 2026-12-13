@@ -11,7 +11,11 @@ rep("    const hp = c.rate ? Object.assign({}, c.mine, r === 'read' && rateFits(
     """    // (round 22, check B of round 21) ...and with the rate tapped where they do not: the rate the button names is the rate
     // written ("21 % as on the invoice" tapped beside his 105 + 16: round 21 wrote the 10 he had taken back, the invoice's
     // base and IVA going with 21 kept it off his figures, rateKept)
-    const hp = c.rate ? Object.assign({}, c.mine, r === 'read' ? { vat_pct: finite(c.shown.read.vat_pct) ? Number(c.shown.read.vat_pct) : null } : {}) : pick;""")
+    // His base and IVA that carry the other rate keep it while they are held: the rate tapped is his (rate_said), and
+    // "Which base and IVA?" then asks between his figures and the invoice's, his carrying their own rate (round 11: 10,
+    // never 21 beside 110 + 11)
+    const tr = c.rate && r === 'read' && finite(c.shown.read.vat_pct) ? Number(c.shown.read.vat_pct) : null, own = c.rate && finite(c.mine.vat_pct) && rateFits(c.mine.net, c.mine.vat, c.mine.vat_pct) && !rateFits(c.mine.net, c.mine.vat, tr);
+    const hp = c.rate ? Object.assign({}, c.mine, r === 'read' && !own ? { vat_pct: tr } : {}) : pick;""")
 # 2. figures of his that carry both rates (0 + 0; a few cents) answer nothing: asked, as for neither
 rep("      if (fo && !fm) { merged.vat_pct = po;", "      const amb = rateFits(read.held.net, read.held.vat, 4) && rateFits(read.held.net, read.held.vat, 21);   // (round 22) 0 + 0, a few cents: no rate told\n      if (fo && !fm && !amb) { merged.vat_pct = po;")
 rep("      else if (!fm && !fo) figPick = Object.assign(", "      else if (fm === fo || amb) figPick = Object.assign(")

@@ -4,14 +4,15 @@
 // failed messages, and the invited addresses. What it may change: invitations (add, remove, workspaces allowed) and an
 // account's monthly limit. It never opens anyone's records.
 // In English only: James is the one admin (13 December 2026).
-import { html } from './h.js?vo2tfdxumx';
-import { useState, useEffect } from 'preact/hooks';
-import { fmtDay, dayOf, parseMoney } from './lib.js?vo2tfdxumx';
-import { Sheet, Confirm, Field } from './ui.js?vo2tfdxumx';
-import * as db from './db.js?vo2tfdxumx';
+import { html } from './h.js?v2lwk28x4d';
+import { useState, useEffect, useRef } from 'preact/hooks';
+import { fmtDay, dayOf, parseMoney } from './lib.js?v2lwk28x4d';
+import { Sheet, Confirm, Field } from './ui.js?v2lwk28x4d';
+import * as db from './db.js?v2lwk28x4d';
 
-// Spend is kept in millionths of a dollar (ai_usage.cost_microusd); limits in US cents.
-export const usd = micro => { const n = Number(micro || 0); return n > 0 && n < 5000 ? 'under $0.01' : '$' + (n / 1e6).toFixed(2); };
+// Spend is kept in millionths of a dollar (ai_usage.cost_microusd); limits in US cents. Spend is rounded UP to the cent,
+// as Settings, Assistant usage and the limit itself count it, so "$20.00 of $20.00" means the limit is reached.
+export const usd = micro => '$' + (Math.ceil(Number(micro || 0) / 10000) / 100).toFixed(2);
 export const usdCents = c => '$' + (Number(c || 0) / 100).toFixed(2);
 const KIND = { chat: 'Chat', photo: 'Photos of documents', summary: 'Chat summaries', transcribe: 'Voice (Google)', legacy: 'Old assistant' };
 const plural = (n, one, many) => n + ' ' + (Number(n) === 1 ? one : many);
@@ -30,23 +31,24 @@ export function adminError(e) {
 export function AdminPage({ onClose, toast }) {
   const [o, setO] = useState(null);
   const [err, setErr] = useState(null);
-  const [round, setRound] = useState(0);              // loads again after every change
   const [inv, setInv] = useState({ email: '', note: '' });
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false), alive = useRef(true);   // a second tap before the screen has redrawn sees busyRef
   const [capFor, setCapFor] = useState(null);         // { id, name, value } while the limit sheet is open
   const [dropInv, setDropInv] = useState(null);       // the invitation "Remove" was tapped for: asked first
-  useEffect(() => {
-    let on = true;
-    db.rpc('admin_overview').then(r => { if (on) { setO(r); setErr(null); } }).catch(e => { if (on) setErr(adminError(e)); });
-    return () => { on = false; };
-  }, [round]);
-  // one change at a time; the toast says it worked only after the database answered
+  const load = () => db.rpc('admin_overview').then(r => { if (alive.current) { setO(r); setErr(null); } }).catch(e => { if (alive.current) setErr(adminError(e)); });
+  useEffect(() => { load(); return () => { alive.current = false; }; }, []);
+  // One change at a time. The toast says it worked only after the database answered, and the buttons stay off until the
+  // page shows the new figures: a second quick tap on + used to send the same number again from the old screen.
   const act = async (fn, args, done) => {
-    if (busy) return false;
-    setBusy(true);
-    try { await db.rpc(fn, args); toast(done); setRound(r => r + 1); return true; }
-    catch (e) { toast(adminError(e)); return false; }
-    finally { setBusy(false); }
+    if (busyRef.current) { toast('One moment: the last change is still being saved.'); return false; }
+    busyRef.current = true; setBusy(true);
+    try { await db.rpc(fn, args); }
+    catch (e) { busyRef.current = false; if (alive.current) setBusy(false); toast(adminError(e)); return false; }
+    toast(done);
+    await load();
+    busyRef.current = false; if (alive.current) setBusy(false);
+    return true;
   };
   const saveCap = async () => {
     const cents = parseMoney(capFor.value);
@@ -64,7 +66,7 @@ export function AdminPage({ onClose, toast }) {
   return html`<div class="full admin" key="admin"><div class="inner">
     <div class="titlebar"><h2 class="title">Admin</h2><button class="small" style="min-height:44px;padding:10px 16px;" onClick=${onClose}>Back</button></div>
     <p class="muted" style="margin:0 0 4px;">Only admins see this page. It shows no one's bookings or expenses.</p>
-    ${err && html`<p class="bad" style="margin:0;">${err}</p>`}
+    ${err && html`<p class="bad" style="margin:0;">${err}</p><button class="btn soft" onClick=${() => { setErr(null); load(); }}>Try again</button>`}
     ${!o && !err && html`<p class="muted" style="margin:0;">…</p>`}
     ${o && html`
     <section class="card"><h3 class="eyebrow">Assistant spend</h3>
@@ -124,6 +126,6 @@ export function AdminPage({ onClose, toast }) {
     <//>`}
     ${dropInv && html`<${Confirm} title="Remove this invitation?" danger confirmLabel="Yes, remove it" cancelLabel="Keep it" onClose=${() => setDropInv(null)}
       lines=${[dropInv.email, 'They can no longer set up a workspace of their own. A workspace they already set up stays theirs, with everything in it.']}
-      onConfirm=${async () => { const e = dropInv.email; setDropInv(null); await act('admin_remove_invite', { p_email: e }, 'Invitation removed: ' + e); }} />`}
+      onConfirm=${async () => { const e = dropInv.email; if (await act('admin_remove_invite', { p_email: e }, 'Invitation removed: ' + e)) setDropInv(null); }} />`}
   </div></div>`;
 }

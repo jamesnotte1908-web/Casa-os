@@ -393,7 +393,7 @@ await check('Settings at 390, dark: Sign out is red, its question is readable, a
 const ADMIN_OVERVIEW = { month: '2026-12', spend: { month_microusd: 16750000, last_month_microusd: 7000000, calls: 41, by_kind: { chat: 12000000, photo: 3500000, transcribe: 250000 } },
   accounts: [{ id: 'a1', name: 'Ibiza villas', owner_email: 'owner@casa.test', villas: 3, people: 2, new_assistant: true, cap_cents: 2000, spent_microusd: 19000000, messages: 120, failed: 2, last_active: '2026-12-12T10:00:00Z', created_at: '2026-11-01T10:00:00Z' },
     { id: 'a2', name: 'A very long workspace name that goes on and on for the layout', owner_email: 'someone.with.a.very.long.address.indeed@example-company-with-a-long-name.co.uk', villas: 1, people: 1, new_assistant: true, cap_cents: 5000, spent_microusd: 0, messages: 0, failed: 0, last_active: null, created_at: '2026-12-10T10:00:00Z' }],
-  invites: [{ email: 'a.really.long.invited.address.for.testing@gmail.com', note: 'a note that is also rather long, to see it wrap on a phone', created_at: '2026-12-01T10:00:00Z', used_at: null, max_workspaces: 2, workspaces: 0 }],
+  invites: [{ email: 'a.really.long.invited.address.for.testing@example.com', note: 'a note that is also rather long, to see it wrap on a phone', created_at: '2026-12-01T10:00:00Z', used_at: null, max_workspaces: 2, workspaces: 0 }],
   admins: ['boss@casa.test'] };
 for (const dark of [false, true]) {
   await check('Admin page at 390' + (dark ? ', dark' : '') + ': nothing wider than the screen, long addresses wrap, buttons can be tapped', { tab: 'today', width: 390, height: 844, schema: 61, tables: { houses: HOUSES }, rpc: { casa_is_admin: () => true, admin_overview: () => ADMIN_OVERVIEW } }, async page => {

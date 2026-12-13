@@ -74,6 +74,20 @@ export function cardActions(p, canWrite) {
   return [];
 }
 
+// The apps an email he confirmed can open in, with the draft filled in; he presses send himself. James, 13 December 2026:
+// the Gmail website asked him to sign in again; on his phone he uses the Gmail or the Outlook app. "Mail app" is the
+// phone's own choice of mail app (mailto:), the Gmail and Outlook apps have their own links, the website stays last.
+export function mailLinks(payload) {
+  const p = payload || {}; const to = String(p.to || ''), subject = String(p.subject || ''), body = String(p.body || '');
+  const q = pairs => pairs.map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+  return [
+    { id: 'mail', label: 'Mail app', url: 'mailto:' + encodeURIComponent(to).replace(/%40/g, '@') + '?' + q([['subject', subject], ['body', body]]) },
+    { id: 'gmail', label: 'Gmail app', url: 'googlegmail://co?' + q([['to', to], ['subject', subject], ['body', body]]) },
+    { id: 'outlook', label: 'Outlook app', url: 'ms-outlook://compose?' + q([['to', to], ['subject', subject], ['body', body]]) },
+    { id: 'web', label: 'Gmail website', url: 'https://mail.google.com/mail/?view=cm&fs=1&' + q([['to', to], ['su', subject], ['body', body]]) }
+  ];
+}
+
 // The link the app opens for a confirmed message card. The owner presses send himself.
 export function messageLink(payload) {
   const p = payload || {}; const body = String(p.body || '');

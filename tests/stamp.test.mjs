@@ -29,7 +29,9 @@ test('no line in site/ carries a stray stamp (the corruption of fix 7)', () => {
 });
 
 test('the Gmail compose link is intact', () => {
-  assert.match(read('site/chat.js'), /https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=/);
+  // since 13 December 2026 both chats take the mail links from site/assistant/cards.js (mailLinks)
+  assert.match(read('site/assistant/cards.js'), /https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&/);
+  assert.match(read('site/assistant/cards.js'), /'mailto:' \+ /);
 });
 
 // The stamp is the site's version: a phone notices a newer site by it (site/update.js). A change to site/ without a new

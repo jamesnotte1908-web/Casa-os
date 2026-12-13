@@ -90,8 +90,10 @@ export function getLang() { return localStorage.getItem('casa.lang') || 'en'; }
 export function setLang(l) { localStorage.setItem('casa.lang', l); window.dispatchEvent(new Event('casa:lang')); }
 export function tr(s) { return t(s); }
 // Copy chat (13 December 2026)
-Object.assign(D.fr, { 'Copy chat': 'Copier la conversation', 'Chat copied. Paste it anywhere.': 'Conversation copiée. Collez-la où vous voulez.', 'This phone did not allow copying. Select the text below and copy it.': 'Ce téléphone n’a pas permis la copie. Sélectionnez le texte ci-dessous et copiez-le.', 'Me': 'Moi', 'copied': 'copiée le' });
-Object.assign(D.es, { 'Copy chat': 'Copiar el chat', 'Chat copied. Paste it anywhere.': 'Chat copiado. Pégalo donde quieras.', 'This phone did not allow copying. Select the text below and copy it.': 'Este teléfono no permitió copiar. Selecciona el texto de abajo y cópialo.', 'Me': 'Yo', 'copied': 'copiado el' });
+Object.assign(D.fr, { 'Copy chat': 'Copier la conversation', 'Chat copied. Paste it anywhere.': 'Conversation copiée. Collez-la où vous voulez.', 'This phone did not allow copying. Select the text below and copy it.': 'Ce téléphone n’a pas permis la copie. Sélectionnez le texte ci-dessous et copiez-le.' });
+Object.assign(D.es, { 'Copy chat': 'Copiar el chat', 'Chat copied. Paste it anywhere.': 'Chat copiado. Pégalo donde quieras.', 'This phone did not allow copying. Select the text below and copy it.': 'Este teléfono no permitió copiar. Selecciona el texto de abajo y cópialo.' });
+Object.assign(D.fr, { 'Open the email in': 'Ouvrir l’e-mail dans', 'The draft opens ready to send. You press send in the mail app.': 'Le brouillon s’ouvre prêt à partir. Vous appuyez sur envoyer dans l’app de mail.', 'Mail app': 'App Mail', 'Gmail app': 'App Gmail', 'Outlook app': 'App Outlook', 'Gmail website': 'Site Gmail' });
+Object.assign(D.es, { 'Open the email in': 'Abrir el correo en', 'The draft opens ready to send. You press send in the mail app.': 'El borrador se abre listo para enviar. Tú pulsas enviar en la app de correo.', 'Mail app': 'App Mail', 'Gmail app': 'App Gmail', 'Outlook app': 'App Outlook', 'Gmail website': 'Web de Gmail' });
 export function t(s) { const l = getLang(); return (D[l] && D[l][s]) || s; }
 export const LANG_NAME = { en: 'English', fr: 'French', es: 'Spanish' };
 

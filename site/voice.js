@@ -2,8 +2,8 @@
 // reads them before anything is sent. The phone's own speech recognition is used where it exists; otherwise the
 // recording goes to the Worker (/ai/transcribe).
 import { useState, useEffect, useRef } from 'preact/hooks';
-import * as ai from './ai.js?vwdvijnevm';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vwdvijnevm';
+import * as ai from './ai.js?vnukray5v0';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vnukray5v0';
 
 export const fmtClock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 

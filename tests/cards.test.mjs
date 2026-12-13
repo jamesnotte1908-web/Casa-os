@@ -1,7 +1,7 @@
 // How a stored card is shown (site/assistant/cards.js). Pure functions.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { showMoney, showDate, showValue, showRow, outcomeText, cardActions, messageLink } from '../site/assistant/cards.js';
+import { showMoney, showDate, showValue, showRow, outcomeText, cardActions, messageLink, mailLinks } from '../site/assistant/cards.js';
 
 test('money is shown from integer cents, the way the rest of the app writes it', () => {
   assert.equal(showMoney(35050), '€350,50');
@@ -57,4 +57,15 @@ test('"Saved" exists only for an applied card; a viewer gets no buttons', () => 
 test('a message card opens WhatsApp or a Gmail draft with the text in place', () => {
   assert.equal(messageLink({ channel: 'whatsapp', to: '+34 611 222 333', body: 'Hola & adiós' }), 'https://wa.me/34611222333?text=Hola%20%26%20adi%C3%B3s');
   assert.equal(messageLink({ channel: 'email', to: 'maria@example.com', subject: 'Linen', body: 'Ready\nnow' }), 'https://mail.google.com/mail/?view=cm&fs=1&to=maria%40example.com&su=Linen&body=Ready%0Anow');
+});
+
+test('mail links (13 December 2026): the phone\'s mail app, the Gmail app, the Outlook app, the Gmail website, each with the draft', () => {
+  const l = mailLinks({ to: 'maria@example.com', subject: 'Linen & towels', body: 'Ready\nnow? 100%' });
+  assert.deepEqual(l.map(x => x.id), ['mail', 'gmail', 'outlook', 'web']);
+  assert.equal(l[0].url, 'mailto:maria@example.com?subject=Linen%20%26%20towels&body=Ready%0Anow%3F%20100%25');
+  assert.equal(l[1].url, 'googlegmail://co?to=maria%40example.com&subject=Linen%20%26%20towels&body=Ready%0Anow%3F%20100%25');
+  assert.equal(l[2].url, 'ms-outlook://compose?to=maria%40example.com&subject=Linen%20%26%20towels&body=Ready%0Anow%3F%20100%25');
+  assert.equal(l[3].url, 'https://mail.google.com/mail/?view=cm&fs=1&to=maria%40example.com&su=Linen%20%26%20towels&body=Ready%0Anow%3F%20100%25');
+  // an address with a + or a space stays one address
+  assert.equal(mailLinks({ to: 'a+b@x.es' })[0].url, 'mailto:a%2Bb@x.es?subject=&body=');
 });

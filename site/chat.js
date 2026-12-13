@@ -1,15 +1,15 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vwdvijnevm';
+import { html } from './h.js?vnukray5v0';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vwdvijnevm';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat } from './ui.js?vwdvijnevm';
-import { clashesFor, ClashSheet } from './forms.js?vwdvijnevm';
-import * as db from './db.js?vwdvijnevm';
-import * as ai from './ai.js?vwdvijnevm';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vwdvijnevm';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vwdvijnevm';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vwdvijnevm';
-import { isClosed, openVillas, becomesAhead } from './villas.js?vwdvijnevm';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vnukray5v0';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat, MailSheet } from './ui.js?vnukray5v0';
+import { clashesFor, ClashSheet } from './forms.js?vnukray5v0';
+import * as db from './db.js?vnukray5v0';
+import * as ai from './ai.js?vnukray5v0';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vnukray5v0';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vnukray5v0';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vnukray5v0';
+import { isClosed, openVillas, becomesAhead } from './villas.js?vnukray5v0';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
@@ -245,6 +245,7 @@ const SAVE = { remember_contact: 'Save contact', add_service: 'Confirm service',
 
 export function Chat({ S, open, toast }) {
   const threadRef = useRef(null);
+  const [mailDraft, setMailDraft] = useState(null);
   const T = today();
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -886,10 +887,10 @@ export function Chat({ S, open, toast }) {
       } else if (p.kind === 'send_message') {
         if (!f.to) { toast(t('Add an address or number first')); return; }
         const body = f.message || '';
-        let url;
-        if (f.channel === 'whatsapp') { const num = String(f.to).replace(/[^\d]/g, ''); url = 'https://wa.me/' + num + '?text=' + encodeURIComponent(body); }
-        else url = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(f.to) + '&su=' + encodeURIComponent(f.subject || '') + '&body=' + encodeURIComponent(body);
-        window.open(url, '_blank', 'noopener');
+        // WhatsApp opens at once; an email offers the mail apps, as real links he taps (James, 13 December 2026: the
+        // Gmail website asked him to sign in; on the phone he uses the Gmail or the Outlook app).
+        if (f.channel === 'whatsapp') { const num = String(f.to).replace(/[^\d]/g, ''); window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(body), '_blank', 'noopener'); }
+        else setMailDraft({ to: f.to, subject: f.subject || '', body });
         const who = S.facts.find(x => x.active && new RegExp(String(f.to).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(x.label));
         if (!who && f.to && /@|\d{6,}/.test(f.to)) await db.insert('facts', { workspace_id: wsId, label: (p.summary.match(/to ([^,.]+)/i) || [null, f.to])[1].trim() + (f.channel === 'whatsapp' ? ' WhatsApp: ' : ' email: ') + f.to, value: { channel: f.channel, to: f.to } }).catch(() => {});
         ref = { type: 'note' }; chip = (f.channel === 'whatsapp' ? 'WhatsApp' : 'Email') + ' · ' + f.to;
@@ -1225,7 +1226,7 @@ export function Chat({ S, open, toast }) {
     ${renaming && html`<div class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;"><input class="input" autoFocus value=${renaming.name} onInput=${e => setRenaming(Object.assign({}, renaming, { name: e.target.value }))} onKeyDown=${async e => { if (e.key === 'Enter') { setLocalChats(l => l.some(x => x.id === renaming.id) ? l.map(x => x.id === renaming.id ? Object.assign({}, x, { name: renaming.name.trim() || 'Chat' }) : x) : l.concat([Object.assign({}, chats.find(x => x.id === renaming.id) || {}, { name: renaming.name.trim() || 'Chat' })])); await db.update('chats', renaming.id, { name: renaming.name.trim() || 'Chat' }); setRenaming(null); } }} /><button class="btn" style="min-height:44px;" onClick=${async () => { await db.update('chats', renaming.id, { name: renaming.name.trim() || 'Chat' }); setRenaming(null); }}>${t('Save')}</button><button class="small" onClick=${() => setRenaming(null)}>${t('Cancel')}</button></div>`}
     ${session && session.proposal && !session.proposal.done && !busy && html`<div class="strip amber">Waiting on you — one question open</div>`}
     ${!visible.length && html`<p class="muted" style="margin:30px 0;text-align:center;font-size:16px;">Nothing filed yet. Say what happened, or photograph an invoice, a booking or a payment.</p>`}
-    ${visible.length ? html`<${CopyChat} threadRef=${threadRef} toast=${toast} title=${() => 'Casa OS chat · ' + (houseName || '')} />` : null}
+    ${mailDraft && html`<${MailSheet} draft=${mailDraft} onClose=${() => setMailDraft(null)} />`}
     <div class="thread" ref=${threadRef}>
       ${visible.map(m0 => {
         const m = overrides[m0.id] ? Object.assign({}, m0, overrides[m0.id], { body: Object.assign({}, m0.body, overrides[m0.id].body || {}) }) : m0;
@@ -1254,6 +1255,7 @@ export function Chat({ S, open, toast }) {
       })}
       ${busy && html`<div class="typing"><span></span><span></span><span></span></div>`}
     </div>
+    ${visible.length ? html`<${CopyChat} threadRef=${threadRef} toast=${toast} title=${() => 'Casa OS chat · ' + (S.activeHouse === 'all' ? t('All villas') : (houseName || ''))} />` : null}
     <div style="height:8px;"></div>
     ${S.canWrite && html`<div class="composer">
       ${!atBottom && html`<button class="tobottom" aria-label="Newest messages" onClick=${() => { const m = document.querySelector('.main'); if (m) m.scrollTo({ top: m.scrollHeight, behavior: 'smooth' }); }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15"></path><path d="M6 13l6 6 6-6"></path></svg></button>`}

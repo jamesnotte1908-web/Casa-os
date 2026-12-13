@@ -1,8 +1,9 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?vwdvijnevm';
+import { html } from './h.js?vnukray5v0';
 import { useState, useEffect } from 'preact/hooks';
-import { today } from './lib.js?vwdvijnevm';
-import { t } from './i18n.js?vwdvijnevm';
+import { today } from './lib.js?vnukray5v0';
+import { t, getLang } from './i18n.js?vnukray5v0';
+import { mailLinks } from './assistant/cards.js';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
 // A form half filled in must not vanish by a slip of the thumb; it is closed with its own button.
@@ -118,10 +119,11 @@ export function shownText(node) {
   let s = '';
   const space = () => { if (s && !/\s$/.test(s)) s += ' '; };
   const walk = n => {
-    if (n.nodeType === 3) { s += n.nodeValue.replace(/\s+/g, ' '); return; }
+    if (n.nodeType === 3) { s += n.nodeValue.replace(/[^\S\n]+/g, ' '); return; }        // a line break he or the reply wrote stays
     if (n.nodeType !== 1) return;
     if (n.style && n.style.display === 'none') return;
-    if (n.classList && n.classList.contains('msgactions')) return;
+    if (n.classList && (n.classList.contains('msgactions') || n.classList.contains('wrong'))) return;   // Delete/Cancel, "This was wrong"
+    if (n.classList && n.classList.contains('quote')) { const q = (n.textContent || '').replace(/\s+/g, ' ').trim(); if (q) s += '\n(answering: ' + q + ')\n'; return; }
     const tag = String(n.tagName).toUpperCase();
     if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG') return;
     if (tag === 'BR') { s += '\n'; return; }
@@ -136,22 +138,29 @@ export function shownText(node) {
     const block = BLOCK.test(tag);
     if (block) s += '\n'; else space();
     for (const c of Array.from(n.childNodes)) walk(c);
+    if (n.classList && n.classList.contains('k') && !/:\s*$/.test(s)) s += ':';      // a card line: "Paid by: Cash"
     if (block) s += '\n'; else space();
   };
   walk(node);
   return s.split('\n').map(l => l.replace(/[ \t ]+/g, ' ').trim()).filter(Boolean).join('\n');
 }
 
+const OWN = { en: { me: 'Me', copied: 'copied', older: 'Older messages are not in this copy: tap "Earlier messages" first to include them.' },
+  fr: { me: 'Moi', copied: 'copiée le', older: 'Les messages plus anciens ne sont pas dans cette copie : touchez « Messages précédents » d’abord.' },
+  es: { me: 'Yo', copied: 'copiado el', older: 'Los mensajes anteriores no están en esta copia: toca «Mensajes anteriores» primero.' } };
 export function threadText(el, title) {
+  const words = OWN[getLang()] || OWN.en;
   const out = [title];
   if (!el) return out.join('\n');
+  // 4. a copy that looks whole but is not: older turns not loaded yet are said to be missing
+  if (Array.from(el.children).some(c => c.tagName === 'BUTTON')) out.push(words.older);
   const hidden = n => { for (let x = n; x && x !== el; x = x.parentElement) if (x.style && x.style.display === 'none') return true; return false; };
   for (const n of Array.from(el.querySelectorAll('.daymark, .msg'))) {
     if (hidden(n)) continue;
-    const text = shownText(n);
+    const text = shownText(n) || (n.classList.contains('user') ? '(photo)' : '');   // a photo still loading has no text yet
     if (!text) continue;
     if (n.classList.contains('daymark')) { out.push('', '--- ' + text + ' ---'); continue; }
-    const who = n.classList.contains('user') ? t('Me') : 'Casa';
+    const who = n.classList.contains('user') ? (OWN[getLang()] || OWN.en).me : 'Casa';
     out.push(who + ': ' + text.split('\n').join('\n    '));
   }
   return out.join('\n');
@@ -167,9 +176,10 @@ export function copyText(text) {
       const ok = document.execCommand && document.execCommand('copy'); ta.remove(); return !!ok;
     } catch (e) { return false; }
   };
+  // When writeText is refused, the sheet is shown at once: a late execCommand on iOS can report a copy that did not happen.
   try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(() => true, () => viaArea());
-  } catch (e) { /* falls through */ }
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(() => true, () => false);
+  } catch (e) { return Promise.resolve(false); }
   return Promise.resolve(viaArea());
 }
 
@@ -177,7 +187,7 @@ export function copyText(text) {
 export function CopyChat({ threadRef, title, toast }) {
   const [shown, setShown] = useState(null);
   const go = () => {
-    const text = threadText(threadRef.current, title() + ' · ' + t('copied') + ' ' + new Date().toLocaleString());
+    const text = threadText(threadRef.current, title() + ' · ' + (OWN[getLang()] || OWN.en).copied + ' ' + new Date().toLocaleString());
     copyText(text).then(ok => { if (ok) toast(t('Chat copied. Paste it anywhere.')); else setShown(text); });
   };
   return html`<div class="copybar"><button class="small" onClick=${go}>${t('Copy chat')}</button></div>
@@ -185,4 +195,20 @@ export function CopyChat({ threadRef, title, toast }) {
       <p class="muted" style="margin:0 0 10px;">${t('This phone did not allow copying. Select the text below and copy it.')}</p>
       <textarea class="input copytext" readonly value=${shown} style="width:100%;min-height:300px;font-size:14px;user-select:text;-webkit-user-select:text;"></textarea>
     <//>`}`;
+}
+
+// After Confirm on an email card: which app opens the draft. Real links, so the phone hands them to the app; the app
+// used last time is first. Nothing is written here: the card itself was already decided by Confirm.
+const MAIL_KEY = 'casa.mailapp';
+export function MailSheet({ draft, onClose }) {
+  let last = null; try { last = localStorage.getItem(MAIL_KEY); } catch (e) { /* private mode */ }
+  const links = mailLinks(draft);
+  const ordered = links.filter(l => l.id === last).concat(links.filter(l => l.id !== last));
+  const pick = id => { try { localStorage.setItem(MAIL_KEY, id); } catch (e) { /* private mode */ } setTimeout(onClose, 400); };
+  return html`<${Sheet} title=${t('Open the email in')} onClose=${onClose} instant=${true}>
+    <p class="muted" style="margin:0 0 12px;">${t('The draft opens ready to send. You press send in the mail app.')}${draft.to ? ' · ' + draft.to : ''}</p>
+    <div class="form mailpick" style="gap:8px;">
+      ${ordered.map((l, i) => html`<a key=${l.id} class=${'btn block mailapp' + (i === 0 ? ' primary' : ' soft')} data-app=${l.id} href=${l.url} target=${l.id === 'web' ? '_blank' : null} rel=${l.id === 'web' ? 'noopener' : null} onClick=${() => pick(l.id)}>${t(l.label)}</a>`)}
+    </div>
+  <//>`;
 }

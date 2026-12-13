@@ -276,6 +276,9 @@ html.dark a { color: #9FC3D6; }
 .msgactions { display: flex; gap: 6px; margin-bottom: 4px; }
 .msg { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .copybar { display: flex; justify-content: flex-end; margin: 4px 0 2px; }
+a.btn.mailapp { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+html.dark a.btn.mailapp { color: #1C1A17; }
+html.dark a.btn.mailapp.soft { color: #EDE9E1; }
 .hero { min-height: 150px; }
 .hero-shade { display: none; }
 @media (min-width: 900px) { .hero { min-height: 170px; } }

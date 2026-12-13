@@ -4,15 +4,15 @@
 // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
 // word "Saved" is only ever shown after the database has answered that the write succeeded.
 // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
-import { html } from './h.js?vwdvijnevm';
+import { html } from './h.js?vnukray5v0';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vwdvijnevm';
-import { Mic, Camera, Arrow, closeOnOutside, CopyChat } from './ui.js?vwdvijnevm';
-import * as db from './db.js?vwdvijnevm';
-import * as ai from './ai.js?vwdvijnevm';
-import { t, getLang } from './i18n.js?vwdvijnevm';
-import { useVoice, fmtClock } from './voice.js?vwdvijnevm';
-import { openVillas } from './villas.js?vwdvijnevm';
+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vnukray5v0';
+import { Mic, Camera, Arrow, closeOnOutside, CopyChat, MailSheet } from './ui.js?vnukray5v0';
+import * as db from './db.js?vnukray5v0';
+import * as ai from './ai.js?vnukray5v0';
+import { t, getLang } from './i18n.js?vnukray5v0';
+import { useVoice, fmtClock } from './voice.js?vnukray5v0';
+import { openVillas } from './villas.js?vnukray5v0';
 import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -21,6 +21,7 @@ const FN = { confirm: 'apply_proposal', undo: 'undo_proposal', dismiss: 'dismiss
 
 export function Chat2({ S, open, toast }) {
   const threadRef = useRef(null);
+  const [mailDraft, setMailDraft] = useState(null);
   const chatId = S.activeHouse === 'all' ? 'all' : S.activeHouse;
   const chatRef = useRef(chatId); chatRef.current = chatId;
   const villa = S.houses.find(h => h.id === chatId) || null;
@@ -131,8 +132,9 @@ export function Chat2({ S, open, toast }) {
   async function act(p, what) {
     if (inflight.current.has(p.id)) return;
     inflight.current.add(p.id); setActing(a => Object.assign({}, a, { [p.id]: what }));
-    // A message card opens WhatsApp or mail in the same tap (a phone blocks a window opened later). Nothing is written.
-    if (what === 'confirm' && p.tool === 'propose_message') window.open(messageLink(p.patch), '_blank', 'noopener');
+    // A message card opens WhatsApp in the same tap (a phone blocks a window opened later), or the choice of mail app,
+    // whose buttons are real links tapped by him (the Gmail website asked him to sign in: 13 December 2026). Nothing is written.
+    if (what === 'confirm' && p.tool === 'propose_message') { if ((p.patch || {}).channel === 'whatsapp') window.open(messageLink(p.patch), '_blank', 'noopener'); else setMailDraft(p.patch || {}); }
     try {
       const r = await db.rpc(FN[what], { p_id: p.id });
       if (r && r.ok) {
@@ -178,7 +180,7 @@ export function Chat2({ S, open, toast }) {
       <p class="muted" style="margin:26px 0 12px;text-align:center;font-size:16px;">${villa ? villa.name + ' · ' : ''}${t('Say what happened, or photograph an invoice, a booking or a payment. For example:')}</p>
       ${examples.map(x => html`<button key=${x} class="example" onClick=${() => { setInput(x); setTimeout(() => taRef.current && taRef.current.focus(), 30); }}>${x}</button>`)}
     </div>`}
-    ${all.length ? html`<${CopyChat} threadRef=${threadRef} toast=${toast} title=${() => 'Casa OS chat · ' + (villa ? villa.name : t('All villas'))} />` : null}
+    ${mailDraft && html`<${MailSheet} draft=${mailDraft} onClose=${() => setMailDraft(null)} />`}
     <div class="thread" ref=${threadRef}>
       ${more && html`<button class="small" style="align-self:center;margin-top:10px;" onClick=${loadOlder}>${t('Earlier messages')}</button>`}
       ${all.map(turn => html`<div key=${turn.id}>
@@ -199,6 +201,7 @@ export function Chat2({ S, open, toast }) {
       </div>`}
       ${busy && html`<div class="working"><div class="typing"><span></span><span></span><span></span></div>${status ? html`<span class="statusline">${status}</span>` : null}</div>`}
     </div>
+    ${all.length ? html`<${CopyChat} threadRef=${threadRef} toast=${toast} title=${() => 'Casa OS chat · ' + (villa ? villa.name : t('All villas'))} />` : null}
     ${wrong && html`<div class="scrim" onClick=${closeOnOutside(() => setWrong(null))}><div class="sheet">
       <div class="sheet-head"><h2>${t('This was wrong')}</h2><button class="small" onClick=${() => setWrong(null)}>${t('Close')}</button></div>
       <p class="muted" style="margin:0 0 10px;">${t('Tell us in a few words what should have happened. The messages are sent along so it can be fixed.')}</p>

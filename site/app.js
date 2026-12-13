@@ -1,20 +1,20 @@
 window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
 // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
-import { html, render } from './h.js?vc7nxlnabs';
+import { html, render } from './h.js?vv051iqsrt';
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { fmtFull, today, ACCENTS } from './lib.js?vc7nxlnabs';
-import * as db from './db.js?vc7nxlnabs';
-import { workerConfigured, shrinkForUpload } from './ai.js?vc7nxlnabs';
-import { useToast, Chips, Field, Guard } from './ui.js?vc7nxlnabs';
-import { Today, Calendar, Todo, Accounts } from './screens.js?vc7nxlnabs';
-import { Operations, StayOps, ensureStayTasks } from './ops.js?vc7nxlnabs';
-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vc7nxlnabs';
-import { Chat } from './chat.js?vc7nxlnabs';
-import { Chat2 } from './chat2.js?vc7nxlnabs';
-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vc7nxlnabs';
-import { t, getLang, startAutoTranslate } from './i18n.js?vc7nxlnabs';
-import './theme.js?vc7nxlnabs';
-import { openVillas } from './villas.js?vc7nxlnabs';
+import { fmtFull, today, ACCENTS } from './lib.js?vv051iqsrt';
+import * as db from './db.js?vv051iqsrt';
+import { workerConfigured, shrinkForUpload } from './ai.js?vv051iqsrt';
+import { useToast, Chips, Field, Guard } from './ui.js?vv051iqsrt';
+import { Today, Calendar, Todo, Accounts } from './screens.js?vv051iqsrt';
+import { Operations, StayOps, ensureStayTasks } from './ops.js?vv051iqsrt';
+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vv051iqsrt';
+import { Chat } from './chat.js?vv051iqsrt';
+import { Chat2 } from './chat2.js?vv051iqsrt';
+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vv051iqsrt';
+import { t, getLang, startAutoTranslate } from './i18n.js?vv051iqsrt';
+import './theme.js?vv051iqsrt';
+import { openVillas } from './villas.js?vv051iqsrt';
 
 const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
 
@@ -213,8 +213,11 @@ function Shell({ user, ws, spaces, data, toast, setWs }) {
   const sub = (tab === 'today' ? fmtFull(T) + ' · ' : '') + (house ? house.name : t('All villas'));
   const open = s => setSheet(s);
   const aiMissing = tab === 'chat' && !workerConfigured();
-  // The new assistant shows only where the database has its tables (migration 052) AND it is switched on for this workspace.
-  const newChat = (data.schema || 0) >= 52 && !!(data.admin && data.admin.assistant_v2);
+  // The new assistant: from migration 061 every workspace has it (James, 13 December 2026: for all accounts, no switch),
+  // unless its row was set back to the old one in the SQL editor in an emergency. Between 052 and 061 it showed only
+  // where it was switched on by hand.
+  const newChat = (data.schema || 0) >= 61 ? !(data.admin && data.admin.assistant_v2 === false)
+    : (data.schema || 0) >= 52 && !!(data.admin && data.admin.assistant_v2);
 
   return html`<div key=${langKey} class="shell" style=${'--acc:' + accent}>
     <header class="header">

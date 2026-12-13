@@ -300,5 +300,49 @@ for (const [w, h] of [[375, 667], [390, 844]]) {
   });
 }
 
+// ---------------- Holding a message; the email sheet (13 December 2026) ----------------
+// A real touch hold (Chrome DevTools touch events, as a phone sends them), not simulated pointer events.
+const touchHold = async (page, pt, ms) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pt.x, y: pt.y }] });
+  await page.waitForTimeout(ms);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(700);
+};
+const centre = (page, sel, re) => page.evaluate(([s, src]) => { const r0 = new RegExp(src); const el = [...document.querySelectorAll(s)].find(x => r0.test(x.textContent.trim())); el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }, [sel, re.source]);
+{
+  const calls = [];
+  const mailCard = pcard({ id: 'pm1', tool: 'propose_message', action: 'send', summary: 'E-mail to Vincent', patch: { channel: 'email', to: 'vincent.longname@example.com', subject: 'Rental car', body: 'Just if he needs it' },
+    card: { title: 'Message', confirm: 'Open and send', subject: 'Vincent', rows: [{ key: 'to', label: 'To', type: 'text', old: null, new: 'vincent.longname@example.com' }] } });
+  const thread = [turn(1, { reply: 'Here is the expense.', proposals: [pcard({ id: 'pe1' })] }), turn(2, { reply: 'Noted for the villa.\nAnything else?' }), turn(3, { reply: 'Here is the e-mail.', proposals: [mailCard] })];
+  const rpc = Object.assign(chatRpc(thread), {
+    apply_proposal: a => { calls.push('apply:' + a.p_id); return a.p_id === 'pm1' ? { ok: true, status: 'applied', result: { table: null, id: null, after: null, payload: mailCard.patch } } : { ok: true, status: 'applied', result: { table: 'expenses', id: 'e1', after: { id: 'e1', workspace_id: WS } } }; },
+    dismiss_proposal: a => { calls.push('dismiss:' + a.p_id); return { ok: true, status: 'dismissed' }; } });
+  await check('Chat: a slow press on Dismiss dismisses (never Confirm); holding a reply opens the menu and presses nothing', { tab: 'chat', tables: { houses: HOUSES }, rpc }, async page => {
+    await page.waitForSelector('.aicard .btn.soft'); await page.waitForTimeout(400);
+    await touchHold(page, await centre(page, '.aicard button', /^Dismiss$/), 800);
+    assert.ok(calls.includes('dismiss:pe1') && !calls.some(c => c.startsWith('apply')), 'a held Dismiss dismisses and confirms nothing: ' + JSON.stringify(calls));
+    assert.equal(await page.evaluate(() => !!document.querySelector('.msgactions')), false, 'holding a button opens no menu');
+    await touchHold(page, await centre(page, '.bubble', /^Noted for the villa/), 800);
+    const after = await page.evaluate(() => ({ menu: [...document.querySelectorAll('.msgactions button')].map(b => b.textContent.trim()), toast: (document.querySelector('.toast') || {}).textContent || '' }));
+    assert.deepEqual(after.menu, ['Copy', 'Cancel'], 'the menu is open and waits for a tap: ' + JSON.stringify(after));
+    assert.doesNotMatch(after.toast, /copied/i, 'the finger lifting copied nothing');
+  });
+  // On an iPhone the chat's scrolling area keeps a sheet opened inside it below the tab bar (Safari: a scrolling
+  // area with -webkit-overflow-scrolling makes its own layer). James, 13 December 2026: the last mail app was under
+  // the tabs and could not be reached. The same layer is made here, so Chromium shows what the iPhone showed.
+  for (const [w, h] of [[375, 667], [390, 844]]) await check('Chat at ' + w + ': the email sheet opened inside the chat is not under the tab bar (as on an iPhone)', { tab: 'chat', width: w, height: h, tables: { houses: HOUSES }, rpc }, async page => {
+    await page.addStyleTag({ content: '.main { position: relative; z-index: 0; }' });
+    await page.waitForSelector('.aicard'); await page.waitForTimeout(300);
+    await page.locator('.aicard button', { hasText: /^Open and send$/ }).click();
+    await page.waitForSelector('.mailpick a'); await page.waitForTimeout(400);
+    const r = await page.evaluate(() => { const links = [...document.querySelectorAll('.mailpick a')]; const last = links[links.length - 1]; last.scrollIntoView({ block: 'nearest' }); const b = last.getBoundingClientRect(); const x = b.left + b.width / 2, y = b.top + b.height / 2; const hit = document.elementFromPoint(x, y); const nav = document.querySelector('.nav'); const nr = nav.getBoundingClientRect(); return { n: links.length, hitLast: !!hit && hit.closest('a') === last, under: hit ? (hit.closest('.nav') ? 'tab bar' : hit.className) : null, navShown: getComputedStyle(nav).display !== 'none' && nr.height > 0, navTop: Math.round(nr.top), lastBottom: Math.round(b.bottom), vh: innerHeight }; });
+    assert.equal(r.n, 4, 'four mail choices');
+    assert.ok(r.hitLast, 'the last choice takes the tap (what is there: ' + r.under + ') ' + JSON.stringify(r));
+    assert.ok(!r.navShown || r.lastBottom <= r.navTop, 'no choice lies under the tab bar: ' + JSON.stringify(r));
+    assert.ok(r.lastBottom <= r.vh, 'the last choice is on the screen: ' + JSON.stringify(r));
+  });
+}
+
 console.log(failed ? '\n' + failed + ' layout check(s) FAILED' : '\nall layout checks passed');
 process.exit(failed ? 1 : 0);

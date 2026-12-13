@@ -433,3 +433,7 @@ html.dark .main > .calbar { background: #17161A; border-color: #2C2A31; }
 @media (min-width: 900px) { .main > .calbar { top: -28px; margin: -28px -32px -6px; padding: 14px 32px 10px; } }
 @media print { .main > .calbar { position: static !important; } }
 @media (min-width: 600px) and (max-width: 899px) { .main > .calbar { top: -18px; margin: -18px -24px -6px; padding: 12px 24px 8px; } }
+/* A sheet opened inside a screen's scrolling area (the mail apps after an email card, Copy, the chat list) must not
+   end under the tab bar: on an iPhone that area keeps the sheet below the tabs, so the last choice could not be
+   reached (James, 13 December 2026). While such a sheet is open, the tabs step aside. */
+@media (max-width: 899px) { .shell:has(.main .scrim) .nav { display: none; } }

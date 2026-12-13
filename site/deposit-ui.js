@@ -3,13 +3,13 @@
 // What a deposit IS and every figure comes from site/deposits.js; nothing is worked out here. The fields come with
 // migration 007: until it has run, depositsOn() is false and none of this is shown.
 // A security deposit is never rent: it is in no income, received, owed or net figure.
-import { html } from './h.js?vtgy9hyuqf';
+import { html } from './h.js?vo2tfdxumx';
 import { useState, useRef } from 'preact/hooks';
-import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?vtgy9hyuqf';
-import { Chips, DateField, Field } from './ui.js?vtgy9hyuqf';
-import * as db from './db.js?vtgy9hyuqf';
-import { t } from './i18n.js?vtgy9hyuqf';
-import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?vtgy9hyuqf';
+import { fmt, fmtDay, parseMoney, today, diff } from './lib.js?vo2tfdxumx';
+import { Chips, DateField, Field } from './ui.js?vo2tfdxumx';
+import * as db from './db.js?vo2tfdxumx';
+import { t } from './i18n.js?vo2tfdxumx';
+import { depositsOn, depositOf, depositReceived, depositSettled, depositNotSettled, depositNotReceived, depositsSummary, depositMessage } from './deposits.js?vo2tfdxumx';
 
 const METHODS = [['transfer', 'Transfer'], ['cash', 'Cash'], ['card', 'Card'], ['card_hold', 'Hold on a card']];
 const methodName = m => { const x = METHODS.find(y => y[0] === m); return x ? t(x[1]) : ''; };

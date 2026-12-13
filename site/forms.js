@@ -1,26 +1,26 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?vtgy9hyuqf';
-import { DefaultTasksSettings } from './ops.js?vtgy9hyuqf';
+import { html } from './h.js?vo2tfdxumx';
+import { DefaultTasksSettings } from './ops.js?vo2tfdxumx';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?vtgy9hyuqf';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vtgy9hyuqf';
-import { t, getLang, setLang } from './i18n.js?vtgy9hyuqf';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vtgy9hyuqf';
-import { AdminPage } from './admin.js?vtgy9hyuqf';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?vo2tfdxumx';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vo2tfdxumx';
+import { t, getLang, setLang } from './i18n.js?vo2tfdxumx';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vo2tfdxumx';
+import { AdminPage } from './admin.js?vo2tfdxumx';
 function plainErr(e) { const m = String(e && e.message || e); if (/this villa (is closed|has a history|still has stays to come)/i.test(m)) return db.plainError(e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?vtgy9hyuqf';
-import * as db from './db.js?vtgy9hyuqf';
-import { DepositSection } from './deposit-ui.js?vtgy9hyuqf';
-import { depositsOn } from './deposits.js?vtgy9hyuqf';
+import { applyTheme } from './theme.js?vo2tfdxumx';
+import * as db from './db.js?vo2tfdxumx';
+import { DepositSection } from './deposit-ui.js?vo2tfdxumx';
+import { depositsOn } from './deposits.js?vo2tfdxumx';
 // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
 import { markLineReceived, lineOffer } from './assistant/payments.js';
 // a payment line read as the sums read it: the stay's sheet opens with a line whose amount or day cannot be read
 import { lineOf } from './assistant/totals.js';
 // (4/24) a total corrected by hand empties the base and IVA read with the old one: one rule with the chat and the Worker
 import { ivaCleared, clearedWhat } from './assistant/invoices.js';
-import { runningVersion } from './update.js?vtgy9hyuqf';
-import { shrinkImage } from './ai.js?vtgy9hyuqf';
-import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?vtgy9hyuqf';
+import { runningVersion } from './update.js?vo2tfdxumx';
+import { shrinkImage } from './ai.js?vo2tfdxumx';
+import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?vo2tfdxumx';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 

@@ -1,20 +1,20 @@
 window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
 // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
-import { html, render } from './h.js?vtgy9hyuqf';
+import { html, render } from './h.js?vo2tfdxumx';
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { fmtFull, today, ACCENTS } from './lib.js?vtgy9hyuqf';
-import * as db from './db.js?vtgy9hyuqf';
-import { workerConfigured, shrinkForUpload } from './ai.js?vtgy9hyuqf';
-import { useToast, Chips, Field, Guard } from './ui.js?vtgy9hyuqf';
-import { Today, Calendar, Todo, Accounts } from './screens.js?vtgy9hyuqf';
-import { Operations, StayOps, ensureStayTasks } from './ops.js?vtgy9hyuqf';
-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vtgy9hyuqf';
-import { Chat } from './chat.js?vtgy9hyuqf';
-import { Chat2 } from './chat2.js?vtgy9hyuqf';
-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vtgy9hyuqf';
-import { t, getLang, startAutoTranslate } from './i18n.js?vtgy9hyuqf';
-import './theme.js?vtgy9hyuqf';
-import { openVillas } from './villas.js?vtgy9hyuqf';
+import { fmtFull, today, ACCENTS } from './lib.js?vo2tfdxumx';
+import * as db from './db.js?vo2tfdxumx';
+import { workerConfigured, shrinkForUpload } from './ai.js?vo2tfdxumx';
+import { useToast, Chips, Field, Guard } from './ui.js?vo2tfdxumx';
+import { Today, Calendar, Todo, Accounts } from './screens.js?vo2tfdxumx';
+import { Operations, StayOps, ensureStayTasks } from './ops.js?vo2tfdxumx';
+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vo2tfdxumx';
+import { Chat } from './chat.js?vo2tfdxumx';
+import { Chat2 } from './chat2.js?vo2tfdxumx';
+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vo2tfdxumx';
+import { t, getLang, startAutoTranslate } from './i18n.js?vo2tfdxumx';
+import './theme.js?vo2tfdxumx';
+import { openVillas } from './villas.js?vo2tfdxumx';
 
 const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
 
@@ -213,11 +213,11 @@ function Shell({ user, ws, spaces, data, toast, setWs }) {
   const sub = (tab === 'today' ? fmtFull(T) + ' · ' : '') + (house ? house.name : t('All villas'));
   const open = s => setSheet(s);
   const aiMissing = tab === 'chat' && !workerConfigured();
-  // The new assistant: from migration 061 every workspace has it (James, 13 December 2026: for all accounts, no switch),
-  // unless its row was set back to the old one in the SQL editor in an emergency. Between 052 and 061 it showed only
-  // where it was switched on by hand.
-  const newChat = (data.schema || 0) >= 61 ? !(data.admin && data.admin.assistant_v2 === false)
-    : (data.schema || 0) >= 52 && !!(data.admin && data.admin.assistant_v2);
+  // The new assistant shows where the database has its tables (migration 052) AND this workspace's row has it on. Since
+  // 061 every workspace has its row switched on (James, 13 December 2026: for all accounts, no switch). A missing or
+  // unreadable row is the old assistant, exactly as the Worker reads it (assistant_preflight), so the screen never offers
+  // a chat the Worker would refuse.
+  const newChat = (data.schema || 0) >= 52 && !!(data.admin && data.admin.assistant_v2);
 
   return html`<div key=${langKey} class="shell" style=${'--acc:' + accent}>
     <header class="header">

@@ -4,11 +4,11 @@
 // failed messages, and the invited addresses. What it may change: invitations (add, remove, workspaces allowed) and an
 // account's monthly limit. It never opens anyone's records.
 // In English only: James is the one admin (13 December 2026).
-import { html } from './h.js?vtgy9hyuqf';
+import { html } from './h.js?vo2tfdxumx';
 import { useState, useEffect } from 'preact/hooks';
-import { fmtDay, dayOf, parseMoney } from './lib.js?vtgy9hyuqf';
-import { Sheet, Confirm, Field } from './ui.js?vtgy9hyuqf';
-import * as db from './db.js?vtgy9hyuqf';
+import { fmtDay, dayOf, parseMoney } from './lib.js?vo2tfdxumx';
+import { Sheet, Confirm, Field } from './ui.js?vo2tfdxumx';
+import * as db from './db.js?vo2tfdxumx';
 
 // Spend is kept in millionths of a dollar (ai_usage.cost_microusd); limits in US cents.
 export const usd = micro => { const n = Number(micro || 0); return n > 0 && n < 5000 ? 'under $0.01' : '$' + (n / 1e6).toFixed(2); };

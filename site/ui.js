@@ -1,8 +1,8 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?vnukray5v0';
+import { html } from './h.js?vbagh36bk4';
 import { useState, useEffect } from 'preact/hooks';
-import { today } from './lib.js?vnukray5v0';
-import { t, getLang } from './i18n.js?vnukray5v0';
+import { today } from './lib.js?vbagh36bk4';
+import { t, getLang } from './i18n.js?vbagh36bk4';
 import { mailLinks } from './assistant/cards.js';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
@@ -204,11 +204,14 @@ export function MailSheet({ draft, onClose }) {
   let last = null; try { last = localStorage.getItem(MAIL_KEY); } catch (e) { /* private mode */ }
   const links = mailLinks(draft);
   const ordered = links.filter(l => l.id === last).concat(links.filter(l => l.id !== last));
-  const pick = id => { try { localStorage.setItem(MAIL_KEY, id); } catch (e) { /* private mode */ } setTimeout(onClose, 400); };
-  return html`<${Sheet} title=${t('Open the email in')} onClose=${onClose} instant=${true}>
+  // The sheet stays until he taps Close: an app that is not on the phone, or "Cancel" on the phone's "Open in Gmail?",
+  // must leave the draft here to try another app. A tap beside it does not close it either (the card is already decided).
+  const pick = id => { try { localStorage.setItem(MAIL_KEY, id); } catch (e) { /* private mode */ } };
+  return html`<div class="scrim"><div class="sheet">
+    <div class="sheet-head"><h2>${t('Open the email in')}</h2><button class="small" onClick=${onClose}>${t('Close')}</button></div>
     <p class="muted" style="margin:0 0 12px;">${t('The draft opens ready to send. You press send in the mail app.')}${draft.to ? ' · ' + draft.to : ''}</p>
     <div class="form mailpick" style="gap:8px;">
-      ${ordered.map((l, i) => html`<a key=${l.id} class=${'btn block mailapp' + (i === 0 ? ' primary' : ' soft')} data-app=${l.id} href=${l.url} target=${l.id === 'web' ? '_blank' : null} rel=${l.id === 'web' ? 'noopener' : null} onClick=${() => pick(l.id)}>${t(l.label)}</a>`)}
+      ${ordered.map((l, i) => html`<a key=${l.id} class=${'btn block mailapp' + (i === 0 ? ' primary' : ' soft')} data-app=${l.id} href=${l.url} target=${l.id === 'web' ? '_blank' : undefined} rel=${l.id === 'web' ? 'noopener' : undefined} onClick=${() => pick(l.id)}>${t(l.label)}</a>`)}
     </div>
-  <//>`;
+  </div></div>`;
 }

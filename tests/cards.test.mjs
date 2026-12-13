@@ -68,4 +68,5 @@ test('mail links (13 December 2026): the phone\'s mail app, the Gmail app, the O
   assert.equal(l[3].url, 'https://mail.google.com/mail/?view=cm&fs=1&to=maria%40example.com&su=Linen%20%26%20towels&body=Ready%0Anow%3F%20100%25');
   // an address with a + or a space stays one address
   assert.equal(mailLinks({ to: 'a+b@x.es' })[0].url, 'mailto:a%2Bb@x.es?subject=&body=');
+  assert.equal(mailLinks({ to: 'a@x.es, b@y.es' })[0].url, 'mailto:a@x.es,b@y.es?subject=&body=', 'two addresses stay two');
 });

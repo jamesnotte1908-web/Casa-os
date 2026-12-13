@@ -1,15 +1,15 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vnukray5v0';
+import { html } from './h.js?vbagh36bk4';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vnukray5v0';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat, MailSheet } from './ui.js?vnukray5v0';
-import { clashesFor, ClashSheet } from './forms.js?vnukray5v0';
-import * as db from './db.js?vnukray5v0';
-import * as ai from './ai.js?vnukray5v0';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vnukray5v0';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vnukray5v0';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vnukray5v0';
-import { isClosed, openVillas, becomesAhead } from './villas.js?vnukray5v0';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vbagh36bk4';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat, MailSheet } from './ui.js?vbagh36bk4';
+import { clashesFor, ClashSheet } from './forms.js?vbagh36bk4';
+import * as db from './db.js?vbagh36bk4';
+import * as ai from './ai.js?vbagh36bk4';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vbagh36bk4';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vbagh36bk4';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vbagh36bk4';
+import { isClosed, openVillas, becomesAhead } from './villas.js?vbagh36bk4';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
@@ -983,7 +983,7 @@ export function Chat({ S, open, toast }) {
         // a kind this screen does not know how to save must never be reported as saved
         toast(t('I cannot save this kind of card yet. Nothing was changed.')); return;
       }
-      const savedAs = { kind: 'saved', body: { chip, ref, text: p.kind === 'send_message' ? (f.channel === 'whatsapp' ? 'WhatsApp opened with the message ready — press send there.' : 'Gmail opened with the draft ready — press send there.') : p.kind === 'create_booking' && !f.friend ? (ref && ref.type === 'booking' && (S.bookings.find(b => b.id === ref.id) || {}).status === 'confirmed' || f.status === 'confirmed' ? t('Saved as confirmed.') : f.status === 'enquiry' ? t('Saved as an enquiry.') : 'Saved as an option. Confirm it when the contract is signed.') : p.kind === 'export_csv' ? 'File made — it downloaded to this device.' : 'Saved.' } };
+      const savedAs = { kind: 'saved', body: { chip, ref, text: p.kind === 'send_message' ? (f.channel === 'whatsapp' ? 'WhatsApp opened with the message ready — press send there.' : 'The draft is ready in the mail app you picked — press send there.') : p.kind === 'create_booking' && !f.friend ? (ref && ref.type === 'booking' && (S.bookings.find(b => b.id === ref.id) || {}).status === 'confirmed' || f.status === 'confirmed' ? t('Saved as confirmed.') : f.status === 'enquiry' ? t('Saved as an enquiry.') : 'Saved as an option. Confirm it when the contract is signed.') : p.kind === 'export_csv' ? 'File made — it downloaded to this device.' : 'Saved.' } };
       // a booking read off a photo keeps which photo it came from: the money read off the same photo goes onto its stay
       if (p.kind === 'create_booking' && msg.body.photoMsgId) savedAs.body.doc = msg.body.photoMsgId;
       // ...and the key of the money given with it in the same reply, typed or photographed (newStayOf)

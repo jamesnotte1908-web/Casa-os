@@ -81,7 +81,8 @@ export function mailLinks(payload) {
   const p = payload || {}; const to = String(p.to || ''), subject = String(p.subject || ''), body = String(p.body || '');
   const q = pairs => pairs.map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
   return [
-    { id: 'mail', label: 'Mail app', url: 'mailto:' + encodeURIComponent(to).replace(/%40/g, '@') + '?' + q([['subject', subject], ['body', body]]) },
+    // several addresses stay several: each is encoded, the comma between them is not (RFC 6068)
+    { id: 'mail', label: 'Mail app', url: 'mailto:' + to.split(/[,;]/).map(a => a.trim()).filter(Boolean).map(a => encodeURIComponent(a).replace(/%40/g, '@')).join(',') + '?' + q([['subject', subject], ['body', body]]) },
     { id: 'gmail', label: 'Gmail app', url: 'googlegmail://co?' + q([['to', to], ['subject', subject], ['body', body]]) },
     { id: 'outlook', label: 'Outlook app', url: 'ms-outlook://compose?' + q([['to', to], ['subject', subject], ['body', body]]) },
     { id: 'web', label: 'Gmail website', url: 'https://mail.google.com/mail/?view=cm&fs=1&' + q([['to', to], ['su', subject], ['body', body]]) }

@@ -59,4 +59,10 @@ test('new chat: an email card offers the mail apps as links he taps; the Gmail w
   // the app he picks is first next time
   app.click(sheet.querySelector('a[data-app="gmail"]'));
   assert.equal(app.win.localStorage.getItem('casa.mailapp'), 'gmail');
+  await app.sleep(500);
+  assert.ok(app.$('.mailpick'), 'the sheet stays, to try another app if that one did not open');
+  app.click(app.$('.scrim'));
+  assert.ok(app.$('.mailpick'), 'a tap beside it does not lose the draft');
+  app.click(app.byText('.sheet-head button', /^Close$/));
+  await app.until(() => !app.$('.mailpick'), 'closed with Close');
 });

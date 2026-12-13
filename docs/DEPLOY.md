@@ -80,7 +80,14 @@ the migrations there first.
 
 ## Part 3. The migrations, in number order
 
-For each file in `sql/migrations/`:
+**The short way (one paste):** after 005 and 007 (on live since 3 December 2026):
+1. Run `sql/preview/020_status_preview.sql`. It changes nothing; look at the result (or send it) before going on.
+2. Paste the whole of `sql/migrate-all.sql` (migrations 008 to 060 in one file) and press Run once. The SQL Editor
+   runs it as one transaction: if any part fails, nothing at all is changed. Safe to run twice. It worked when the
+   one result reads "Done. Casa OS database version 60". The file is copied from `sql/migrations/` by
+   `npm run sql:bundle`, and `tests/sql-bundle.test.mjs` proves it on the live layout.
+
+**The long way, one file at a time.** For each file in `sql/migrations/`:
 1. Read the comment at the top. It says what changes.
 2. If `sql/preview/` has a file with the same number, run that first and look at the result. A preview changes nothing.
 3. Supabase, SQL Editor, paste the migration, Run. Every migration is safe to run twice.

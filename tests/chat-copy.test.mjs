@@ -79,4 +79,9 @@ test('old chat: an email card offers the mail apps as links he taps; WhatsApp is
   assert.deepEqual(links.map(l => l[0]), ['mail', 'gmail', 'outlook', 'web']);
   assert.equal(links[0][1], 'mailto:maria@example.com?subject=Linen&body=Ready%0Anow');
   assert.equal(app.log.opened.length, opened, 'the Gmail website no longer opens by itself');
+  // James, 13 December 2026: an "Email saved" notice popped up over the conversation for seconds. The chat itself says
+  // what happened ("The draft is ready ... press send there" and the chip), so no notice is shown on top of it.
+  await app.until(() => /The draft is ready in the mail app you picked/.test(app.text()), 'the line in the chat');
+  await sleep(50);
+  assert.ok(!app.$$('.toast').some(x => /saved/i.test(x.textContent)), 'no "saved" notice over the conversation: ' + app.$$('.toast').map(x => x.textContent).join(' | '));
 });

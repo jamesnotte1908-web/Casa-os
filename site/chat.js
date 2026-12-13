@@ -1,15 +1,15 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?v8b77i2a2y';
+import { html } from './h.js?vpbk1mi68c';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?v8b77i2a2y';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat, MailSheet, CopySheet, copyMessage, holdToSelect } from './ui.js?v8b77i2a2y';
-import { clashesFor, ClashSheet } from './forms.js?v8b77i2a2y';
-import * as db from './db.js?v8b77i2a2y';
-import * as ai from './ai.js?v8b77i2a2y';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v8b77i2a2y';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v8b77i2a2y';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v8b77i2a2y';
-import { isClosed, openVillas, becomesAhead } from './villas.js?v8b77i2a2y';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vpbk1mi68c';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat, MailSheet, CopySheet, copyMessage, holdToSelect } from './ui.js?vpbk1mi68c';
+import { clashesFor, ClashSheet } from './forms.js?vpbk1mi68c';
+import * as db from './db.js?vpbk1mi68c';
+import * as ai from './ai.js?vpbk1mi68c';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vpbk1mi68c';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vpbk1mi68c';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vpbk1mi68c';
+import { isClosed, openVillas, becomesAhead } from './villas.js?vpbk1mi68c';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
@@ -990,7 +990,7 @@ export function Chat({ S, open, toast }) {
       if (p.kind === 'create_booking' && msg.body.newStay) savedAs.body.newStay = msg.body.newStay;
       savedCards.current.set(msg.id, savedAs); // the record is written: from here on this card can never write again
       await patch(msg.id, savedAs);
-      toast(chip.split(' · ')[0] + ' saved');
+      // no "... saved" notice on top of the conversation: the line and the chip above say it (James, 13 December 2026)
       await release(msg.id); // another card, the open question of the next record of the document, or its waiting records may still be open
       learnFrom(p);
     } catch (e) { toast(plainErr(e)); }

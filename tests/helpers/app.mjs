@@ -80,6 +80,7 @@ export async function bootApp(opts) {
   const fetchStub = async (input, init) => {
     const url = typeof input === 'string' ? input : input.url; init = init || {};
     if (input && typeof input !== 'string' && !init.method) init = { method: input.method, headers: input.headers, body: input.body ? await input.text() : undefined };
+    if (o.net) { const r = await o.net(url, init); if (r !== undefined) return r; }   // a test answers one address itself, or throws: no connection
     try {
       // the site asks whether a newer version of itself is on the server (site/update.js): o.indexHtml() answers;
       // without it the server has the version that is running

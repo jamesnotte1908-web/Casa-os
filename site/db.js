@@ -1,7 +1,7 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
-import { uid, fmtDay } from './lib.js?vtamsujea1';
-import { t } from './i18n.js?vtamsujea1';
+import { uid, fmtDay } from './lib.js?vnh877pz6g';
+import { t } from './i18n.js?vnh877pz6g';
 
 const cfg = window.CASA_CONFIG || {};
 export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
@@ -14,7 +14,14 @@ export async function signInWithGoogle() {
   const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + window.location.pathname, queryParams: { prompt: 'select_account' } } });
   if (error) throw error;
 }
-export const signOut = () => sb.auth.signOut();
+// Sign out always signs this phone out. With no connection Supabase cannot tell the server and then keeps the session
+// (even with scope 'local'), so after Reload he was still in. The login stored on the phone is removed here instead.
+export async function signOut() {
+  let error = null;
+  try { ({ error } = await sb.auth.signOut()); } catch (e) { error = e; }
+  if (!error) return;
+  try { const k = sb.auth.storageKey; localStorage.removeItem(k); localStorage.removeItem(k + '-code-verifier'); localStorage.removeItem(k + '-user'); } catch (e) { /* storage blocked: nothing kept there either */ }
+}
 export async function token() { const { data } = await sb.auth.getSession(); return data.session ? data.session.access_token : null; }
 
 // The one place a database error becomes words a person can act on. (ops.js called this before it existed,

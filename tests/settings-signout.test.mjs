@@ -45,3 +45,4 @@ test('Sign out asks first; "Stay signed in" and closing keep him in; "Yes, sign 
   await app.until(() => reloads === 1, 'the page reloads');
   assert.ok(!signedIn(), 'signed out');
 });
+

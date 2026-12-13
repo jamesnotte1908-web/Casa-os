@@ -22,20 +22,22 @@ let copied = [];
 clip.writeText = async text => { copied.push(text); };
 const rowOf = re => app.byText('.bubble', re).closest('.msg');
 const press = (el, type, x, y) => el.dispatchEvent(new app.win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerType: 'touch' }));
+// The click a finger makes carries detail 1 (a click made by code or by a key carries 0, and is never swallowed).
+const finger = el => el.dispatchEvent(new app.win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
 // A hold as a phone delivers it: down, (a tremble or a scroll), up, then the click the phone sends on release.
 // releaseOn: where that click lands (the menu pushes the message down, so it can land on another element).
-async function hold(el, moveBy, releaseOn) {
+async function hold(el, moveBy, releaseOn, ms) {
   press(el, 'pointerdown', 100, 200);
   if (moveBy) { await sleep(150); press(el, 'pointermove', 100, 200 + moveBy); }
-  await sleep(620);
+  await sleep(ms || 620);
   press(el, 'pointerup', 100, 200 + (moveBy || 0));
   await sleep(10);
   const target = typeof releaseOn === 'function' ? releaseOn() : (releaseOn || el);
-  if (target) app.click(target);
+  if (target) finger(target);
   await sleep(20);
 }
 // A tap: down, up, click (a new touch, so it is never mistaken for the end of a hold).
-async function tap(el) { press(el, 'pointerdown', 10, 10); press(el, 'pointerup', 10, 10); app.click(el); await sleep(20); }
+async function tap(el) { press(el, 'pointerdown', 10, 10); press(el, 'pointerup', 10, 10); finger(el); await sleep(20); }
 const menuButton = re => app.until(() => app.byText('.msgactions button', re), 'the ' + re + ' button');
 const menu = () => app.$('.msgactions');
 const menuButtons = () => menu() ? [...menu().querySelectorAll('button')].map(b => b.textContent.trim()) : [];
@@ -141,4 +143,24 @@ test('a slow press on a button inside a message is that button, never a hold', a
   assert.equal(menu(), null, 'holding a button opens no menu');
   assert.equal(pressed, 1, 'and the button gets its click');
   if (retry) { await hold(retry); assert.equal(menu(), null, 'Retry: no menu either'); }
+});
+
+test('a very long hold (16 seconds): the click on release still presses nothing', { timeout: 30000 }, async () => {
+  const before = app.log.writes.filter(w => w.table === 'messages').length;
+  await hold(rowOf(/^Still owed:/), 0, () => app.byText('.msgactions button', /^Delete$/), 16000);
+  assert.ok(menu(), 'the menu stays open');
+  assert.equal(app.log.writes.filter(w => w.table === 'messages').length, before, 'the release did not delete the message');
+  await tap(app.byText('.msgactions button', /^Cancel$/));
+  await app.until(() => !menu(), 'Cancel closes it');
+});
+
+test('a click made by the app itself or by a key right after a hold is never swallowed', async () => {
+  await hold(rowOf(/^Still owed:/), 0, null);                     // the finger lifts, and the phone sends no click
+  assert.ok(menu(), 'the menu is open');
+  let got = 0;
+  const cancel = app.byText('.msgactions button', /^Cancel$/);
+  cancel.addEventListener('click', () => { got++; });
+  cancel.click();                                                // detail 0: a download link clicked by code, or Enter
+  assert.equal(got, 1, 'the click went through');
+  await app.until(() => !menu(), 'and Cancel closed the menu');
 });

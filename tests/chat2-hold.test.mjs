@@ -23,8 +23,10 @@ const copied = [];
 app.win.navigator.clipboard.writeText = async text => { copied.push(text); };
 const press = (el, type) => el.dispatchEvent(new app.win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: 50, clientY: 50, pointerType: 'touch' }));
 // down, up, then the click a phone sends on release (releaseOn: where it lands)
-async function hold(el, releaseOn) { press(el, 'pointerdown'); await sleep(620); press(el, 'pointerup'); await sleep(10); app.click(typeof releaseOn === 'function' ? releaseOn() : (releaseOn || el)); await sleep(20); }
-async function tap(el) { press(el, 'pointerdown'); press(el, 'pointerup'); app.click(el); await sleep(20); }
+// A finger's click carries detail 1; a click made by code or by a key carries 0 and is never swallowed.
+const finger = el => el.dispatchEvent(new app.win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+async function hold(el, releaseOn) { press(el, 'pointerdown'); await sleep(620); press(el, 'pointerup'); await sleep(10); finger(typeof releaseOn === 'function' ? releaseOn() : (releaseOn || el)); await sleep(20); }
+async function tap(el) { press(el, 'pointerdown'); press(el, 'pointerup'); finger(el); await sleep(20); }
 const menuButtons = () => [...app.$('.msgactions').querySelectorAll('button')].map(b => b.textContent.trim());
 
 test('new chat: holding a reply offers Copy and Cancel, and Copy gives that reply only', async () => {

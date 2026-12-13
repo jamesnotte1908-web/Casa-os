@@ -1,8 +1,8 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?vpbk1mi68c';
+import { html } from './h.js?vw8ic1nikl';
 import { useState, useEffect } from 'preact/hooks';
-import { today } from './lib.js?vpbk1mi68c';
-import { t, getLang } from './i18n.js?vpbk1mi68c';
+import { today } from './lib.js?vw8ic1nikl';
+import { t, getLang } from './i18n.js?vw8ic1nikl';
 import { mailLinks } from './assistant/cards.js';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
@@ -221,28 +221,32 @@ export function copyMessage(el, toast, onRefused) {
 // pressed Confirm and wrote the record; a held bubble pressed Delete).
 const CONTROL = 'button, a, input, textarea, select, label, [role="button"], .chip, .fld';
 const onControl = e => !!(e.target && e.target.closest && e.target.closest(CONTROL));
-function swallowNextClick() {
+// down: the finger is still on the glass. No clock runs then: however long the hold, the click that ends it is swallowed
+// (check A, round 2: after a 16 second hold the old 15 second clock had run out and the release pressed Dismiss).
+// Only a click from a finger or a mouse is swallowed (detail 1 or more): a click made by the app itself (a file download)
+// or by a key (Enter, Space) has detail 0 and always goes through.
+function swallowNextClick(down) {
   let tm = null;
   const done = () => { document.removeEventListener('click', kill, true); document.removeEventListener('pointerdown', done, true); document.removeEventListener('pointerup', soon, true); document.removeEventListener('pointercancel', soon, true); clearTimeout(tm); };
-  const kill = e => { e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); done(); };
+  const kill = e => { if (!e.detail) return; e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); done(); };
   const soon = () => { clearTimeout(tm); tm = setTimeout(done, 700); };   // the click comes right after the finger lifts, or not at all
   document.addEventListener('click', kill, true);
   document.addEventListener('pointerdown', done, true);                  // a new touch is a new tap: it must work
   document.addEventListener('pointerup', soon, true);
   document.addEventListener('pointercancel', soon, true);
-  tm = setTimeout(done, 15000);
+  if (!down) soon();                                                      // a menu opened after the button was let go (a right click)
 }
 export const holdToSelect = (ref, onHold) => {
   const stop = () => { if (ref.current && ref.current.t) clearTimeout(ref.current.t); ref.current = null; };
-  const fire = () => { ref.current = { fired: true }; swallowNextClick(); onHold(); try { if (navigator.vibrate) navigator.vibrate(10); } catch (er) { /* no vibration */ } };
+  const fire = down => { ref.current = { fired: true }; swallowNextClick(down); onHold(); try { if (navigator.vibrate) navigator.vibrate(10); } catch (er) { /* no vibration */ } };
   return {
-    onPointerDown: e => { stop(); if ((e.button || 0) > 0 || onControl(e)) return; const x = e.clientX, y = e.clientY; ref.current = { x, y, t: setTimeout(fire, 500) }; },
+    onPointerDown: e => { stop(); if ((e.button || 0) > 0 || onControl(e)) return; const x = e.clientX, y = e.clientY; ref.current = { x, y, t: setTimeout(() => fire(true), 500) }; },
     onPointerMove: e => { const r = ref.current; if (r && r.t && (Math.abs(e.clientX - r.x) > 10 || Math.abs(e.clientY - r.y) > 10)) stop(); },
     onPointerUp: () => { if (ref.current && ref.current.t) stop(); },
     onPointerCancel: () => { if (ref.current && ref.current.t) stop(); },
     onPointerLeave: () => { if (ref.current && ref.current.t) stop(); },
     // Android opens a hold with contextmenu as well: one menu, one swallowed click
-    onContextMenu: e => { if (onControl(e)) return; e.preventDefault(); if (ref.current && ref.current.fired) return; stop(); fire(); }
+    onContextMenu: e => { if (onControl(e)) return; e.preventDefault(); if (ref.current && ref.current.fired) return; const down = !!(ref.current && ref.current.t); stop(); fire(down); }
   };
 };
 

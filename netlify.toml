@@ -4,8 +4,9 @@
 # ignore: a push that changes nothing in site/ (the Worker, the tests, the notes) is not published. The free plan allows
 # about 20 publishes a month (15 of its 300 credits each); on 2 December 2026 they ran out and the site stayed on an old
 # version for 11 days while the Worker kept updating. Netlify skips the publish when this command ends with 0. It
-# publishes when the command fails for any reason: no earlier publish to compare with, a publish asked for by hand
-# (same commit), or an earlier commit it cannot find.
+# publishes when the command fails for any reason: no earlier build to compare with, the same commit built again, or an
+# earlier commit it cannot find. Netlify compares with the last commit it BUILT: after a skipped push, Trigger deploy,
+# "Deploy site" is skipped too. To force a publish, use Trigger deploy, "Clear cache and deploy site".
 [build]
   publish = "site"
   command = ""

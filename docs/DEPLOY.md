@@ -29,7 +29,9 @@ costs 15, so about 20 publishes a month. When they are used up Netlify refuses e
 anywhere you would see it, and the site stays on the last one. This happened on 2 December 2026: the site stayed on
 that version for 11 days while the Worker (Cloudflare has no such limit) kept updating. Since then `netlify.toml` skips
 a push that changes nothing in `site/`, and site changes are pushed together. To check what is live, compare the
-`app.js?v...` stamp in the live `index.html` with the one in `site/index.html`. The ways out if it happens again:
+`app.js?v...` stamp in the live `index.html` with the one in `site/index.html`. When the live stamp is old, publish by
+hand with Deploys, Trigger deploy, **Clear cache and deploy site** (plain "Deploy site" can be skipped by the rule,
+because Netlify compares with the last commit it built, not the last one it published). The ways out if it happens again:
 Netlify's Personal plan (1,000 credits a month), or the site served from Cloudflare.
 
 **Moving the site to another address (done 13 December 2026, `casa-os3` to `casa-os`):**

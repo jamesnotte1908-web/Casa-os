@@ -26,8 +26,11 @@ rep("      else if (!fm && !fo && figuresFit(merged.amount, read.held.net, read.
 rep("    if (parseCents(v.fields.amount) === parseCents(owed.at)) { figPick = owed; delete figPick.at; }",
     "    if (owed.total || parseCents(v.fields.amount) === parseCents(owed.at)) { figPick = owed; delete figPick.at; }")
 # the question: "Is the total X?" before a rate question that waits for it (figPick.later)
-rep("  let question = parsed.__ask || v.ask || villaAsk || figQ || ivaAsk(kind, v.fields, nextState, ctx, { held: newFigs }) || longStayAsk(kind, v.fields, nextState, ctx, doc) || null;",
-    "  const ivaQ = () => ivaAsk(kind, v.fields, nextState, ctx, { held: newFigs });\n  let question = parsed.__ask || v.ask || villaAsk || (figPick && figPick.later ? ivaQ() || figQ : figQ || ivaQ()) || longStayAsk(kind, v.fields, nextState, ctx, doc) || null;")
+o1 = "villaAsk || figQ || ivaAsk(kind, v.fields, nextState, ctx, { held: newFigs }) || longStayAsk(kind, v.fields, nextState, ctx, doc) || null;"
+assert s.count(o1) == 1
+i = s.index(o1); j = s.rindex("\n  let question = ", 0, i) + 1
+s = s[:j] + "  const ivaQ = () => ivaAsk(kind, v.fields, nextState, ctx, { held: newFigs });\n" + s[j:]
+rep(o1, "villaAsk || (figPick && figPick.later ? ivaQ() || figQ : figQ || ivaQ()) || longStayAsk(kind, v.fields, nextState, ctx, doc) || null;")
 rep("figPick.not_doc ? { not_doc: true } : {});\n    if (question && question === figQ) nextState.figures = fq;",
     "figPick.not_doc ? { not_doc: true } : {}, figPick.later || figPick.total ? { total: true } : {});\n    if (question && question === figQ) nextState.figures = fq;")
 open(p, 'w').write(s)

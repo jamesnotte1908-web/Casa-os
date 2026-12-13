@@ -72,6 +72,37 @@ for (const mode of MODES) {
       assert.deepEqual(split(await c.say(tap, null, { tap })), [121, null, null, tap === '__read' ? 10 : rd.vat_pct === null ? null : 21], label + '0 + 0 ' + tap);
     }
   });
+  test(mode + ' round 22: his base and IVA that carry the other rate but not the total: that rate kept as his, the total asked first', async () => {
+    for (const photo of [true, false]) for (const tot of [121, 125]) {
+      // a receipt read without its rate, his total 125, "IVA reducido": "none, or 10 %?"; then 110 + 11 (10 %, 121)
+      const c = await begin(photo, rdNone, [121, 100, 21, null]);
+      assert.deepEqual(split(await c.say('the total was 125', { amount: 125 })), [125, null, null, null], 'his 125');
+      asked(await c.say('IVA reducido', { vat_pct: 10 }), 'IVA reducido', RQnone);
+      const t = await c.say('the base was 110 and the IVA 11', { net: 110, vat: 11 });
+      assert.equal(t.question && t.question.field, 'amount', '110 + 11 at 125: the total first: ' + JSON.stringify(t.question));
+      const o = t.question.options.find(x => Number(x.id) === tot);
+      assert.ok(o, JSON.stringify(t.question.options));
+      const r = await c.say(o.label, null, { tap: o.id });
+      assert.equal(r.question, null, tot + ' tapped: the 10 his base and IVA carry answered the rate question (round 21: none kept): ' + JSON.stringify(r.question));
+      assert.deepEqual(split(r), tot === 121 ? [121, 110, 11, 10] : [125, null, null, 10], tot + ' tapped');
+    }
+  });
+  test(mode + ' round 22: his base and IVA stated again after a total of his emptied them answer "Which IVA rate?" as when given new', async () => {
+    for (const photo of [true, false]) for (const tot of [121, 125]) {
+      const c = await begin(photo, readObras, [121, 100, 21, 21]);
+      assert.deepEqual(split(await c.say('the base was 110 and the IVA 11', { net: 110, vat: 11 })).slice(0, 3), [121, 110, 11], '110 + 11');
+      asked(await c.say('paid by card', { method: 'card', vat_pct: 10 }), 'the model gives 10', RQ);
+      const q = asked(await c.say('the total was 125', { amount: 125 }), 'his 125', RQnone);
+      assert.deepEqual(split(q), [125, null, null, null], 'his 125: base and IVA emptied (4/24)');
+      const t = await c.say('la base era 110 y el IVA 11', { net: 110, vat: 11 });
+      assert.equal(t.question && t.question.field, 'amount', '110 + 11 again at 125: the total first (round 21: question dropped, rate left empty): ' + JSON.stringify(t.question));
+      const o = t.question.options.find(x => Number(x.id) === tot);
+      assert.ok(o, JSON.stringify(t.question.options));
+      const r = await c.say(o.label, null, { tap: o.id });
+      assert.equal(r.question, null, tot + ' tapped: the 10 his base and IVA carry answered the rate question: ' + JSON.stringify(r.question));
+      assert.deepEqual(split(r), tot === 121 ? [121, 110, 11, 10] : [125, null, null, 10], tot + ' tapped');
+    }
+  });
   test(mode + ' round 22: "as in your first message" only on a rate his first message held, never one the model filled in', async () => {
     const rdP = Object.assign({}, base, { vendor: 'Plumber', category: 'maintenance_repairs', amount: 121, net: 100, vat: 21, vat_pct: 21 });
     for (const [first, re] of [['Plumber 121', /^Which IVA rate: 10 % as you said, or 21 %\?$/], ['Plumber 121 with IVA 21% included', /^Which IVA rate: 10 % as you said, or 21 % as in your first message\?$/]]) for (const tap of ['__mine', '__read']) {

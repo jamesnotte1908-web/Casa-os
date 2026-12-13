@@ -15,6 +15,12 @@ rep("    const hp = c.rate ? Object.assign({}, c.mine, r === 'read' && rateFits(
 # 2. figures of his that carry both rates (0 + 0; a few cents) answer nothing: asked, as for neither
 rep("      if (fo && !fm) { merged.vat_pct = po;", "      const amb = rateFits(read.held.net, read.held.vat, 4) && rateFits(read.held.net, read.held.vat, 21);   // (round 22) 0 + 0, a few cents: no rate told\n      if (fo && !fm && !amb) { merged.vat_pct = po;")
 rep("      else if (!fm && !fo) figPick = Object.assign(", "      else if (fm === fo || amb) figPick = Object.assign(")
+# 5. figures of his that carry the other rate and do not make the card's total ("none, or 10 %?" open at 125, then
+# 110 + 11): the rate they carry is kept as his beside the base and IVA left empty (marked as tapped: never "as you
+# said"); round 21 took it onto the card and lost it with the emptied base and IVA (none kept, no question)
+rep("if (rateHis !== null) rateHis = po; }", "if (rateHis !== null) rateHis = po; else if (finite(merged.amount) && !figuresFit(merged.amount, read.held.net, read.held.vat)) { rateHis = po; figTap = po; } }")
+rep("  let figPick = null;\n", "  let figPick = null, figTap = null;   // (round 22) figTap: the rate his base and IVA carry, kept as his (not said)\n")
+rep("state.rate_tap === rateHis) nextState.rate_tap = rateHis;\n", "state.rate_tap === rateHis) nextState.rate_tap = rateHis;\n  if (kind === 'create_expense' && figTap !== null && rateHis === figTap) nextState.rate_tap = figTap;   // (round 22) carried by his figures, not said\n")
 # 4. a rate question that waited for "Is the total X?" is asked after it also where the total he gave emptied the card's
 # rate with its base and IVA (4/24: "no, 10", 110 + 16, then 121 tapped: round 21 left the rate empty with no question)
 rep("(!owed.rate || (finite(v.fields.vat_pct) ? Number(v.fields.vat_pct) : null) === (finite(owed.shown.mine.vat_pct) ? owed.shown.mine.vat_pct : null))) {",
@@ -44,6 +50,16 @@ function firstSaidOf(st) {
 function figOwedOf(st) {""")
 rep("  if (rateOf(state) !== null && state.rate_tap === rateOf(state)) s.rate_tap = state.rate_tap;   // (round 21) ...or tapped\n",
     "  if (rateOf(state) !== null && state.rate_tap === rateOf(state)) s.rate_tap = state.rate_tap;   // (round 21) ...or tapped\n  if (state.kind === 'create_expense' && firstSaidOf(state)) s.first_said = firstSaidOf(state);   // (round 22) ...what his first message held\n")
+# 6. his base and IVA stated again in his words, the same as held ("la base era 110 y el IVA 11" after a total of his
+# emptied the card's): given in this message, as when they change (round 21 dropped the open rate question beside them)
+rep("    if (!figPick && !takeBack && pend && rateNow === null && finite(read.held.net) && finite(read.held.vat) && ['net', 'vat'].some(k => parseCents(read.held[k]) !== parseCents(h0[k]))) {\n",
+    """    // (round 22) his base and IVA stated again in his words in this message, the same as held ("la base era 110 y el IVA
+    // 11" after a total of his emptied the card's): given in this message, as when they change ("Is the total X?" from
+    // them where they do not make it; round 21 dropped the rate question beside them, the rate left empty)
+    const figsNew = ['net', 'vat'].some(k => parseCents(read.held[k]) !== parseCents(h0[k])), figsSaid = ['net', 'vat'].every(k => finite(read.held[k]) && said.has(parseCents(read.held[k])));
+    if (!figPick && !takeBack && pend && rateNow === null && finite(read.held.net) && finite(read.held.vat) && (figsNew || figsSaid)) {
+      if (!figsNew && !mine('amount')) newFigs = true;
+""")
 open(p, 'w').write(s)
 w = root + '/worker/worker.js'; t = open(w).read()
 assert 'first_said' not in t

@@ -1,14 +1,14 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?vnh877pz6g';
+import { html } from './h.js?vc7nxlnabs';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?vnh877pz6g';
-import { Chips, KpiRows, DateField, fitText } from './ui.js?vnh877pz6g';
-import { clashesFor, statusWord } from './forms.js?vnh877pz6g';
-import * as db from './db.js?vnh877pz6g';
-import { turnoverFor, stayBundle } from './ops.js?vnh877pz6g';
-import { t, tr } from './i18n.js?vnh877pz6g';
-import { DepositsCard, DepositAlerts } from './deposit-ui.js?vnh877pz6g';
-import { isClosed, openVillas, villaOfPeriod } from './villas.js?vnh877pz6g';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?vc7nxlnabs';
+import { Chips, KpiRows, DateField, fitText } from './ui.js?vc7nxlnabs';
+import { clashesFor, statusWord } from './forms.js?vc7nxlnabs';
+import * as db from './db.js?vc7nxlnabs';
+import { turnoverFor, stayBundle } from './ops.js?vc7nxlnabs';
+import { t, tr } from './i18n.js?vc7nxlnabs';
+import { DepositsCard, DepositAlerts } from './deposit-ui.js?vc7nxlnabs';
+import { isClosed, openVillas, villaOfPeriod } from './villas.js?vc7nxlnabs';
 // a payment line read as the sums read it (Still owed: an amount that is no number, a day that is no day)
 import { lineOf } from './assistant/totals.js';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }

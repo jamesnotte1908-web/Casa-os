@@ -358,5 +358,35 @@ const centre = (page, sel, re) => page.evaluate(([s, src]) => { const r0 = new R
   });
 }
 
+// ---------------- Sign out in dark mode (13 December 2026) ----------------
+// James asked for Sign out in a slight red "so you can clearly see it", and for a question before it. In dark mode the
+// question's lines were nearly invisible and both reds were lost ("Yes, sign out" looked like "Stay signed in").
+await check('Settings at 390, dark: Sign out is red, its question is readable, and Yes stands apart from Stay signed in', { tab: 'today', width: 390, height: 844, tables: { houses: HOUSES } }, async page => {
+  await page.locator('button', { hasText: /^Settings$/ }).first().click();
+  await page.locator('.full .chip', { hasText: /^Dark$/ }).click();
+  await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
+  const rgb = s => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+  const out = page.locator('.full button', { hasText: /^Sign out$/ });
+  await out.scrollIntoViewIfNeeded();
+  const c = rgb(await out.evaluate(b => getComputedStyle(b).color));
+  assert.ok(c[0] > c[1] + 40 && c[0] > c[2] + 40, 'the Sign out button is red in dark mode: rgb(' + c + ')');
+  await out.click();
+  await page.waitForSelector('.scrim .sheet'); await page.waitForTimeout(300);
+  const r = await page.evaluate(() => {
+    const lum = s => { const [r, g, b] = (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const sheet = document.querySelector('.scrim .sheet'); const bg = getComputedStyle(sheet).backgroundColor;
+    const lines = [...sheet.querySelectorAll('p')].map(p => ({ t: p.textContent.trim().slice(0, 30), ratio: Math.round(ratio(getComputedStyle(p).color, bg) * 10) / 10 }));
+    const btn = re => [...sheet.querySelectorAll('button')].find(b => re.test(b.textContent.trim()));
+    const yes = getComputedStyle(btn(/^Yes, sign out$/)), stay = getComputedStyle(btn(/^Stay signed in$/));
+    return { lines, yesBg: yes.backgroundColor, stayBg: stay.backgroundColor, yesText: ratio(yes.color, yes.backgroundColor) };
+  });
+  assert.ok(r.lines.length >= 2 && r.lines.every(l => l.ratio >= 4.5), 'the question\'s lines are readable: ' + JSON.stringify(r.lines));
+  assert.notEqual(r.yesBg, r.stayBg, '"Yes, sign out" does not look like "Stay signed in": ' + JSON.stringify(r));
+  const y = rgb(r.yesBg);
+  assert.ok(y[0] > y[1] + 40, '"Yes, sign out" is red: ' + r.yesBg);
+  assert.ok(r.yesText >= 4.5, 'its words are readable: ' + r.yesText);
+});
+
 console.log(failed ? '\n' + failed + ' layout check(s) FAILED' : '\nall layout checks passed');
 process.exit(failed ? 1 : 0);

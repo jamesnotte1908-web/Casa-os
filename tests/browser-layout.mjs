@@ -342,6 +342,20 @@ const centre = (page, sel, re) => page.evaluate(([s, src]) => { const r0 = new R
     assert.ok(!r.navShown || r.lastBottom <= r.navTop, 'no choice lies under the tab bar: ' + JSON.stringify(r));
     assert.ok(r.lastBottom <= r.vh, 'the last choice is on the screen: ' + JSON.stringify(r));
   });
+  // The tab bar is hidden while the sheet is open, so closing it makes the chat's window shorter again: the chat must
+  // stay at its last message, not end up 61 px short under the message bar (check A, 13 December 2026).
+  await check('Chat at 375: after the email sheet closes, the chat is still at its last message', { tab: 'chat', width: 375, height: 667, tables: { houses: HOUSES }, rpc }, async page => {
+    await page.waitForSelector('.aicard'); await page.waitForTimeout(300);
+    const gap = () => page.evaluate(() => { const m = document.querySelector('.main'); return Math.round(m.scrollHeight - m.scrollTop - m.clientHeight); });
+    await page.evaluate(() => { const m = document.querySelector('.main'); m.scrollTop = m.scrollHeight; }); await page.waitForTimeout(200);
+    assert.ok(await gap() <= 4, 'the chat starts at its end');
+    await page.locator('.aicard button', { hasText: /^Open and send$/ }).click();
+    await page.waitForSelector('.mailpick a'); await page.waitForTimeout(300);
+    await page.locator('.sheet-head button', { hasText: /^Close$/ }).click();
+    await page.waitForFunction(() => !document.querySelector('.mailpick')); await page.waitForTimeout(400);
+    const g = await gap();
+    assert.ok(g <= 4, 'the chat is at its last message after Close (' + g + ' px short)');
+  });
 }
 
 console.log(failed ? '\n' + failed + ' layout check(s) FAILED' : '\nall layout checks passed');

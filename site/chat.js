@@ -1,15 +1,15 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vw8ic1nikl';
+import { html } from './h.js?vqkc3balri';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vw8ic1nikl';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat, MailSheet, CopySheet, copyMessage, holdToSelect } from './ui.js?vw8ic1nikl';
-import { clashesFor, ClashSheet } from './forms.js?vw8ic1nikl';
-import * as db from './db.js?vw8ic1nikl';
-import * as ai from './ai.js?vw8ic1nikl';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vw8ic1nikl';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vw8ic1nikl';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vw8ic1nikl';
-import { isClosed, openVillas, becomesAhead } from './villas.js?vw8ic1nikl';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vqkc3balri';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat, MailSheet, CopySheet, copyMessage, holdToSelect, keepAtEnd } from './ui.js?vqkc3balri';
+import { clashesFor, ClashSheet } from './forms.js?vqkc3balri';
+import * as db from './db.js?vqkc3balri';
+import * as ai from './ai.js?vqkc3balri';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vqkc3balri';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vqkc3balri';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vqkc3balri';
+import { isClosed, openVillas, becomesAhead } from './villas.js?vqkc3balri';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
@@ -308,6 +308,7 @@ export function Chat({ S, open, toast }) {
   const visible = merged.concat(memMsgs).filter(m => (S.activeHouse === 'all' ? (!m.house_id || (m.role === 'app' && merged.some(u => u.role === 'user' && !u.house_id && Math.abs(new Date(u.created_at) - new Date(m.created_at)) < 120000))) : (m.house_id === S.activeHouse || (S.houses.length === 1 && !m.house_id))) && ((m.chat_id || null) === (currentChat ? currentChat.id : null))).sort((a, b) => a.created_at < b.created_at ? -1 : 1);
   const [hidden, setHidden] = useState({});
   const [selMsg, setSelMsg] = useState(null); const pressT = useRef(null); const [copyShown, setCopyShown] = useState(null);
+  useEffect(() => keepAtEnd(document.querySelector('.main')), []);
   useEffect(() => { if (local.length && local.some(x => S.messages.some(m => m.id === x.id))) setLocal(l => l.filter(x => !S.messages.some(m => m.id === x.id))); }, [S.messages.length]);
   const lastQ = visible.filter(m => m.kind === 'question').slice(-1)[0];
   const toBottom = (smooth) => { const m = document.querySelector('.main'); if (m) m.scrollTo({ top: m.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); };

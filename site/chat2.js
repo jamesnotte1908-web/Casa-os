@@ -4,15 +4,15 @@
 // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
 // word "Saved" is only ever shown after the database has answered that the write succeeded.
 // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
-import { html } from './h.js?vw8ic1nikl';
+import { html } from './h.js?vqkc3balri';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vw8ic1nikl';
-import { Mic, Camera, Arrow, closeOnOutside, CopyChat, MailSheet, CopySheet, copyMessage, holdToSelect } from './ui.js?vw8ic1nikl';
-import * as db from './db.js?vw8ic1nikl';
-import * as ai from './ai.js?vw8ic1nikl';
-import { t, getLang } from './i18n.js?vw8ic1nikl';
-import { useVoice, fmtClock } from './voice.js?vw8ic1nikl';
-import { openVillas } from './villas.js?vw8ic1nikl';
+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vqkc3balri';
+import { Mic, Camera, Arrow, closeOnOutside, CopyChat, MailSheet, CopySheet, copyMessage, holdToSelect, keepAtEnd } from './ui.js?vqkc3balri';
+import * as db from './db.js?vqkc3balri';
+import * as ai from './ai.js?vqkc3balri';
+import { t, getLang } from './i18n.js?vqkc3balri';
+import { useVoice, fmtClock } from './voice.js?vqkc3balri';
+import { openVillas } from './villas.js?vqkc3balri';
 import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -25,6 +25,7 @@ export function Chat2({ S, open, toast }) {
   // Holding a message down: Copy or Cancel. No Delete here: the turns are the record of what the assistant was told and
   // proposed (Report and the cards read them).
   const [selMsg, setSelMsg] = useState(null); const pressT = useRef(null); const [copyShown, setCopyShown] = useState(null);
+  useEffect(() => keepAtEnd(document.querySelector('.main')), []);
   const chatId = S.activeHouse === 'all' ? 'all' : S.activeHouse;
   const chatRef = useRef(chatId); chatRef.current = chatId;
   const villa = S.houses.find(h => h.id === chatId) || null;

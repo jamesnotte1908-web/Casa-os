@@ -1,8 +1,8 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?vw8ic1nikl';
+import { html } from './h.js?vqkc3balri';
 import { useState, useEffect } from 'preact/hooks';
-import { today } from './lib.js?vw8ic1nikl';
-import { t, getLang } from './i18n.js?vw8ic1nikl';
+import { today } from './lib.js?vqkc3balri';
+import { t, getLang } from './i18n.js?vqkc3balri';
 import { mailLinks } from './assistant/cards.js';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
@@ -249,6 +249,17 @@ export const holdToSelect = (ref, onHold) => {
     onContextMenu: e => { if (onControl(e)) return; e.preventDefault(); if (ref.current && ref.current.fired) return; const down = !!(ref.current && ref.current.t); stop(); fire(down); }
   };
 };
+
+// A chat that was at its newest message stays there when its window gets shorter: the tab bar coming back after a sheet
+// closed (check A, round 2: the last line was left 61 px under the message bar), or the keyboard opening.
+export function keepAtEnd(m) {
+  if (!m || typeof ResizeObserver === 'undefined') return () => {};
+  let atEnd = true, h = m.clientHeight;
+  const look = () => { atEnd = m.scrollHeight - m.scrollTop - m.clientHeight <= 4; };
+  const ro = new ResizeObserver(() => { const nh = m.clientHeight; if (nh < h && atEnd) m.scrollTop = m.scrollHeight; h = nh; look(); });
+  m.addEventListener('scroll', look, { passive: true }); ro.observe(m); look();
+  return () => { ro.disconnect(); m.removeEventListener('scroll', look); };
+}
 
 // After Confirm on an email card: which app opens the draft. Real links, so the phone hands them to the app; the app
 // used last time is first. Nothing is written here: the card itself was already decided by Confirm.

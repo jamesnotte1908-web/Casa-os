@@ -1,12 +1,12 @@
 // Casa OS — Settings for what the new assistant knows and costs: Contacts, Notes and standing rules, Assistant usage.
 // These are the same tables the assistant reads (contacts, notes) and the usage log the Worker writes (ai_usage),
 // so what the owner sees here is exactly what the assistant works with. Shown once the migrations have run.
-import { html } from './h.js?vrivlq1blq';
+import { html } from './h.js?v9q5vjdawc';
 import { useState, useEffect } from 'preact/hooks';
-import { Sheet, Chips, Field } from './ui.js?vrivlq1blq';
-import * as db from './db.js?vrivlq1blq';
-import { t } from './i18n.js?vrivlq1blq';
-import { openVillas } from './villas.js?vrivlq1blq';
+import { Sheet, Chips, Field } from './ui.js?v9q5vjdawc';
+import * as db from './db.js?v9q5vjdawc';
+import { t } from './i18n.js?v9q5vjdawc';
+import { openVillas } from './villas.js?v9q5vjdawc';
 
 const KINDS = [['staff', 'Staff'], ['vendor', 'Supplier'], ['guest', 'Guest'], ['owner', 'Owner'], ['other', 'Other']];
 const kindLabel = k => k === 'agency' ? 'Agency' : (KINDS.find(x => x[0] === k) || ['', 'Other'])[1];

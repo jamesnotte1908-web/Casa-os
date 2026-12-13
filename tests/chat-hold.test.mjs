@@ -22,12 +22,21 @@ let copied = [];
 clip.writeText = async text => { copied.push(text); };
 const rowOf = re => app.byText('.bubble', re).closest('.msg');
 const press = (el, type, x, y) => el.dispatchEvent(new app.win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerType: 'touch' }));
-async function hold(el, moveBy) {
+// A hold as a phone delivers it: down, (a tremble or a scroll), up, then the click the phone sends on release.
+// releaseOn: where that click lands (the menu pushes the message down, so it can land on another element).
+async function hold(el, moveBy, releaseOn) {
   press(el, 'pointerdown', 100, 200);
   if (moveBy) { await sleep(150); press(el, 'pointermove', 100, 200 + moveBy); }
   await sleep(620);
   press(el, 'pointerup', 100, 200 + (moveBy || 0));
+  await sleep(10);
+  const target = typeof releaseOn === 'function' ? releaseOn() : (releaseOn || el);
+  if (target) app.click(target);
+  await sleep(20);
 }
+// A tap: down, up, click (a new touch, so it is never mistaken for the end of a hold).
+async function tap(el) { press(el, 'pointerdown', 10, 10); press(el, 'pointerup', 10, 10); app.click(el); await sleep(20); }
+const menuButton = re => app.until(() => app.byText('.msgactions button', re), 'the ' + re + ' button');
 const menu = () => app.$('.msgactions');
 const menuButtons = () => menu() ? [...menu().querySelectorAll('button')].map(b => b.textContent.trim()) : [];
 
@@ -37,7 +46,7 @@ test('holding a message offers Copy, Delete and Cancel; Copy puts exactly that m
   await app.until(() => menu(), 'the menu after a hold');
   assert.deepEqual(menuButtons(), ['Copy', 'Delete', 'Cancel']);
   assert.ok(rowOf(/^Still owed:/).classList.contains('sel'), 'the held message is marked');
-  app.click(app.byText('.msgactions button', /^Copy$/));
+  await tap(app.byText('.msgactions button', /^Copy$/));
   await app.until(() => copied.length === 1, 'the clipboard');
   assert.equal(copied[0], 'Still owed:\n- Smith: 2,000\n- Müller: 500', 'the words of that message only, line breaks kept');
   await app.until(() => /Message copied/.test(app.text()), 'the toast');
@@ -48,17 +57,17 @@ test('holding a message offers Copy, Delete and Cancel; Copy puts exactly that m
 test('Copy leaves out the villa tag, the question it answered and the buttons', async () => {
   copied = [];
   await hold(rowOf(/^Gardener 120 cash$/));
-  app.click(await app.until(() => app.byText('.msgactions button', /^Copy$/), 'Copy'));
+  await tap(await menuButton(/^Copy$/));
   await app.until(() => copied.length === 1, 'the clipboard');
   assert.equal(copied[0], 'Gardener 120 cash');
   copied = [];
   await hold(rowOf(/^Rent$/));
-  app.click(await app.until(() => app.byText('.msgactions button', /^Copy$/), 'Copy'));
+  await tap(await menuButton(/^Copy$/));
   await app.until(() => copied.length === 1, 'the clipboard');
   assert.equal(copied[0], 'Rent');
   copied = [];
   await hold(rowOf(/Could not reach the assistant/));
-  app.click(await app.until(() => app.byText('.msgactions button', /^Copy$/), 'Copy'));
+  await tap(await menuButton(/^Copy$/));
   await app.until(() => copied.length === 1, 'the clipboard');
   assert.equal(copied[0], 'Could not reach the assistant (Load failed). Your words are kept.', 'no [Retry]');
 });
@@ -69,7 +78,7 @@ test('a finger that moves is a scroll, not a hold; a slight tremble still opens 
   assert.equal(menu(), null, 'scrolling over a message opens nothing');
   await hold(rowOf(/^Still owed:/), 4);
   await app.until(() => menu(), 'the menu despite a 4 pixel tremble');
-  app.click(app.byText('.msgactions button', /^Cancel$/));
+  await tap(app.byText('.msgactions button', /^Cancel$/));
   await app.until(() => !menu(), 'Cancel closes it');
   assert.ok(!app.log.writes.some(w => w.table === 'messages'), 'Cancel deletes nothing');
 });
@@ -79,7 +88,7 @@ test('a "Shall I remember" line can be copied but not deleted from here', async 
   await app.until(() => menu(), 'the menu');
   assert.deepEqual(menuButtons(), ['Copy', 'Cancel']);
   copied = [];
-  app.click(app.byText('.msgactions button', /^Copy$/));
+  await tap(app.byText('.msgactions button', /^Copy$/));
   await app.until(() => copied.length === 1, 'the clipboard');
   assert.equal(copied[0], 'Shall I remember: “Bob is the gardener”?', 'its words, not the Yes and No buttons');
 });
@@ -87,21 +96,49 @@ test('a "Shall I remember" line can be copied but not deleted from here', async 
 test('when the phone refuses to copy, the message is shown to select by hand', async () => {
   clip.writeText = async () => { throw new Error('NotAllowedError'); };
   await hold(rowOf(/^Still owed:/));
-  app.click(await app.until(() => app.byText('.msgactions button', /^Copy$/), 'Copy'));
+  await tap(await menuButton(/^Copy$/));
   const ta = await app.until(() => app.$('textarea.copytext'), 'the sheet with the text');
   assert.equal(ta.value, 'Still owed:\n- Smith: 2,000\n- Müller: 500');
   assert.match(app.text(), /This phone did not allow copying/);
-  app.click(app.byText('.sheet button', /^Close$/));
+  await tap(app.byText('.sheet button', /^Close$/));
   await app.until(() => !app.$('textarea.copytext'), 'the sheet closes');
   clip.writeText = async text => { copied.push(text); };
 });
 
 test('Delete still takes the message away (and only that one)', async () => {
   await hold(rowOf(/^Gardener 120 cash$/));
-  app.click(await app.until(() => app.byText('.msgactions button', /^Delete$/), 'Delete'));
+  await tap(await menuButton(/^Delete$/));
   await app.until(() => app.log.writes.some(w => w.table === 'messages'), 'the delete');
   const w = app.log.writes.filter(x => x.table === 'messages');
   assert.equal(w.length, 1);
   assert.match(JSON.stringify(w[0]), /m1/);
   assert.ok(!app.bubbles().includes('Gardener 120 cash') || rowOf(/^Gardener 120 cash$/).style.display === 'none', 'gone from the screen');
+});
+
+test('the click that ends a hold presses nothing: not Delete, not Copy, wherever the menu put it', async () => {
+  copied = [];
+  const before = app.log.writes.filter(w => w.table === 'messages').length;
+  await hold(rowOf(/^Still owed:/), 0, () => app.byText('.msgactions button', /^Delete$/));
+  assert.ok(menu(), 'the menu stays open');
+  assert.equal(app.log.writes.filter(w => w.table === 'messages').length, before, 'the release did not delete the message');
+  await tap(app.byText('.msgactions button', /^Cancel$/));
+  await app.until(() => !menu(), 'Cancel closes it');
+  await hold(rowOf(/^Still owed:/), 0, () => app.byText('.msgactions button', /^Copy$/));
+  assert.ok(menu(), 'the menu stays open');
+  await sleep(50);
+  assert.equal(copied.length, 0, 'the release did not copy');
+  await tap(app.byText('.msgactions button', /^Copy$/));
+  await app.until(() => copied.length === 1, 'a real tap on Copy copies');
+});
+
+test('a slow press on a button inside a message is that button, never a hold', async () => {
+  const yes = app.byText('.msg button', /^Yes$/);
+  assert.ok(yes, 'the Yes button of the "Shall I remember" line');
+  const retry = app.byText('.msg button', /^Retry$/) || null;
+  let pressed = 0;
+  yes.addEventListener('click', () => { pressed++; });
+  await hold(yes);
+  assert.equal(menu(), null, 'holding a button opens no menu');
+  assert.equal(pressed, 1, 'and the button gets its click');
+  if (retry) { await hold(retry); assert.equal(menu(), null, 'Retry: no menu either'); }
 });

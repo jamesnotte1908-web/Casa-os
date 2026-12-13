@@ -18,7 +18,9 @@ test('a viewer holding a message gets Copy and Cancel, no Delete', async () => {
   row.dispatchEvent(new app.win.PointerEvent('pointerup', { bubbles: true, clientX: 5, clientY: 5, pointerType: 'touch' }));
   const menu = await app.until(() => app.$('.msgactions'), 'the menu');
   assert.deepEqual([...menu.querySelectorAll('button')].map(b => b.textContent.trim()), ['Copy', 'Cancel']);
-  app.click(app.byText('.msgactions button', /^Copy$/));
+  const b = app.byText('.msgactions button', /^Copy$/);
+  b.dispatchEvent(new app.win.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' })); b.dispatchEvent(new app.win.PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }));
+  app.click(b);
   await app.until(() => copied.length === 1, 'the clipboard');
   assert.equal(copied[0], 'Pool cleaned on Monday');
   assert.equal(app.log.writes.length, 0);

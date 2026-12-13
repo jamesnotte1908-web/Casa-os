@@ -1,8 +1,8 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?vrivlq1blq';
+import { html } from './h.js?v9q5vjdawc';
 import { useState, useEffect } from 'preact/hooks';
-import { today } from './lib.js?vrivlq1blq';
-import { t, getLang } from './i18n.js?vrivlq1blq';
+import { today } from './lib.js?v9q5vjdawc';
+import { t, getLang } from './i18n.js?v9q5vjdawc';
 import { mailLinks } from './assistant/cards.js';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
@@ -189,9 +189,9 @@ export function copyText(text) {
 }
 
 // When this phone refuses to copy, the text is shown in a sheet to select by hand.
-export const CopySheet = ({ title, text, onClose }) => html`<${Sheet} title=${title} onClose=${onClose} instant=${true}>
+export const CopySheet = ({ title, text, onClose, tall }) => html`<${Sheet} title=${title} onClose=${onClose} instant=${true}>
   <p class="muted" style="margin:0 0 10px;">${t('This phone did not allow copying. Select the text below and copy it.')}</p>
-  <textarea class="input copytext" readonly value=${text} style=${'width:100%;font-size:14px;user-select:text;-webkit-user-select:text;min-height:' + (text.length > 400 ? 300 : 140) + 'px;'}></textarea>
+  <textarea class="input copytext" readonly value=${text} style=${'width:100%;font-size:14px;user-select:text;-webkit-user-select:text;min-height:' + (tall || text.length > 400 ? 300 : 140) + 'px;'}></textarea>
 <//>`;
 
 // The button under a thread.
@@ -202,7 +202,7 @@ export function CopyChat({ threadRef, title, toast }) {
     copyText(text).then(ok => { if (ok) toast(t('Chat copied. Paste it anywhere.')); else setShown(text); });
   };
   return html`<div class="copybar"><button class="small" onClick=${go}>${t('Copy chat')}</button></div>
-    ${shown !== null && html`<${CopySheet} title=${t('Copy chat')} text=${shown} onClose=${() => setShown(null)} />`}`;
+    ${shown !== null && html`<${CopySheet} title=${t('Copy chat')} text=${shown} tall=${true} onClose=${() => setShown(null)} />`}`;
 }
 
 // Holding one message down (James, 13 December 2026): Copy, Delete (where the chat allows it), Cancel.
@@ -215,13 +215,34 @@ export function copyMessage(el, toast, onRefused) {
 }
 // A hold is half a second without the finger moving: a finger that moves is a scroll, and the phone may cancel the touch
 // for it. A right click (a computer) opens the same menu at once.
+// A press on a control (Confirm, Dismiss, an answer chip, Undo, a field) is never a hold: a slow press on Confirm stays a
+// Confirm. And the click that ends a hold is swallowed wherever it lands: the menu appears and moves the message down,
+// so that click would otherwise press whatever is now under the finger (check A, 13 December 2026: a held Dismiss
+// pressed Confirm and wrote the record; a held bubble pressed Delete).
+const CONTROL = 'button, a, input, textarea, select, label, [role="button"], .chip, .fld';
+const onControl = e => !!(e.target && e.target.closest && e.target.closest(CONTROL));
+function swallowNextClick() {
+  let tm = null;
+  const done = () => { document.removeEventListener('click', kill, true); document.removeEventListener('pointerdown', done, true); document.removeEventListener('pointerup', soon, true); document.removeEventListener('pointercancel', soon, true); clearTimeout(tm); };
+  const kill = e => { e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); done(); };
+  const soon = () => { clearTimeout(tm); tm = setTimeout(done, 700); };   // the click comes right after the finger lifts, or not at all
+  document.addEventListener('click', kill, true);
+  document.addEventListener('pointerdown', done, true);                  // a new touch is a new tap: it must work
+  document.addEventListener('pointerup', soon, true);
+  document.addEventListener('pointercancel', soon, true);
+  tm = setTimeout(done, 15000);
+}
 export const holdToSelect = (ref, onHold) => {
-  const stop = () => { if (ref.current) clearTimeout(ref.current.t); ref.current = null; };
+  const stop = () => { if (ref.current && ref.current.t) clearTimeout(ref.current.t); ref.current = null; };
+  const fire = () => { ref.current = { fired: true }; swallowNextClick(); onHold(); try { if (navigator.vibrate) navigator.vibrate(10); } catch (er) { /* no vibration */ } };
   return {
-    onPointerDown: e => { stop(); const x = e.clientX, y = e.clientY; ref.current = { x, y, t: setTimeout(() => { ref.current = null; onHold(); try { if (navigator.vibrate) navigator.vibrate(10); } catch (er) { /* no vibration */ } }, 500) }; },
-    onPointerMove: e => { const r = ref.current; if (r && (Math.abs(e.clientX - r.x) > 10 || Math.abs(e.clientY - r.y) > 10)) stop(); },
-    onPointerUp: stop, onPointerCancel: stop, onPointerLeave: stop,
-    onContextMenu: e => { e.preventDefault(); stop(); onHold(); }
+    onPointerDown: e => { stop(); if ((e.button || 0) > 0 || onControl(e)) return; const x = e.clientX, y = e.clientY; ref.current = { x, y, t: setTimeout(fire, 500) }; },
+    onPointerMove: e => { const r = ref.current; if (r && r.t && (Math.abs(e.clientX - r.x) > 10 || Math.abs(e.clientY - r.y) > 10)) stop(); },
+    onPointerUp: () => { if (ref.current && ref.current.t) stop(); },
+    onPointerCancel: () => { if (ref.current && ref.current.t) stop(); },
+    onPointerLeave: () => { if (ref.current && ref.current.t) stop(); },
+    // Android opens a hold with contextmenu as well: one menu, one swallowed click
+    onContextMenu: e => { if (onControl(e)) return; e.preventDefault(); if (ref.current && ref.current.fired) return; stop(); fire(); }
   };
 };
 

@@ -1,15 +1,17 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
-import { uid, fmtDay } from './lib.js?vbagh36bk4';
-import { t } from './i18n.js?vbagh36bk4';
+import { uid, fmtDay } from './lib.js?v5bqu4vk43';
+import { t } from './i18n.js?v5bqu4vk43';
 
 const cfg = window.CASA_CONFIG || {};
 export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 
 export const configured = () => cfg.SUPABASE_URL && !/YOUR-PROJECT/.test(cfg.SUPABASE_URL) && cfg.SUPABASE_ANON_KEY && !/YOUR-ANON|PASTE-YOUR/.test(cfg.SUPABASE_ANON_KEY);
 
+// Google is asked to show its account list every time (James, 13 December 2026: two Google accounts, one per set of
+// villas; after Sign out, Google signed him straight back into the last account without asking).
 export async function signInWithGoogle() {
-  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + window.location.pathname } });
+  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + window.location.pathname, queryParams: { prompt: 'select_account' } } });
   if (error) throw error;
 }
 export const signOut = () => sb.auth.signOut();

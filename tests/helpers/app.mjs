@@ -139,7 +139,7 @@ export async function bootApp(opts) {
 
   // a signed-in session, the workspace and the tab, as the site stores them
   const ref = new URL(SB).hostname.split('.')[0];
-  win.localStorage.setItem('sb-' + ref + '-auth-token', JSON.stringify({ access_token: 'test-token', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: USER }));
+  if (!o.signedOut) win.localStorage.setItem('sb-' + ref + '-auth-token', JSON.stringify({ access_token: 'test-token', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: USER }));
   win.localStorage.setItem('casa.ws', WS); win.localStorage.setItem('casa.tab', o.tab); win.localStorage.setItem('casa.house.' + WS, o.house); win.localStorage.setItem('casa.lang', o.lang);
   win.localStorage.setItem('casa.greet.' + USER.id, new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())); // no greeting bubble in tests
   win.addEventListener('error', e => log.errors.push(String(e.message || e.error)));

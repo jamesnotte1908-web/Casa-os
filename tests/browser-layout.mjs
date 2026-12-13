@@ -388,5 +388,37 @@ await check('Settings at 390, dark: Sign out is red, its question is readable, a
   assert.ok(r.yesText >= 4.5, 'its words are readable: ' + r.yesText);
 });
 
+// The Admin page (migration 061) at phone size: a long workspace name or address wraps instead of pushing the page
+// sideways, every button stays on the screen and is big enough to tap, and the spend bar is readable in dark mode.
+const ADMIN_OVERVIEW = { month: '2026-12', spend: { month_microusd: 16750000, last_month_microusd: 7000000, calls: 41, by_kind: { chat: 12000000, photo: 3500000, transcribe: 250000 } },
+  accounts: [{ id: 'a1', name: 'Ibiza villas', owner_email: 'owner@casa.test', villas: 3, people: 2, new_assistant: true, cap_cents: 2000, spent_microusd: 19000000, messages: 120, failed: 2, last_active: '2026-12-12T10:00:00Z', created_at: '2026-11-01T10:00:00Z' },
+    { id: 'a2', name: 'A very long workspace name that goes on and on for the layout', owner_email: 'someone.with.a.very.long.address.indeed@example-company-with-a-long-name.co.uk', villas: 1, people: 1, new_assistant: true, cap_cents: 5000, spent_microusd: 0, messages: 0, failed: 0, last_active: null, created_at: '2026-12-10T10:00:00Z' }],
+  invites: [{ email: 'a.really.long.invited.address.for.testing@gmail.com', note: 'a note that is also rather long, to see it wrap on a phone', created_at: '2026-12-01T10:00:00Z', used_at: null, max_workspaces: 2, workspaces: 0 }],
+  admins: ['boss@casa.test'] };
+for (const dark of [false, true]) {
+  await check('Admin page at 390' + (dark ? ', dark' : '') + ': nothing wider than the screen, long addresses wrap, buttons can be tapped', { tab: 'today', width: 390, height: 844, schema: 61, tables: { houses: HOUSES }, rpc: { casa_is_admin: () => true, admin_overview: () => ADMIN_OVERVIEW } }, async page => {
+    await page.locator('button', { hasText: /^Settings$/ }).first().click();
+    if (dark) { await page.locator('.full .chip', { hasText: /^Dark$/ }).click(); await page.waitForFunction(() => document.documentElement.classList.contains('dark')); }
+    await page.locator('.full button', { hasText: /^Open the admin page$/ }).click();
+    await page.waitForSelector('.full.admin .row.invite');
+    const r = await page.evaluate(() => {
+      const W = document.documentElement.clientWidth, root = document.querySelector('.full.admin');
+      const wide = [...root.querySelectorAll('*')].filter(el => { const b = el.getBoundingClientRect(); return b.width > 0 && (b.right > W + 1 || b.left < -1); }).map(el => el.className + ': ' + (el.textContent || '').trim().slice(0, 30));
+      const small = [...root.querySelectorAll('button')].filter(b => { const x = b.getBoundingClientRect(); return x.width > 0 && (x.height < 36 || x.width < 36); }).map(b => b.textContent.trim());
+      const lum = s => { const [r, g, b] = (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const card = getComputedStyle(root.querySelector('.card')).backgroundColor;
+      const texts = [...root.querySelectorAll('.row .t, .row .m, .kpi span, button.link, a.ext')].map(e => ({ t: e.textContent.trim().slice(0, 24), r: Math.round(ratio(getComputedStyle(e).color, card) * 10) / 10 })).filter(x => x.r < 4.5);
+      const track = getComputedStyle(root.querySelector('.meter')).backgroundColor;
+      return { W, scroll: root.scrollWidth > root.clientWidth + 1, wide, small, texts, trackVsCard: Math.round(ratio(track, card) * 100) / 100 };
+    });
+    assert.deepEqual(r.wide, [], 'pieces wider than the screen');
+    assert.equal(r.scroll, false, 'the page scrolls sideways');
+    assert.deepEqual(r.small, [], 'buttons too small to tap');
+    assert.deepEqual(r.texts, [], 'text too faint to read');
+    assert.ok(r.trackVsCard > 1.05 && r.trackVsCard < 3, 'the empty part of the spend bar is visible but quiet: ' + r.trackVsCard);
+  });
+}
+
 console.log(failed ? '\n' + failed + ' layout check(s) FAILED' : '\nall layout checks passed');
 process.exit(failed ? 1 : 0);

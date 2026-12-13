@@ -443,3 +443,15 @@ html.dark .main > .calbar { background: #17161A; border-color: #2C2A31; }
    end under the tab bar: on an iPhone that area keeps the sheet below the tabs, so the last choice could not be
    reached (James, 13 December 2026). While such a sheet is open, the tabs step aside. */
 @media (max-width: 899px) { .shell:has(.main .scrim) .nav { display: none; } }
+/* the Admin page (site/admin.js): long addresses wrap instead of pushing the page sideways */
+.admin .row .t, .admin .row .m { overflow-wrap: anywhere; }
+.admin a.ext { display: block; padding: 10px 0 2px; font-weight: 700; }
+.meter { height: 8px; border-radius: 6px; background: #ECE7DE; overflow: hidden; margin: 8px 0 4px; }
+.meter i { display: block; height: 100%; border-radius: 6px; background: #2F6B4A; }
+.meter i.hot { background: #A05A5A; }
+html.dark .meter { background: #2C2A31; }
+html.dark .admin .link { color: #C9C2B8; }
+.admin .allow { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.admin .allow .m { margin: 0 4px 0 0; }
+.admin .allow b { min-width: 18px; text-align: center; font-size: 16px; }
+.admin .allow .small { min-width: 44px; min-height: 40px; font-size: 18px; }

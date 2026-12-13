@@ -1,25 +1,26 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?vv051iqsrt';
-import { DefaultTasksSettings } from './ops.js?vv051iqsrt';
+import { html } from './h.js?vtgy9hyuqf';
+import { DefaultTasksSettings } from './ops.js?vtgy9hyuqf';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?vv051iqsrt';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vv051iqsrt';
-import { t, getLang, setLang } from './i18n.js?vv051iqsrt';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vv051iqsrt';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?vtgy9hyuqf';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vtgy9hyuqf';
+import { t, getLang, setLang } from './i18n.js?vtgy9hyuqf';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vtgy9hyuqf';
+import { AdminPage } from './admin.js?vtgy9hyuqf';
 function plainErr(e) { const m = String(e && e.message || e); if (/this villa (is closed|has a history|still has stays to come)/i.test(m)) return db.plainError(e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?vv051iqsrt';
-import * as db from './db.js?vv051iqsrt';
-import { DepositSection } from './deposit-ui.js?vv051iqsrt';
-import { depositsOn } from './deposits.js?vv051iqsrt';
+import { applyTheme } from './theme.js?vtgy9hyuqf';
+import * as db from './db.js?vtgy9hyuqf';
+import { DepositSection } from './deposit-ui.js?vtgy9hyuqf';
+import { depositsOn } from './deposits.js?vtgy9hyuqf';
 // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
 import { markLineReceived, lineOffer } from './assistant/payments.js';
 // a payment line read as the sums read it: the stay's sheet opens with a line whose amount or day cannot be read
 import { lineOf } from './assistant/totals.js';
 // (4/24) a total corrected by hand empties the base and IVA read with the old one: one rule with the chat and the Worker
 import { ivaCleared, clearedWhat } from './assistant/invoices.js';
-import { runningVersion } from './update.js?vv051iqsrt';
-import { shrinkImage } from './ai.js?vv051iqsrt';
-import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?vv051iqsrt';
+import { runningVersion } from './update.js?vtgy9hyuqf';
+import { shrinkImage } from './ai.js?vtgy9hyuqf';
+import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?vtgy9hyuqf';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -464,6 +465,12 @@ export function Settings({ S, onClose, toast }) {
   const [askOut, setAskOut] = useState(false);   // Sign out asks first (James, 13 December 2026: not out at one accidental tap)
   const [dropMember, setDropMember] = useState(null);   // the person "Remove" was tapped for: asked first (it took their access away at one tap)
   const [restoreList, setRestoreList] = useState(false);
+  // The Admin page (migration 061): offered only when the database says this login is on app_admins. The database
+  // refuses everyone else on its own; this only decides whether the button is shown.
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  useEffect(() => { let on = true; if ((S.schema || 0) >= 61) db.rpc('casa_is_admin').then(v => { if (on) setIsAdmin(v === true); }).catch(() => {}); return () => { on = false; }; }, [S.schema, S.user && S.user.id]);
+  if (adminOpen) return html`<${AdminPage} onClose=${() => setAdminOpen(false)} toast=${toast} />`;
   const isOwner = S.role === 'owner' || S.role === 'manager' || (S.ws && S.ws.owner_id === S.user.id);
   const removed = S.bookings.filter(b => b.deleted_at || b.status === 'cancelled').concat(S.expenses.filter(e => e.deleted_at));
   const usage = S.ailog || [];
@@ -477,6 +484,7 @@ export function Settings({ S, onClose, toast }) {
   const anyClaude = thisMonth.some(isClaude), anyGemini = thisMonth.some(u => !isClaude(u)) || !thisMonth.length;
   return html`<div class="full"><div class="inner">
     <div class="titlebar"><h2 class="title">${t('Settings')}</h2><button class="small" style="min-height:44px;padding:10px 16px;" onClick=${onClose}>Done</button></div>
+    ${isAdmin && html`<section class="card"><h3 class="eyebrow">Admin</h3><p class="muted" style="margin:0 0 10px;">Who can use Casa OS, what each account spends, monthly limits.</p><button class="btn soft" style="width:100%;" onClick=${() => setAdminOpen(true)}>Open the admin page</button></section>`}
     <section class="card"><h3 class="eyebrow">${t('Preferences')}</h3>
       <div class="form" style="gap:14px;">
         <${Field} label=${t('Language')}><${Chips} options=${[{ value: 'en', label: 'English' }, { value: 'fr', label: 'Français' }, { value: 'es', label: 'Español' }]} value=${getLang()} onChange=${l => { setLang(l); toast(t('Saved')); }} /><//>

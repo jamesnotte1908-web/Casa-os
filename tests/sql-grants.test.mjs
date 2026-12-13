@@ -14,7 +14,9 @@ const priv = async (role, table) => (await stack.sql("select string_agg(p, ',' o
 test('every table a migration creates brings its own grants: what the app needs, nothing for a visitor without a login', async () => {
   const want = { contacts: 'delete,insert,select,update', notes: 'delete,insert,select,update', assistant_chats: 'delete,insert,select,update', assistant_proposals: 'delete,insert,select,update',
     // ai_usage: read, and insert on named columns only (never the date). invites: nothing at all; the app asks casa_my_access().
-    assistant_turns: 'insert,select,update', ai_usage: 'select', assistant_reports: 'insert,select', workspace_admin: 'select', invites: '' };
+    assistant_turns: 'insert,select,update', ai_usage: 'select', assistant_reports: 'insert,select', workspace_admin: 'select', invites: '',
+    // app_admins: nothing at all; the app asks casa_is_admin() (061)
+    app_admins: '' };
   // the tables that exist now but not in the live layout: exactly the ones the migrations made
   const live = await startStack({ name: 'grantslive', sql: BASELINE });
   const before = new Set((await live.sql("select tablename from pg_tables where schemaname = 'public'")).rows.map(r => r.tablename));

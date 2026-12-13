@@ -19,7 +19,8 @@ export async function seed(stack) {
   const ws = (await one('insert into workspaces (name, owner_id) values ($1, $2) returning id', ['Ibiza villas', owner.id])).id;
   await q('insert into members (workspace_id, email, role, user_id) values ($1,$2,$3,$4), ($1,$5,$6,$7), ($1,$8,$9,$10)',
     [ws, owner.email, 'owner', owner.id, manager.email, 'manager', manager.id, viewer.email, 'viewer', viewer.id]);
-  await q('insert into workspace_admin (workspace_id, assistant_v2, ai_monthly_cap_usd_cents) values ($1, true, 2000)', [ws]);
+  // since 061 the database gives every new workspace its row (switched on) by itself; before 061 this makes it
+  await q('insert into workspace_admin (workspace_id, assistant_v2, ai_monthly_cap_usd_cents) values ($1, true, 2000) on conflict (workspace_id) do update set assistant_v2 = true, ai_monthly_cap_usd_cents = 2000', [ws]);
 
   const villa = {};
   for (const [key, name, short, accent, i] of [['roca', 'Can Roca', 'Roca', '#2F5D74', 0], ['sol', 'Villa Sol', 'Sol', '#A0703A', 1], ['blanca', 'Casa Blanca', 'Blanca', '#6F7A48', 2]]) {

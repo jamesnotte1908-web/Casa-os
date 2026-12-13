@@ -82,7 +82,7 @@ for (const f of MIGRATION_FILES) {
 }
 
 test('at the end: everything is in, in the order of the files', async () => {
-  assert.equal(await version(), 60);
+  assert.equal(await version(), 61);
   assert.equal((await stack.sql("select status from bookings where guest_name = 'Victoria'")).rows[0].status, 'confirmed', '020 gave the checked-in option its real status');
   assert.deepEqual((await stack.sql("select role from contacts where name = 'Bob'")).rows, [{ role: 'gardener' }], '030 carried the gardener');
   assert.ok((await stack.rpc(owner.token, 'get_totals', { p_workspace: ws, p_from: '2026-01-01', p_to: '2027-12-31', p_house: null, p_group: 'none' })).totals.booked_cents >= 400000);

@@ -60,7 +60,8 @@ before(async () => {
 after(async () => { await Promise.all([one, each, broken].map(s => s && s.close())); });
 
 test('the file is the migrations after 007, in order, copied by tools/sql-bundle.mjs (run npm run sql:bundle after changing one)', () => {
-  assert.deepEqual(BUNDLED, MIGRATION_FILES.filter(f => f > '007_security_deposit'), 'every migration after 007, in the order of the test stack');
+  // The file is what ran on live on 13 December 2026 (008 to 060). Later migrations are run on their own, one file each.
+  assert.deepEqual(BUNDLED, MIGRATION_FILES.filter(f => f > '007_security_deposit' && f <= '060_access'), 'every migration from 008 to 060, in the order of the test stack');
   assert.equal(BUNDLE, build(), 'sql/migrate-all.sql differs from the migrations: run npm run sql:bundle');
   assert.doesNotMatch(BUNDLE, /^\s*(begin|commit|rollback|start transaction)\s*;/im, 'a transaction statement inside would break the all-or-nothing run');
 });

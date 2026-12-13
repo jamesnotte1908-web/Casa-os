@@ -135,5 +135,5 @@ test('the optional sign-up hook lets in invited and member emails only', async (
 });
 
 test('the site can ask which migrations are in', async () => {
-  assert.equal(await stack.rpc(f.owner.token, 'casa_schema_version', {}), 60);
+  assert.equal(await stack.rpc(f.owner.token, 'casa_schema_version', {}), 61);
 });

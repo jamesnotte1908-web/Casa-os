@@ -124,8 +124,9 @@ the migrations there first.
 | `020_status.sql` | one booking status: check-in and check-out are stored as facts | Operations offers six statuses to choose from; "Deposit paid", "Preparing" and "Completed" follow from payments and dates. Run `sql/preview/020_status_preview.sql` first: one result, a few lines saying which bookings change and how the income total moves |
 | `030_contacts.sql` | contacts and notes, filled from what is already there (agencies, guests, and what the old assistant was told to remember) | Settings shows Contacts and Notes and rules. Safe to run again later: it only adds what is new |
 | `040_totals.sql` | `get_totals`: every total is worked out in the database | Accounts and Today show extras charged and extras cost on their own lines, and Net includes them. Today's "Income booked" also counts money received that belongs to no stay, as Accounts always did |
-| `050` to `052` | the new assistant's tables and functions | Settings, Assistant usage shows the real spend. The new assistant itself stays off until Part 4 |
+| `050` to `052` | the new assistant's tables and functions | Settings, Assistant usage shows the real spend. The new assistant itself comes with `061` (Part 4) |
 | `060_access.sql` | invite-only | an account that is in no workspace and on no invite list sees "Not invited yet" |
+| `061_admin.sql` | the new assistant for every workspace (also new ones); the Admin page and its functions | the Chat tab is the new assistant everywhere. After you add yourself to `app_admins` (Part 4), Settings shows "Open the admin page" |
 
 The site asks the database which migrations are in and only then uses them, so the order of "deploy" and
 "migrate" does not matter: until a migration has run, its part of the app simply stays as it was.
@@ -141,14 +142,21 @@ their Google address first: Supabase, Table Editor, `invites`, Insert row, `emai
 refused, so the address always matches). One invitation allows two workspaces (`max_workspaces`); raise it for
 someone who needs more. To invite someone into an existing workspace nothing changes: Settings, Access, as today.
 
-## Part 4. Switch the new assistant on, one workspace at a time
+## Part 4. The new assistant and the Admin page (migration 061)
 
-1. Supabase, Table Editor, `workspace_admin`. Insert a row (or edit the existing one) for the workspace:
-   `assistant_v2` = `true`. `ai_monthly_cap_usd_cents` is the monthly limit in US cents (2000 = $20).
-2. Reload the app. The Chat tab is now the new assistant for that workspace. Set it back to `false` to return to the
-   old one. Nothing is lost either way: the two keep separate conversations and the same records.
+Since `061` every workspace uses the new assistant, and every workspace created later gets it too. There is no switch
+in the app (James, 13 December 2026).
 
-Start with your own test workspace. The owner's workspace comes last, after Part 5.
+1. Make yourself admin, once, in the SQL Editor, with your Google address in lower case:
+   `insert into app_admins (email) values ('you@gmail.com') on conflict do nothing;`
+   The address is not in this repository because the repository is public.
+2. Reload the app. Settings now starts with Admin, "Open the admin page": spend this month and last month (all
+   accounts, and per account against its monthly limit), failed messages, who is invited (Invite, Remove, workspaces
+   allowed) and a Limit button per account. Anthropic and Google do not let an app read the credit left; the page
+   links to their billing pages.
+3. In an emergency, one workspace can go back to the old assistant (it is still in the app):
+   `update workspace_admin set assistant_v2 = false where workspace_id = '<the workspace id>';`
+   Running `061` again switches every workspace on again.
 
 ## Part 5. Measure the real model
 

@@ -1,25 +1,25 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?va3jweiafv';
-import { DefaultTasksSettings } from './ops.js?va3jweiafv';
+import { html } from './h.js?vtamsujea1';
+import { DefaultTasksSettings } from './ops.js?vtamsujea1';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?va3jweiafv';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?va3jweiafv';
-import { t, getLang, setLang } from './i18n.js?va3jweiafv';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?va3jweiafv';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?vtamsujea1';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vtamsujea1';
+import { t, getLang, setLang } from './i18n.js?vtamsujea1';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vtamsujea1';
 function plainErr(e) { const m = String(e && e.message || e); if (/this villa (is closed|has a history|still has stays to come)/i.test(m)) return db.plainError(e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?va3jweiafv';
-import * as db from './db.js?va3jweiafv';
-import { DepositSection } from './deposit-ui.js?va3jweiafv';
-import { depositsOn } from './deposits.js?va3jweiafv';
+import { applyTheme } from './theme.js?vtamsujea1';
+import * as db from './db.js?vtamsujea1';
+import { DepositSection } from './deposit-ui.js?vtamsujea1';
+import { depositsOn } from './deposits.js?vtamsujea1';
 // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
 import { markLineReceived, lineOffer } from './assistant/payments.js';
 // a payment line read as the sums read it: the stay's sheet opens with a line whose amount or day cannot be read
 import { lineOf } from './assistant/totals.js';
 // (4/24) a total corrected by hand empties the base and IVA read with the old one: one rule with the chat and the Worker
 import { ivaCleared, clearedWhat } from './assistant/invoices.js';
-import { runningVersion } from './update.js?va3jweiafv';
-import { shrinkImage } from './ai.js?va3jweiafv';
-import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?va3jweiafv';
+import { runningVersion } from './update.js?vtamsujea1';
+import { shrinkImage } from './ai.js?vtamsujea1';
+import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?vtamsujea1';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -461,6 +461,7 @@ export function Settings({ S, onClose, toast }) {
   const [theme, setTheme] = useState(localStorage.getItem('casa.theme') || 'light');
   const [tab, setTab] = useState('houses');
   const [inv, setInv] = useState({ email: '', role: 'manager' });
+  const [askOut, setAskOut] = useState(false);   // Sign out asks first (James, 13 December 2026: not out at one accidental tap)
   const [dropMember, setDropMember] = useState(null);   // the person "Remove" was tapped for: asked first (it took their access away at one tap)
   const [restoreList, setRestoreList] = useState(false);
   const isOwner = S.role === 'owner' || S.role === 'manager' || (S.ws && S.ws.owner_id === S.user.id);
@@ -508,7 +509,10 @@ export function Settings({ S, onClose, toast }) {
       ${[['Calls', String(thisMonth.length)], ['Tokens', tokens.toLocaleString('es-ES')], ['Estimated spend', '$' + est.toFixed(2).replace('.', ',')], ['Model', (thisMonth[0] || {}).model || 'Gemini'], ['Pricing basis', [anyClaude ? 'Claude Sonnet: $3 in / $15 out per million tokens' : null, anyGemini ? 'Gemini Flash paid tier' : null].filter(Boolean).join(' · ')]].map(([k, v]) => html`<div class="kpi" style="padding:8px 0;"><span class="muted">${k}</span><span style="font-weight:700;">${v}</span></div>`)}
       <p class="muted" style="margin:10px 0 0;">${anyClaude ? t('An estimate in US dollars, worked out from how much the assistant read and wrote this month.') : 'Estimate uses Gemini Flash paid pricing. On the free tier the cost is zero but the daily cap applies.'}</p>
     </section>`}
-    <button class="btn soft" onClick=${async () => { await db.signOut(); location.reload(); }}>${t('Sign out')}</button>
+    <button class="btn danger" onClick=${() => setAskOut(true)}>${t('Sign out')}</button>
+    ${askOut && html`<${Confirm} title=${t('Sign out?')} danger confirmLabel=${t('Yes, sign out')} cancelLabel=${t('Stay signed in')} onClose=${() => setAskOut(false)}
+      lines=${[S.user && S.user.email ? S.user.email : null, t('To come back, tap Continue with Google and pick this account.')].filter(Boolean)}
+      onConfirm=${async () => { setAskOut(false); try { await db.signOut(); } catch (e) { /* signed out locally all the same */ } location.reload(); }} />`}
     <p class="muted" style="margin:4px 0 0;text-align:center;font-size:12px;">${t('Version')} ${runningVersion() || 'dev'}</p>
   </div></div>`;
 }

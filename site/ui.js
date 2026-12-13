@@ -1,8 +1,8 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?va3jweiafv';
+import { html } from './h.js?vtamsujea1';
 import { useState, useEffect } from 'preact/hooks';
-import { today } from './lib.js?va3jweiafv';
-import { t, getLang } from './i18n.js?va3jweiafv';
+import { today } from './lib.js?vtamsujea1';
+import { t, getLang } from './i18n.js?vtamsujea1';
 import { mailLinks } from './assistant/cards.js';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
@@ -40,13 +40,13 @@ export function Field({ label, children, hint }) {
   return html`<div class="field"><span class="label">${label}</span>${children}${hint ? html`<span class="muted">${hint}</span>` : null}</div>`;
 }
 
-export function Confirm({ title, lines, note, confirmLabel, onConfirm, onClose, danger }) {
+export function Confirm({ title, lines, note, confirmLabel, cancelLabel, onConfirm, onClose, danger }) {
   return html`<${Sheet} title=${title} onClose=${onClose}>
     ${lines.map(l => html`<p style="margin:0 0 8px;font-size:16px;color:#3A342D;line-height:1.5;">${l}</p>`)}
     ${note ? html`<p class="muted" style="margin:6px 0 16px;">${note}</p>` : null}
     <div class="form" style="gap:8px;">
       <button class=${'btn primary' + (danger ? ' danger fill' : '')} onClick=${onConfirm}>${confirmLabel}</button>
-      <button class="btn soft" onClick=${onClose}>Keep it</button>
+      <button class="btn soft" onClick=${onClose}>${cancelLabel || 'Keep it'}</button>
     </div>
   <//>`;
 }

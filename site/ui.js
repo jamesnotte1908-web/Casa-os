@@ -1,7 +1,8 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?v6cnup3zjq';
+import { html } from './h.js?vwdvijnevm';
 import { useState, useEffect } from 'preact/hooks';
-import { today } from './lib.js?v6cnup3zjq';
+import { today } from './lib.js?vwdvijnevm';
+import { t } from './i18n.js?vwdvijnevm';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
 // A form half filled in must not vanish by a slip of the thumb; it is closed with its own button.
@@ -107,4 +108,81 @@ export class Guard extends Component {
   constructor(p) { super(p); this.state = { err: null }; }
   componentDidCatch(err) { console.error('screen error', err); this.setState({ err: String(err && err.message || err) }); }
   render() { return this.state.err ? html`<div class="card" style="margin:16px;"><p style="margin:0 0 8px;font-weight:700;">This screen hit a problem.</p><p class="muted" style="margin:0 0 12px;">${this.state.err}</p><button class="btn" onClick=${() => this.setState({ err: null })}>Try again</button></div>` : this.props.children; }
+}
+
+// "Copy chat" (James, 13 December 2026: to paste a whole test conversation into a report). The thread as plain text,
+// as it is on screen: who said it, what the cards say (an old value as "(was ...)"), the buttons offered as [label].
+// Messages hidden on screen are left out. Read from what is drawn, so the old and the new chat give the same kind of text.
+const BLOCK = /^(DIV|P|LI|UL|OL|TR|TABLE|SECTION|ARTICLE|HEADER|FOOTER|H[1-6])$/;
+export function shownText(node) {
+  let s = '';
+  const space = () => { if (s && !/\s$/.test(s)) s += ' '; };
+  const walk = n => {
+    if (n.nodeType === 3) { s += n.nodeValue.replace(/\s+/g, ' '); return; }
+    if (n.nodeType !== 1) return;
+    if (n.style && n.style.display === 'none') return;
+    if (n.classList && n.classList.contains('msgactions')) return;
+    const tag = String(n.tagName).toUpperCase();
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG') return;
+    if (tag === 'BR') { s += '\n'; return; }
+    if (tag === 'IMG') { space(); s += '(photo) '; return; }
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (tag === 'BUTTON' || tag === 'A') {
+      const label = (n.textContent || '').replace(/\s+/g, ' ').trim() || (n.getAttribute && n.getAttribute('aria-label')) || '';
+      if (label) { space(); s += tag === 'BUTTON' ? '[' + label + '] ' : label + ' '; }
+      return;
+    }
+    if (tag === 'S' || tag === 'DEL') { const was = (n.textContent || '').replace(/\s+/g, ' ').trim(); if (was) { space(); s += '(was ' + was + ') '; } return; }
+    const block = BLOCK.test(tag);
+    if (block) s += '\n'; else space();
+    for (const c of Array.from(n.childNodes)) walk(c);
+    if (block) s += '\n'; else space();
+  };
+  walk(node);
+  return s.split('\n').map(l => l.replace(/[ \t ]+/g, ' ').trim()).filter(Boolean).join('\n');
+}
+
+export function threadText(el, title) {
+  const out = [title];
+  if (!el) return out.join('\n');
+  const hidden = n => { for (let x = n; x && x !== el; x = x.parentElement) if (x.style && x.style.display === 'none') return true; return false; };
+  for (const n of Array.from(el.querySelectorAll('.daymark, .msg'))) {
+    if (hidden(n)) continue;
+    const text = shownText(n);
+    if (!text) continue;
+    if (n.classList.contains('daymark')) { out.push('', '--- ' + text + ' ---'); continue; }
+    const who = n.classList.contains('user') ? t('Me') : 'Casa';
+    out.push(who + ': ' + text.split('\n').join('\n    '));
+  }
+  return out.join('\n');
+}
+
+// The tap itself must reach the clipboard (iOS allows it only inside the tap): no await before writeText.
+export function copyText(text) {
+  const viaArea = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); if (ta.setSelectionRange) ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand && document.execCommand('copy'); ta.remove(); return !!ok;
+    } catch (e) { return false; }
+  };
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(() => true, () => viaArea());
+  } catch (e) { /* falls through */ }
+  return Promise.resolve(viaArea());
+}
+
+// The button above a thread. When this phone refuses to copy, the text is shown in a sheet to select by hand.
+export function CopyChat({ threadRef, title, toast }) {
+  const [shown, setShown] = useState(null);
+  const go = () => {
+    const text = threadText(threadRef.current, title() + ' · ' + t('copied') + ' ' + new Date().toLocaleString());
+    copyText(text).then(ok => { if (ok) toast(t('Chat copied. Paste it anywhere.')); else setShown(text); });
+  };
+  return html`<div class="copybar"><button class="small" onClick=${go}>${t('Copy chat')}</button></div>
+    ${shown !== null && html`<${Sheet} title=${t('Copy chat')} onClose=${() => setShown(null)} instant=${true}>
+      <p class="muted" style="margin:0 0 10px;">${t('This phone did not allow copying. Select the text below and copy it.')}</p>
+      <textarea class="input copytext" readonly value=${shown} style="width:100%;min-height:300px;font-size:14px;user-select:text;-webkit-user-select:text;"></textarea>
+    <//>`}`;
 }

@@ -1,15 +1,15 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?v6cnup3zjq';
+import { html } from './h.js?vwdvijnevm';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?v6cnup3zjq';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside } from './ui.js?v6cnup3zjq';
-import { clashesFor, ClashSheet } from './forms.js?v6cnup3zjq';
-import * as db from './db.js?v6cnup3zjq';
-import * as ai from './ai.js?v6cnup3zjq';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v6cnup3zjq';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v6cnup3zjq';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v6cnup3zjq';
-import { isClosed, openVillas, becomesAhead } from './villas.js?v6cnup3zjq';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vwdvijnevm';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat } from './ui.js?vwdvijnevm';
+import { clashesFor, ClashSheet } from './forms.js?vwdvijnevm';
+import * as db from './db.js?vwdvijnevm';
+import * as ai from './ai.js?vwdvijnevm';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vwdvijnevm';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vwdvijnevm';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vwdvijnevm';
+import { isClosed, openVillas, becomesAhead } from './villas.js?vwdvijnevm';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
@@ -244,6 +244,7 @@ const TITLES = { remember_contact: 'Contact', add_service: 'Guest service', add_
 const SAVE = { remember_contact: 'Save contact', add_service: 'Confirm service', add_event: 'Confirm event', add_request: 'Confirm request', remember_preference: 'Yes, remember it', set_status: 'Confirm status', set_source: 'Confirm source', update_service: 'Confirm', update_request: 'Confirm', update_stay_task: 'Confirm', add_extra: 'Add the extra', send_message: 'Open and send', record_payment: 'Confirm payment received', security_deposit: 'Confirm deposit', create_booking: 'Confirm booking', create_expense: 'Confirm expense', create_task: 'Confirm job', complete_task: 'Confirm', remember_fact: 'Yes, remember it', export_csv: 'Make the file', add_note: 'Keep the note', update_booking: 'Apply the change', update_task: 'Apply the change', update_expense: 'Apply the change', delete_booking: 'Yes, remove it', delete_task: 'Yes, remove it', delete_expense: 'Yes, remove it' };
 
 export function Chat({ S, open, toast }) {
+  const threadRef = useRef(null);
   const T = today();
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1224,7 +1225,8 @@ export function Chat({ S, open, toast }) {
     ${renaming && html`<div class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;"><input class="input" autoFocus value=${renaming.name} onInput=${e => setRenaming(Object.assign({}, renaming, { name: e.target.value }))} onKeyDown=${async e => { if (e.key === 'Enter') { setLocalChats(l => l.some(x => x.id === renaming.id) ? l.map(x => x.id === renaming.id ? Object.assign({}, x, { name: renaming.name.trim() || 'Chat' }) : x) : l.concat([Object.assign({}, chats.find(x => x.id === renaming.id) || {}, { name: renaming.name.trim() || 'Chat' })])); await db.update('chats', renaming.id, { name: renaming.name.trim() || 'Chat' }); setRenaming(null); } }} /><button class="btn" style="min-height:44px;" onClick=${async () => { await db.update('chats', renaming.id, { name: renaming.name.trim() || 'Chat' }); setRenaming(null); }}>${t('Save')}</button><button class="small" onClick=${() => setRenaming(null)}>${t('Cancel')}</button></div>`}
     ${session && session.proposal && !session.proposal.done && !busy && html`<div class="strip amber">Waiting on you — one question open</div>`}
     ${!visible.length && html`<p class="muted" style="margin:30px 0;text-align:center;font-size:16px;">Nothing filed yet. Say what happened, or photograph an invoice, a booking or a payment.</p>`}
-    <div class="thread">
+    ${visible.length ? html`<${CopyChat} threadRef=${threadRef} toast=${toast} title=${() => 'Casa OS chat · ' + (houseName || '')} />` : null}
+    <div class="thread" ref=${threadRef}>
       ${visible.map(m0 => {
         const m = overrides[m0.id] ? Object.assign({}, m0, overrides[m0.id], { body: Object.assign({}, m0.body, overrides[m0.id].body || {}) }) : m0;
         const d = dayOf(m.created_at); const showDay = d !== lastDay; lastDay = d;

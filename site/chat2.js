@@ -4,15 +4,15 @@
 // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
 // word "Saved" is only ever shown after the database has answered that the write succeeded.
 // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
-import { html } from './h.js?v6cnup3zjq';
+import { html } from './h.js?vwdvijnevm';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?v6cnup3zjq';
-import { Mic, Camera, Arrow, closeOnOutside } from './ui.js?v6cnup3zjq';
-import * as db from './db.js?v6cnup3zjq';
-import * as ai from './ai.js?v6cnup3zjq';
-import { t, getLang } from './i18n.js?v6cnup3zjq';
-import { useVoice, fmtClock } from './voice.js?v6cnup3zjq';
-import { openVillas } from './villas.js?v6cnup3zjq';
+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vwdvijnevm';
+import { Mic, Camera, Arrow, closeOnOutside, CopyChat } from './ui.js?vwdvijnevm';
+import * as db from './db.js?vwdvijnevm';
+import * as ai from './ai.js?vwdvijnevm';
+import { t, getLang } from './i18n.js?vwdvijnevm';
+import { useVoice, fmtClock } from './voice.js?vwdvijnevm';
+import { openVillas } from './villas.js?vwdvijnevm';
 import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -20,6 +20,7 @@ const DONE = { confirm: 'applied', undo: 'undone', dismiss: 'dismissed' };
 const FN = { confirm: 'apply_proposal', undo: 'undo_proposal', dismiss: 'dismiss_proposal' };
 
 export function Chat2({ S, open, toast }) {
+  const threadRef = useRef(null);
   const chatId = S.activeHouse === 'all' ? 'all' : S.activeHouse;
   const chatRef = useRef(chatId); chatRef.current = chatId;
   const villa = S.houses.find(h => h.id === chatId) || null;
@@ -177,7 +178,8 @@ export function Chat2({ S, open, toast }) {
       <p class="muted" style="margin:26px 0 12px;text-align:center;font-size:16px;">${villa ? villa.name + ' · ' : ''}${t('Say what happened, or photograph an invoice, a booking or a payment. For example:')}</p>
       ${examples.map(x => html`<button key=${x} class="example" onClick=${() => { setInput(x); setTimeout(() => taRef.current && taRef.current.focus(), 30); }}>${x}</button>`)}
     </div>`}
-    <div class="thread">
+    ${all.length ? html`<${CopyChat} threadRef=${threadRef} toast=${toast} title=${() => 'Casa OS chat · ' + (villa ? villa.name : t('All villas'))} />` : null}
+    <div class="thread" ref=${threadRef}>
       ${more && html`<button class="small" style="align-self:center;margin-top:10px;" onClick=${loadOlder}>${t('Earlier messages')}</button>`}
       ${all.map(turn => html`<div key=${turn.id}>
         ${day(turn.at)}

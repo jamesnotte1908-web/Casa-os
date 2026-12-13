@@ -6,7 +6,7 @@ Villa bookkeeping by voice for owners of rental villas in Ibiza. Built and owned
 
 ## Where things live
 
-- `site/` is the web app (Preact, no build step), hosted on Netlify at casa-os3.netlify.app.
+- `site/` is the web app (Preact, no build step), hosted on Netlify at casa-os.netlify.app (casa-os3.netlify.app until 13 December 2026).
 - `worker/worker.js` is the Cloudflare Worker `casa-ai`. It calls Claude for the chat and Gemini for voice.
 - `sql/` holds database scripts for Supabase. The main schema is not in this folder yet (see MASTER-PROMPT.md, section 5).
 - `tests/` holds two scripts that reproduce known bugs.

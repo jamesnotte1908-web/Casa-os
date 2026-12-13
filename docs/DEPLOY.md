@@ -1,11 +1,12 @@
 # Putting Casa OS live, step by step
 
-Where things stand (12 December 2026):
+Where things stand (13 December 2026):
 - Part 1 is done: every push to the working branch publishes the site (Netlify) and the Worker (Cloudflare).
+  On 13 December the site moved to `casa-os.netlify.app` (another of James's Netlify accounts): the old one,
+  `casa-os3`, had used its free publishes for the month on 2 December and stayed on that version. See "The publish
+  limit" below.
+- Part 3 is done: `migrate-all.sql` ran on live on 13 December 2026 (schema 60).
 - Part 2 is done (29 November 2026).
-- Part 3: `005` and `007` ran on live on 3 December 2026 (schema 7). Next is `008` (closing a villa, already in the
-  app since Worker v71: until 008 has run, Settings keeps "Delete this villa"), then `010` to `060` in number order,
-  with the `020` preview first.
 - Parts 4 and 5 are not done yet.
 
 Do the parts in order. Each part is safe on its own: the app keeps working between them, and the new parts stay
@@ -22,6 +23,23 @@ Both deploys read this repository, so the site and the Worker always go out toge
 3. Branch to deploy: the branch that holds the work you want live.
 4. Leave the build command empty. Publish directory: `site` (it is already in `netlify.toml`).
 5. Save. Netlify now publishes `site/` on every push to that branch.
+
+**The publish limit (13 December 2026).** Netlify's free plan gives 300 credits a month and each publish of the site
+costs 15, so about 20 publishes a month. When they are used up Netlify refuses every new version without saying so
+anywhere you would see it, and the site stays on the last one. This happened on 2 December 2026: the site stayed on
+that version for 11 days while the Worker (Cloudflare has no such limit) kept updating. Since then `netlify.toml` skips
+a push that changes nothing in `site/`, and site changes are pushed together. To check what is live, compare the
+`app.js?v...` stamp in the live `index.html` with the one in `site/index.html`. The ways out if it happens again:
+Netlify's Personal plan (1,000 credits a month), or the site served from Cloudflare.
+
+**Moving the site to another address (done 13 December 2026, `casa-os3` to `casa-os`):**
+1. Netlify, the new project: link the repository as above (branch, empty build command, publish `site`), Deploy.
+2. Cloudflare, Worker `casa-ai`, Settings, Variables and Secrets: `ALLOWED_ORIGINS` lists every address people open,
+   comma separated, no spaces (`https://casa-os3.netlify.app,https://casa-os.netlify.app`). Without it the chat says
+   "Could not reach the assistant (Load failed)". `/health` shows the value in `allowed`.
+3. Supabase, Authentication, URL Configuration, Redirect URLs: add the new address. Without it Google sign-in lands
+   on the old address. Google itself needs no change (it only ever returns to Supabase).
+4. On the phone: open the new address, sign in, Share, Add to Home Screen; delete the old icon.
 
 **Netlify only publishes commits it recognises as yours.** On the free plan a private repository has one Git
 contributor: the GitHub account linked to your Netlify login. A commit recorded under any other name is refused with
@@ -61,7 +79,7 @@ After a deploy, open `https://casa-ai.jamesnotte1908.workers.dev/health`. Its `"
 `/health` line of `worker/worker.js` for the commit you pushed; `provider` shows the model of the live chat and `chat`
 the model of the new assistant.
 
-`ALLOWED_ORIGINS` must list the exact address people open (today `https://casa-os3.netlify.app`). The Worker
+`ALLOWED_ORIGINS` must list the exact address people open (today `https://casa-os.netlify.app`, and the old `https://casa-os3.netlify.app` while it is still used). The Worker
 refuses every other address, including Netlify preview links.
 
 **What you get after Part 1:** the Phase 1 fixes (Net no longer counts income twice, Confirm cannot save twice, a

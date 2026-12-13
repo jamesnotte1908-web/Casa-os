@@ -58,7 +58,7 @@ A villa owner speaks, types or photographs an invoice. The assistant turns that 
 
 | Part | Where | Notes |
 |---|---|---|
-| Web app | Netlify, `casa-os3.netlify.app` | Preact + htm from esm.sh through an import map. No build step. Files in `site/`. |
+| Web app | Netlify, `casa-os.netlify.app` (was `casa-os3.netlify.app` until 13 December 2026) | Preact + htm from esm.sh through an import map. No build step. Files in `site/`. |
 | Assistant | Cloudflare Worker `casa-ai`, `https://casa-ai.jamesnotte1908.workers.dev` | `worker/worker.js`. `/ai/intake` calls Claude, `/ai/transcribe` calls Gemini, `/health` reports config. |
 | Database, login, files | Supabase, `https://ignoxwmhihveminshzzt.supabase.co` | Google sign-in. Row-level security through `public.is_member(workspace_id)` and `public.can_write(workspace_id)`. Realtime. Storage bucket `files`. |
 

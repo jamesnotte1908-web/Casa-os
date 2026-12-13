@@ -1,0 +1,107 @@
+// James, 13 December 2026: "when I hold down the exact message I get copy, cancel or delete, not the full chat".
+// Holding a message in the old chat (site/chat.js) offers Copy, Delete and Cancel. Copy puts that one message's words on
+// the clipboard (not its buttons). A finger that moves is a scroll, not a hold; a slight tremble still is a hold.
+// The new chat is tests/chat2-hold.test.mjs; a viewer is tests/chat-hold-viewer.test.mjs.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { bootApp, WS, USER, HOUSE, answer, sleep } from './helpers/app.mjs';
+
+const msg = (id, role, kind, body, house) => ({ id, workspace_id: WS, house_id: house || null, record_house: null, user_id: USER.id, role, kind, body, chat_id: null, created_at: '2026-12-13T10:0' + id.slice(-1) + ':00Z' });
+const app = await bootApp({ intake: () => answer('Noted.'),
+  tables: { messages: [
+    msg('m1', 'user', 'text', { text: 'Gardener 120 cash' }, HOUSE),
+    msg('m2', 'app', 'text', { text: 'Still owed:\n- Smith: 2,000\n- Müller: 500' }),
+    msg('m3', 'user', 'text', { text: 'Rent', answerTo: 'Is the 5,000 € rent, or the security deposit?' }),
+    msg('m4', 'app', 'error', { text: 'Could not reach the assistant (Load failed). Your words are kept.', retry: true }),
+    msg('m5', 'app', 'memq', { mm: { id: 'mem1', text: 'Bob is the gardener' } })
+  ] } });
+after(() => app.close());
+
+const clip = app.win.navigator.clipboard;
+let copied = [];
+clip.writeText = async text => { copied.push(text); };
+const rowOf = re => app.byText('.bubble', re).closest('.msg');
+const press = (el, type, x, y) => el.dispatchEvent(new app.win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerType: 'touch' }));
+async function hold(el, moveBy) {
+  press(el, 'pointerdown', 100, 200);
+  if (moveBy) { await sleep(150); press(el, 'pointermove', 100, 200 + moveBy); }
+  await sleep(620);
+  press(el, 'pointerup', 100, 200 + (moveBy || 0));
+}
+const menu = () => app.$('.msgactions');
+const menuButtons = () => menu() ? [...menu().querySelectorAll('button')].map(b => b.textContent.trim()) : [];
+
+test('holding a message offers Copy, Delete and Cancel; Copy puts exactly that message on the clipboard', async () => {
+  await app.until(() => /Bob is the gardener/.test(app.text()), 'the thread');
+  await hold(rowOf(/^Still owed:/));
+  await app.until(() => menu(), 'the menu after a hold');
+  assert.deepEqual(menuButtons(), ['Copy', 'Delete', 'Cancel']);
+  assert.ok(rowOf(/^Still owed:/).classList.contains('sel'), 'the held message is marked');
+  app.click(app.byText('.msgactions button', /^Copy$/));
+  await app.until(() => copied.length === 1, 'the clipboard');
+  assert.equal(copied[0], 'Still owed:\n- Smith: 2,000\n- Müller: 500', 'the words of that message only, line breaks kept');
+  await app.until(() => /Message copied/.test(app.text()), 'the toast');
+  assert.equal(menu(), null, 'the menu closes after Copy');
+  assert.ok(!app.log.writes.some(w => w.table === 'messages'), 'copying deletes nothing');
+});
+
+test('Copy leaves out the villa tag, the question it answered and the buttons', async () => {
+  copied = [];
+  await hold(rowOf(/^Gardener 120 cash$/));
+  app.click(await app.until(() => app.byText('.msgactions button', /^Copy$/), 'Copy'));
+  await app.until(() => copied.length === 1, 'the clipboard');
+  assert.equal(copied[0], 'Gardener 120 cash');
+  copied = [];
+  await hold(rowOf(/^Rent$/));
+  app.click(await app.until(() => app.byText('.msgactions button', /^Copy$/), 'Copy'));
+  await app.until(() => copied.length === 1, 'the clipboard');
+  assert.equal(copied[0], 'Rent');
+  copied = [];
+  await hold(rowOf(/Could not reach the assistant/));
+  app.click(await app.until(() => app.byText('.msgactions button', /^Copy$/), 'Copy'));
+  await app.until(() => copied.length === 1, 'the clipboard');
+  assert.equal(copied[0], 'Could not reach the assistant (Load failed). Your words are kept.', 'no [Retry]');
+});
+
+test('a finger that moves is a scroll, not a hold; a slight tremble still opens the menu', async () => {
+  await hold(rowOf(/^Still owed:/), 40);
+  await sleep(100);
+  assert.equal(menu(), null, 'scrolling over a message opens nothing');
+  await hold(rowOf(/^Still owed:/), 4);
+  await app.until(() => menu(), 'the menu despite a 4 pixel tremble');
+  app.click(app.byText('.msgactions button', /^Cancel$/));
+  await app.until(() => !menu(), 'Cancel closes it');
+  assert.ok(!app.log.writes.some(w => w.table === 'messages'), 'Cancel deletes nothing');
+});
+
+test('a "Shall I remember" line can be copied but not deleted from here', async () => {
+  await hold(rowOf(/Shall I remember/));
+  await app.until(() => menu(), 'the menu');
+  assert.deepEqual(menuButtons(), ['Copy', 'Cancel']);
+  copied = [];
+  app.click(app.byText('.msgactions button', /^Copy$/));
+  await app.until(() => copied.length === 1, 'the clipboard');
+  assert.equal(copied[0], 'Shall I remember: “Bob is the gardener”?', 'its words, not the Yes and No buttons');
+});
+
+test('when the phone refuses to copy, the message is shown to select by hand', async () => {
+  clip.writeText = async () => { throw new Error('NotAllowedError'); };
+  await hold(rowOf(/^Still owed:/));
+  app.click(await app.until(() => app.byText('.msgactions button', /^Copy$/), 'Copy'));
+  const ta = await app.until(() => app.$('textarea.copytext'), 'the sheet with the text');
+  assert.equal(ta.value, 'Still owed:\n- Smith: 2,000\n- Müller: 500');
+  assert.match(app.text(), /This phone did not allow copying/);
+  app.click(app.byText('.sheet button', /^Close$/));
+  await app.until(() => !app.$('textarea.copytext'), 'the sheet closes');
+  clip.writeText = async text => { copied.push(text); };
+});
+
+test('Delete still takes the message away (and only that one)', async () => {
+  await hold(rowOf(/^Gardener 120 cash$/));
+  app.click(await app.until(() => app.byText('.msgactions button', /^Delete$/), 'Delete'));
+  await app.until(() => app.log.writes.some(w => w.table === 'messages'), 'the delete');
+  const w = app.log.writes.filter(x => x.table === 'messages');
+  assert.equal(w.length, 1);
+  assert.match(JSON.stringify(w[0]), /m1/);
+  assert.ok(!app.bubbles().includes('Gardener 120 cash') || rowOf(/^Gardener 120 cash$/).style.display === 'none', 'gone from the screen');
+});

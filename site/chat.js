@@ -1,15 +1,15 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?v5bqu4vk43';
+import { html } from './h.js?vrivlq1blq';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?v5bqu4vk43';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat, MailSheet } from './ui.js?v5bqu4vk43';
-import { clashesFor, ClashSheet } from './forms.js?v5bqu4vk43';
-import * as db from './db.js?v5bqu4vk43';
-import * as ai from './ai.js?v5bqu4vk43';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v5bqu4vk43';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v5bqu4vk43';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v5bqu4vk43';
-import { isClosed, openVillas, becomesAhead } from './villas.js?v5bqu4vk43';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vrivlq1blq';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat, MailSheet, CopySheet, copyMessage, holdToSelect } from './ui.js?vrivlq1blq';
+import { clashesFor, ClashSheet } from './forms.js?vrivlq1blq';
+import * as db from './db.js?vrivlq1blq';
+import * as ai from './ai.js?vrivlq1blq';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vrivlq1blq';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vrivlq1blq';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vrivlq1blq';
+import { isClosed, openVillas, becomesAhead } from './villas.js?vrivlq1blq';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
@@ -307,7 +307,7 @@ export function Chat({ S, open, toast }) {
   });
   const visible = merged.concat(memMsgs).filter(m => (S.activeHouse === 'all' ? (!m.house_id || (m.role === 'app' && merged.some(u => u.role === 'user' && !u.house_id && Math.abs(new Date(u.created_at) - new Date(m.created_at)) < 120000))) : (m.house_id === S.activeHouse || (S.houses.length === 1 && !m.house_id))) && ((m.chat_id || null) === (currentChat ? currentChat.id : null))).sort((a, b) => a.created_at < b.created_at ? -1 : 1);
   const [hidden, setHidden] = useState({});
-  const [selMsg, setSelMsg] = useState(null); const pressT = useRef(null);
+  const [selMsg, setSelMsg] = useState(null); const pressT = useRef(null); const [copyShown, setCopyShown] = useState(null);
   useEffect(() => { if (local.length && local.some(x => S.messages.some(m => m.id === x.id))) setLocal(l => l.filter(x => !S.messages.some(m => m.id === x.id))); }, [S.messages.length]);
   const lastQ = visible.filter(m => m.kind === 'question').slice(-1)[0];
   const toBottom = (smooth) => { const m = document.querySelector('.main'); if (m) m.scrollTo({ top: m.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); };
@@ -1227,6 +1227,7 @@ export function Chat({ S, open, toast }) {
     ${session && session.proposal && !session.proposal.done && !busy && html`<div class="strip amber">Waiting on you — one question open</div>`}
     ${!visible.length && html`<p class="muted" style="margin:30px 0;text-align:center;font-size:16px;">Nothing filed yet. Say what happened, or photograph an invoice, a booking or a payment.</p>`}
     ${mailDraft && html`<${MailSheet} draft=${mailDraft} onClose=${() => setMailDraft(null)} />`}
+    ${copyShown !== null && html`<${CopySheet} title=${t('Copy')} text=${copyShown} onClose=${() => setCopyShown(null)} />`}
     <div class="thread" ref=${threadRef}>
       ${visible.map(m0 => {
         const m = overrides[m0.id] ? Object.assign({}, m0, overrides[m0.id], { body: Object.assign({}, m0.body, overrides[m0.id].body || {}) }) : m0;
@@ -1234,8 +1235,8 @@ export function Chat({ S, open, toast }) {
         const isUser = m.role === 'user'; const h = S.houses.find(x => x.id === m.house_id);
         return html`<div key=${m.id}>
           ${showDay && html`<div class="daymark"><span>${d === T ? 'Today' : d === addDays(T, -1) ? 'Yesterday' : fmtFull(d)}</span></div>`}
-          <div class=${'msg ' + (isUser ? 'user' : 'app') + (selMsg === m.id ? ' sel' : '')} style=${hidden[m.id] ? 'display:none;' : ''} onPointerDown=${e => { if (!S.canWrite || m.kind === 'memq') return; clearTimeout(pressT.current); pressT.current = setTimeout(() => { setSelMsg(m.id); if (navigator.vibrate) navigator.vibrate(10); }, 550); }} onPointerUp=${() => clearTimeout(pressT.current)} onPointerLeave=${() => clearTimeout(pressT.current)} onPointerMove=${() => clearTimeout(pressT.current)} onContextMenu=${e => { e.preventDefault(); }}>
-            ${selMsg === m.id && S.canWrite && html`<div class="msgactions"><button class="small" style="color:#8A3A3A;border-color:#E3C3C3;" onClick=${async () => { setHidden(h => Object.assign({}, h, { [m.id]: true })); setSelMsg(null); await db.remove('messages', m.id).catch(() => {}); }}>${t('Delete')}</button><button class="small" onClick=${() => setSelMsg(null)}>${t('Cancel')}</button></div>`}
+          <div class=${'msg ' + (isUser ? 'user' : 'app') + (selMsg === m.id ? ' sel' : '')} style=${hidden[m.id] ? 'display:none;' : ''} ...${holdToSelect(pressT, () => setSelMsg(m.id))}>
+            ${selMsg === m.id && html`<div class="msgactions"><button class="small" onClick=${e => { copyMessage(e.currentTarget.closest('.msg'), toast, setCopyShown); setSelMsg(null); }}>${t('Copy')}</button>${S.canWrite && m.kind !== 'memq' ? html`<button class="small" style="color:#8A3A3A;border-color:#E3C3C3;" onClick=${async () => { setHidden(h => Object.assign({}, h, { [m.id]: true })); setSelMsg(null); await db.remove('messages', m.id).catch(() => {}); }}>${t('Delete')}</button>` : null}<button class="small" onClick=${() => setSelMsg(null)}>${t('Cancel')}</button></div>`}
             ${h && S.activeHouse === 'all' && html`<span class="housetag" style=${'color:' + h.accent}>${h.short_name}</span>`}
             ${m.kind === 'text' && html`${m.body.answerTo ? html`<div class="quote">${m.body.answerTo}</div>` : null}<div class="bubble">${m.body.text}</div>`}
             ${m.kind === 'memq' && html`<div class="bubble">${t('Shall I remember:')} “${m.body.mm.text}”?</div>

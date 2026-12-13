@@ -4,15 +4,15 @@
 // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
 // word "Saved" is only ever shown after the database has answered that the write succeeded.
 // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
-import { html } from './h.js?v5bqu4vk43';
+import { html } from './h.js?vrivlq1blq';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?v5bqu4vk43';
-import { Mic, Camera, Arrow, closeOnOutside, CopyChat, MailSheet } from './ui.js?v5bqu4vk43';
-import * as db from './db.js?v5bqu4vk43';
-import * as ai from './ai.js?v5bqu4vk43';
-import { t, getLang } from './i18n.js?v5bqu4vk43';
-import { useVoice, fmtClock } from './voice.js?v5bqu4vk43';
-import { openVillas } from './villas.js?v5bqu4vk43';
+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vrivlq1blq';
+import { Mic, Camera, Arrow, closeOnOutside, CopyChat, MailSheet, CopySheet, copyMessage, holdToSelect } from './ui.js?vrivlq1blq';
+import * as db from './db.js?vrivlq1blq';
+import * as ai from './ai.js?vrivlq1blq';
+import { t, getLang } from './i18n.js?vrivlq1blq';
+import { useVoice, fmtClock } from './voice.js?vrivlq1blq';
+import { openVillas } from './villas.js?vrivlq1blq';
 import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -22,6 +22,9 @@ const FN = { confirm: 'apply_proposal', undo: 'undo_proposal', dismiss: 'dismiss
 export function Chat2({ S, open, toast }) {
   const threadRef = useRef(null);
   const [mailDraft, setMailDraft] = useState(null);
+  // Holding a message down: Copy or Cancel. No Delete here: the turns are the record of what the assistant was told and
+  // proposed (Report and the cards read them).
+  const [selMsg, setSelMsg] = useState(null); const pressT = useRef(null); const [copyShown, setCopyShown] = useState(null);
   const chatId = S.activeHouse === 'all' ? 'all' : S.activeHouse;
   const chatRef = useRef(chatId); chatRef.current = chatId;
   const villa = S.houses.find(h => h.id === chatId) || null;
@@ -171,7 +174,9 @@ export function Chat2({ S, open, toast }) {
     lang === 'es' ? '¿Qué queda por cobrar?' : lang === 'fr' ? 'Qu’est-ce qui reste à encaisser ?' : 'What is still owed?'
   ];
   const day = at => { const d = dayOf(at); if (d === lastDay) return null; lastDay = d; return html`<div class="daymark"><span>${d === T ? t('Today') : d === addDays(T, -1) ? t('Yesterday') : fmtFull(d)}</span></div>`; };
-  const own = turn => html`<div class="msg user">${turn.attachment_path || turn.local ? html`<${Photo} path=${turn.attachment_path} local=${turn.local} />` : null}${turn.text ? html`<div class="bubble">${turn.text}</div>` : null}</div>`;
+  const held = id => selMsg === id ? html`<div class="msgactions"><button class="small" onClick=${e => { copyMessage(e.currentTarget.closest('.msg'), toast, setCopyShown); setSelMsg(null); }}>${t('Copy')}</button><button class="small" onClick=${() => setSelMsg(null)}>${t('Cancel')}</button></div>` : null;
+  const hold = id => holdToSelect(pressT, () => setSelMsg(id));
+  const own = (turn, still) => html`<div class=${'msg user' + (!still && selMsg === 'u' + turn.id ? ' sel' : '')} ...${still ? {} : hold('u' + turn.id)}>${still ? null : held('u' + turn.id)}${turn.attachment_path || turn.local ? html`<${Photo} path=${turn.attachment_path} local=${turn.local} />` : null}${turn.text ? html`<div class="bubble">${turn.text}</div>` : null}</div>`;
 
   return html`
     ${waiting > 0 && !busy && html`<div class="strip amber">${waiting === 1 ? t('One card is waiting for you. Nothing is saved until you confirm it.') : waiting + ' ' + t('cards are waiting for you. Nothing is saved until you confirm them.')}</div>`}
@@ -181,12 +186,14 @@ export function Chat2({ S, open, toast }) {
       ${examples.map(x => html`<button key=${x} class="example" onClick=${() => { setInput(x); setTimeout(() => taRef.current && taRef.current.focus(), 30); }}>${x}</button>`)}
     </div>`}
     ${mailDraft && html`<${MailSheet} draft=${mailDraft} onClose=${() => setMailDraft(null)} />`}
+    ${copyShown !== null && html`<${CopySheet} title=${t('Copy')} text=${copyShown} onClose=${() => setCopyShown(null)} />`}
     <div class="thread" ref=${threadRef}>
       ${more && html`<button class="small" style="align-self:center;margin-top:10px;" onClick=${loadOlder}>${t('Earlier messages')}</button>`}
       ${all.map(turn => html`<div key=${turn.id}>
         ${day(turn.at)}
         ${own(turn)}
-        <div class="msg app">
+        <div class=${'msg app' + (selMsg === 'a' + turn.id ? ' sel' : '')} ...${hold('a' + turn.id)}>
+          ${held('a' + turn.id)}
           ${turn.status === 'error' ? html`<div class="bubble err">${t('This one was not answered. Say it again.')}</div>` : null}
           ${turn.reply && !(turn.question && turn.reply === turn.question.text) ? html`<div class="bubble">${turn.reply}</div>` : null}
           ${turn.duplicate && (turn.duplicate.table === 'expenses' || turn.duplicate.table === 'bookings') ? html`<button class="small" onClick=${() => open({ kind: turn.duplicate.table === 'bookings' ? 'booking' : 'expense', id: turn.duplicate.id })}>${t('Open the one you have')}</button>` : null}
@@ -195,7 +202,7 @@ export function Chat2({ S, open, toast }) {
           ${turn.status === 'done' && !turn.proposals.length && turn.reply ? html`<button class="link wrong" onClick=${() => setWrong({ turn: turn.id, proposal: null, note: '' })}>${t('This was wrong')}</button>` : null}
         </div>
       </div>`)}
-      ${sending && html`<div>${day(sending.at)}${own(sending)}
+      ${sending && html`<div>${day(sending.at)}${own(sending, true)}
         ${early.length ? html`<div class="msg app">${early.map(p => html`<${Card} key=${p.id} p=${p} lang=${lang} doing=${acting[p.id]} canWrite=${S.canWrite} onAct=${what => act(p, what)} onOpen=${open} onWrong=${null} />`)}</div>` : null}
         ${sending.failed ? html`<div class="msg app"><div class="bubble err">${sending.failed}</div>${sending.gone ? null : html`<div style="display:flex;gap:8px;"><button class="small" onClick=${() => run(sending)}>${t('Retry')}</button><button class="small" onClick=${() => { setInput(sending.text); keepShown(sending); setSending(null); }}>${t('Change it')}</button></div>`}</div>` : null}
       </div>`}

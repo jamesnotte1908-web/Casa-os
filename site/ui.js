@@ -1,8 +1,8 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?v5bqu4vk43';
+import { html } from './h.js?vrivlq1blq';
 import { useState, useEffect } from 'preact/hooks';
-import { today } from './lib.js?v5bqu4vk43';
-import { t, getLang } from './i18n.js?v5bqu4vk43';
+import { today } from './lib.js?vrivlq1blq';
+import { t, getLang } from './i18n.js?vrivlq1blq';
 import { mailLinks } from './assistant/cards.js';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
@@ -115,7 +115,10 @@ export class Guard extends Component {
 // as it is on screen: who said it, what the cards say (an old value as "(was ...)"), the buttons offered as [label].
 // Messages hidden on screen are left out. Read from what is drawn, so the old and the new chat give the same kind of text.
 const BLOCK = /^(DIV|P|LI|UL|OL|TR|TABLE|SECTION|ARTICLE|HEADER|FOOTER|H[1-6])$/;
-export function shownText(node) {
+//   o.buttons false: buttons are left out (one message copied by holding it: its words, not its buttons)
+//   o.skip: class names left out
+export function shownText(node, o) {
+  const opt = o || {};
   let s = '';
   const space = () => { if (s && !/\s$/.test(s)) s += ' '; };
   const walk = n => {
@@ -123,12 +126,14 @@ export function shownText(node) {
     if (n.nodeType !== 1) return;
     if (n.style && n.style.display === 'none') return;
     if (n.classList && (n.classList.contains('msgactions') || n.classList.contains('wrong'))) return;   // Delete/Cancel, "This was wrong"
+    if (n.classList && opt.skip && opt.skip.some(c => n.classList.contains(c))) return;
     if (n.classList && n.classList.contains('quote')) { const q = (n.textContent || '').replace(/\s+/g, ' ').trim(); if (q) s += '\n(answering: ' + q + ')\n'; return; }
     const tag = String(n.tagName).toUpperCase();
     if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG') return;
     if (tag === 'BR') { s += '\n'; return; }
     if (tag === 'IMG') { space(); s += '(photo) '; return; }
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (tag === 'BUTTON' && opt.buttons === false) return;
     if (tag === 'BUTTON' || tag === 'A') {
       const label = (n.textContent || '').replace(/\s+/g, ' ').trim() || (n.getAttribute && n.getAttribute('aria-label')) || '';
       if (label) { space(); s += tag === 'BUTTON' ? '[' + label + '] ' : label + ' '; }
@@ -183,7 +188,13 @@ export function copyText(text) {
   return Promise.resolve(viaArea());
 }
 
-// The button above a thread. When this phone refuses to copy, the text is shown in a sheet to select by hand.
+// When this phone refuses to copy, the text is shown in a sheet to select by hand.
+export const CopySheet = ({ title, text, onClose }) => html`<${Sheet} title=${title} onClose=${onClose} instant=${true}>
+  <p class="muted" style="margin:0 0 10px;">${t('This phone did not allow copying. Select the text below and copy it.')}</p>
+  <textarea class="input copytext" readonly value=${text} style=${'width:100%;font-size:14px;user-select:text;-webkit-user-select:text;min-height:' + (text.length > 400 ? 300 : 140) + 'px;'}></textarea>
+<//>`;
+
+// The button under a thread.
 export function CopyChat({ threadRef, title, toast }) {
   const [shown, setShown] = useState(null);
   const go = () => {
@@ -191,11 +202,28 @@ export function CopyChat({ threadRef, title, toast }) {
     copyText(text).then(ok => { if (ok) toast(t('Chat copied. Paste it anywhere.')); else setShown(text); });
   };
   return html`<div class="copybar"><button class="small" onClick=${go}>${t('Copy chat')}</button></div>
-    ${shown !== null && html`<${Sheet} title=${t('Copy chat')} onClose=${() => setShown(null)} instant=${true}>
-      <p class="muted" style="margin:0 0 10px;">${t('This phone did not allow copying. Select the text below and copy it.')}</p>
-      <textarea class="input copytext" readonly value=${shown} style="width:100%;min-height:300px;font-size:14px;user-select:text;-webkit-user-select:text;"></textarea>
-    <//>`}`;
+    ${shown !== null && html`<${CopySheet} title=${t('Copy chat')} text=${shown} onClose=${() => setShown(null)} />`}`;
 }
+
+// Holding one message down (James, 13 December 2026): Copy, Delete (where the chat allows it), Cancel.
+// The words of that message as on screen, without its buttons, the villa tag or the line it answered.
+export const messageText = el => el ? shownText(el, { buttons: false, skip: ['housetag', 'quote'] }) : '';
+// Copy inside the tap (iOS); refused: onRefused(text) shows the sheet.
+export function copyMessage(el, toast, onRefused) {
+  const text = messageText(el);
+  return copyText(text).then(ok => { if (ok) toast(t('Message copied')); else onRefused(text); });
+}
+// A hold is half a second without the finger moving: a finger that moves is a scroll, and the phone may cancel the touch
+// for it. A right click (a computer) opens the same menu at once.
+export const holdToSelect = (ref, onHold) => {
+  const stop = () => { if (ref.current) clearTimeout(ref.current.t); ref.current = null; };
+  return {
+    onPointerDown: e => { stop(); const x = e.clientX, y = e.clientY; ref.current = { x, y, t: setTimeout(() => { ref.current = null; onHold(); try { if (navigator.vibrate) navigator.vibrate(10); } catch (er) { /* no vibration */ } }, 500) }; },
+    onPointerMove: e => { const r = ref.current; if (r && (Math.abs(e.clientX - r.x) > 10 || Math.abs(e.clientY - r.y) > 10)) stop(); },
+    onPointerUp: stop, onPointerCancel: stop, onPointerLeave: stop,
+    onContextMenu: e => { e.preventDefault(); stop(); onHold(); }
+  };
+};
 
 // After Confirm on an email card: which app opens the draft. Real links, so the phone hands them to the app; the app
 // used last time is first. Nothing is written here: the card itself was already decided by Confirm.

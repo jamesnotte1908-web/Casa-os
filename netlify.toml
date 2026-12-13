@@ -1,5 +1,12 @@
 # Netlify publishes the site/ folder exactly as it is in the repository. There is no build step.
 # Response headers live in site/_headers.
+#
+# ignore: a push that changes nothing in site/ (the Worker, the tests, the notes) is not published. The free plan allows
+# about 20 publishes a month (15 of its 300 credits each); on 2 December 2026 they ran out and the site stayed on an old
+# version for 11 days while the Worker kept updating. Netlify skips the publish when this command ends with 0. It
+# publishes when the command fails for any reason: no earlier publish to compare with, a publish asked for by hand
+# (same commit), or an earlier commit it cannot find.
 [build]
   publish = "site"
   command = ""
+  ignore = 'test -n "$CACHED_COMMIT_REF" && test "$CACHED_COMMIT_REF" != "$COMMIT_REF" && git diff --quiet "$CACHED_COMMIT_REF" "$COMMIT_REF" -- site netlify.toml'

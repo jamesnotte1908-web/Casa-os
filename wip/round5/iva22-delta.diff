@@ -1,0 +1,359 @@
+diff --git ship21/site/assistant-core.js ship22/site/assistant-core.js
+index 23beab1..194d986 100644
+--- ship21/site/assistant-core.js
++++ ship22/site/assistant-core.js
+@@ -1927,10 +1927,15 @@ function figChoice(st) {
+   const f = st && st.figures && typeof st.figures === 'object' && !Array.isArray(st.figures) ? st.figures : null;
+   if (!f) return null;
+   const mine = figOf(f.mine), read = figOf(f.read), sh = f.shown && typeof f.shown === 'object' ? f.shown : {};
+-  return mine && read ? Object.assign({ mine, read, shown: { mine: figOf(sh.mine) || mine, read: figOf(sh.read) || read } }, f.back === true ? { back: true } : {}, f.rate === true ? { rate: true } : {}, f.stood === true ? { stood: true } : {}, f.not_said === true ? { not_said: true } : {}, f.not_doc === true ? { not_doc: true } : {}) : null;
++  return mine && read ? Object.assign({ mine, read, shown: { mine: figOf(sh.mine) || mine, read: figOf(sh.read) || read } }, f.back === true ? { back: true } : {}, f.rate === true ? { rate: true } : {}, f.stood === true ? { stood: true } : {}, f.not_said === true ? { not_said: true } : {}, f.not_doc === true ? { not_doc: true } : {}, f.total === true ? { total: true } : {}) : null;
+ }
+ // (round 20) a question about the figures owed behind another question (state.fig_owed): its choices, and the total it
+ // was asked at (at)
++// (round 22) what his first message's words hold (state.first_said: { pct, figs }), or null
++function firstSaidOf(st) {
++  const f = st && st.first_said && typeof st.first_said === 'object' && !Array.isArray(st.first_said) ? st.first_said : null;
++  return f ? { pct: finite(f.pct) && f.pct >= 0 && f.pct <= 100 ? Number(f.pct) : null, figs: f.figs === true } : null;
++}
+ function figOwedOf(st) {
+   const c = figChoice({ figures: st && st.fig_owed }), at = c && finite(st.fig_owed.at) ? st.fig_owed.at : null;
+   return c ? Object.assign(c, { at }) : null;
+@@ -2178,7 +2183,7 @@ export function finalize(parsed, state, ctx, thread, opts) {
+   let rateHis = rateNow !== null ? rateNow : sameExpense && !newOne ? rateOf(state) : null;
+   // (round 9) a base or an IVA as read the model gives back in place of his, his words not saying which: asked once
+   // ("Which base and IVA?", figPick), after that his figures stand
+-  let figPick = null;
++  let figPick = null, figTap = null;   // (round 22) figTap: the rate his base and IVA carry, kept as his (not said)
+   if (handTurn) {
+     const said = amountsIn(saidNow), lab = { net: labelledIn(saidNow, 'net'), vat: labelledIn(saidNow, 'vat') }; const h0 = heldOf(read, state.draft);
+     const figAsked = (state.asked || []).includes('figures') || (state.skipped || []).includes('figures');
+@@ -2247,11 +2252,23 @@ export function finalize(parsed, state, ctx, thread, opts) {
+     // answer it where they carry one of its two rates and not the other; where they carry neither and make the total, it
+     // is asked again beside them. Figures of his that do not make the total keep "Is the total X?" first, as before (his
+     // base and IVA are never dropped for a question about the rate).
+-    if (!figPick && !takeBack && was && was.rate && rateNow === null && finite(read.held.net) && finite(read.held.vat) && ['net', 'vat'].some(k => parseCents(read.held[k]) !== parseCents(h0[k]))) {
+-      const rOf = x => x && finite(x.vat_pct) ? Number(x.vat_pct) : null, pm = rOf(was.shown.mine), po = rOf(was.shown.read);
++    // (round 22, check A of round 21) the same for the rate question owed behind another question (state.fig_owed: "no,
++    // 10, and it was for Can Nova", then "Can Blau, and the base was 110 and the IVA 11": round 21 wrote 110 + 11 at 21
++    // with no question; live wrote 10); and figures of his that carry neither rate and do not make the total keep the rate
++    // question, asked after "Is the total X?" (owed, figPick.later) or at once when that is not asked ("the base was 200
++    // and the IVA 8", then 208 tapped: round 21 wrote the rate he had turned down with no question)
++    const owedNow = !figPick && !(was && was.rate) ? figOwedOf(state) : null, pend = was && was.rate ? was : owedNow && owedNow.rate ? owedNow : null;
++    // (round 22) his base and IVA stated again in his words in this message, the same as held ("la base era 110 y el IVA
++    // 11" after a total of his emptied the card's): given in this message, as when they change ("Is the total X?" from
++    // them where they do not make it; round 21 dropped the rate question beside them, the rate left empty)
++    const figsNew = ['net', 'vat'].some(k => parseCents(read.held[k]) !== parseCents(h0[k])), figsSaid = ['net', 'vat'].every(k => finite(read.held[k]) && said.has(parseCents(read.held[k])));
++    if (!figPick && !takeBack && pend && rateNow === null && finite(read.held.net) && finite(read.held.vat) && (figsNew || figsSaid)) {
++      if (!figsNew && !mine('amount')) newFigs = true;
++      const rOf = x => x && finite(x.vat_pct) ? Number(x.vat_pct) : null, pm = rOf(pend.shown.mine), po = rOf(pend.shown.read);
+       const fm = pm !== null && rateFits(read.held.net, read.held.vat, pm), fo = po !== null && rateFits(read.held.net, read.held.vat, po);
+-      if (fo && !fm) { merged.vat_pct = po; read = Object.assign({}, read, { held: Object.assign({}, read.held, { vat_pct: po }) }); if (rateHis !== null) rateHis = po; }
+-      else if (!fm && !fo && figuresFit(merged.amount, read.held.net, read.held.vat)) figPick = { mine: Object.assign({}, read.held, { vat_pct: pm }), read: Object.assign({}, read.held, { vat_pct: po }), shown: { mine: { vat_pct: pm }, read: { vat_pct: po } }, back: !!was.back, rate: true };
++      const amb = rateFits(read.held.net, read.held.vat, 4) && rateFits(read.held.net, read.held.vat, 21);   // (round 22) 0 + 0, a few cents: no rate told
++      if (fo && !fm && !amb) { merged.vat_pct = po; read = Object.assign({}, read, { held: Object.assign({}, read.held, { vat_pct: po }) }); if (rateHis !== null) rateHis = po; else if (finite(merged.amount) && !figuresFit(merged.amount, read.held.net, read.held.vat)) { rateHis = po; figTap = po; } }
++      else if (fm === fo || amb) figPick = Object.assign({ mine: Object.assign({}, read.held, { vat_pct: pm }), read: Object.assign({}, read.held, { vat_pct: po }), shown: { mine: { vat_pct: pm }, read: { vat_pct: po } }, back: !!pend.back, rate: true }, figuresFit(merged.amount, read.held.net, read.held.vat) ? {} : { later: true });
+     }
+     // (round 17) the take-back of this message is asked (backAsk); where the rule already asks "Which base and IVA?" about
+     // figures the model gave back as read, that is its question, the invoice's figures with the invoice's rate
+@@ -2807,8 +2824,16 @@ export function finalize(parsed, state, ctx, thread, opts) {
+   // (round 21, check A of round 20) a rate he tapped stays marked as tapped (rate_tap) while it stands and his words do not
+   // state it: "as you said" is never its label
+   if (kind === 'create_expense' && rateHis !== null && rateNow === null && rateOf(state) === rateHis && state.rate_tap === rateHis) nextState.rate_tap = rateHis;
++  if (kind === 'create_expense' && figTap !== null && rateHis === figTap) nextState.rate_tap = figTap;   // (round 22) carried by his figures, not said
+   // read off a photographed document (this turn, or the question that began with it); the document's other records wait
+   const doc = !!(opts.document || state.doc); if (doc) nextState.doc = true;
++  // (round 22, check B of round 21) what the words of his first message about a typed expense hold (first_said): the rate
++  // he states in them (pct), and whether they carry its base and IVA (figs); "as in your first message" is said only of a
++  // rate they hold, never of one the model filled in ("Plumber 121", the model giving 21: "21 % as in your first message")
++  if (kind === 'create_expense' && !doc) {
++    const said0 = handTurn ? firstSaidOf(state) : (() => { const a = amountsIn(saidNow), c = k => finite(read[k]) && a.has(parseCents(read[k])); return { pct: rateNow, figs: c('net') && c('vat') }; })();
++    if (said0 && (said0.pct !== null || said0.figs)) nextState.first_said = { pct: said0.pct, figs: !!said0.figs };
++  }
+   // for a new booking read off the same document: its stay does not exist yet, so no stay is asked; Confirm puts it on
+   // the stay of that guest once the booking is confirmed
+   if (forNewStay && (kind === 'record_payment' || kind === 'security_deposit')) { nextState.forNewStay = true; if (kind === 'security_deposit' && !nextState.skipped.includes('booking_id')) nextState.skipped.push('booking_id'); }
+@@ -2858,8 +2883,8 @@ export function finalize(parsed, state, ctx, thread, opts) {
+   // it showed then (his rate, his base and IVA held); at another total, worked out again at that total, as after a total
+   // he gives to the question itself (figWas)
+   const owed = kind === 'create_expense' && handTurn && !figPick ? figOwedOf(state) : null;
+-  if (owed && ['net', 'vat'].every(k => parseCents(read.held && read.held[k]) === parseCents(owed.mine[k])) && (!owed.rate || (finite(v.fields.vat_pct) ? Number(v.fields.vat_pct) : null) === (finite(owed.shown.mine.vat_pct) ? owed.shown.mine.vat_pct : null))) {
+-    if (parseCents(v.fields.amount) === parseCents(owed.at)) { figPick = owed; delete figPick.at; }
++  if (owed && ['net', 'vat'].every(k => parseCents(read.held && read.held[k]) === parseCents(owed.mine[k])) && (!owed.rate || (finite(v.fields.vat_pct) ? Number(v.fields.vat_pct) : null) === (finite(owed.shown.mine.vat_pct) ? owed.shown.mine.vat_pct : null) || (owed.total && !finite(v.fields.vat_pct)))) {
++    if (owed.total || parseCents(v.fields.amount) === parseCents(owed.at)) { figPick = owed; delete figPick.at; }
+     else if (owed.back) { figPick = backAsk(v.fields, read.held, owed.read, read); if (figPick && figPick.rate) { if (owed.not_said) figPick.not_said = true; if (owed.not_doc) figPick.not_doc = true; } }
+     else { const at = h => figuresFor(v.fields.amount, h, read, rateHis), a = at(read.held), b = at(owed.read); if (['net', 'vat'].some(k => parseCents(a[k]) !== parseCents(b[k]))) figPick = { mine: read.held, read: owed.read, shown: { mine: read.held, read: owed.read } }; }
+   }
+@@ -2873,12 +2898,15 @@ export function finalize(parsed, state, ctx, thread, opts) {
+     const tapped = rateNow === null && finite(state && state.rate_tap) && state.rate_tap === rateHis;   // a rate he only tapped
+     if (pm !== null && !(rateHis !== null && pm === rateHis && !tapped)) figPick.not_said = true;
+     if (po !== null && !(has(read.vat_pct) ? Number(read.vat_pct) === po : rateFits(read.net, read.vat, po))) figPick.not_doc = true;
++    const f0 = firstSaidOf(nextState);
++    if (po !== null && !doc && !(f0 && (f0.pct === po || (f0.figs && rateFits(read.net, read.vat, po))))) figPick.not_doc = true;   // (round 22)
+   }
+   const figQ = kind === 'create_expense' && figPick ? (figPick.rate ? rateAskOf : figuresAskOf)(figPick.shown, doc, lang, figPick) : null;
+   // (round 6: a record beside another in a typed message is asked nothing but its kind and the closed villa's question,
+   // worker.js; that question comes first, or another one before it dropped it, and the record went to no villa)
+   const sideShut = opts.side && villaAsk && villaAsk.shut && !(kindQ && parsed.__ask === kindQ) ? villaAsk : null;
+-  let question = sideShut || parsed.__ask || v.ask || villaAsk || figQ || ivaAsk(kind, v.fields, nextState, ctx, { held: newFigs }) || longStayAsk(kind, v.fields, nextState, ctx, doc) || null;
++  const ivaQ = () => ivaAsk(kind, v.fields, nextState, ctx, { held: newFigs });
++  let question = sideShut || parsed.__ask || v.ask || villaAsk || (figPick && figPick.later ? ivaQ() || figQ : figQ || ivaQ()) || longStayAsk(kind, v.fields, nextState, ctx, doc) || null;
+   if (!question) {
+     const modelQ = parsed.question && parsed.question.field && !has(v.fields[parsed.question.field]) && !nextState.asked.includes(parsed.question.field) ? parsed.question : null;
+     // what is missing on the card (the villa, who paid, how, what for) comes after it, since a security deposit needs none
+@@ -2916,7 +2944,7 @@ export function finalize(parsed, state, ctx, thread, opts) {
+   // (round 20) and owed, when another question is asked in its place (state.fig_owed, with the total it is asked at)
+   if (figQ) {
+     const n = f => ({ net: finite(f.net) ? f.net : null, vat: finite(f.vat) ? f.vat : null, vat_pct: finite(f.vat_pct) ? f.vat_pct : null });
+-    const fq = Object.assign({ mine: n(figPick.mine), read: n(figPick.read), shown: { mine: n(figPick.shown.mine), read: n(figPick.shown.read) } }, figPick.back ? { back: true } : {}, figPick.rate ? { rate: true } : {}, figPick.stood ? { stood: true } : {}, figPick.not_said ? { not_said: true } : {}, figPick.not_doc ? { not_doc: true } : {});
++    const fq = Object.assign({ mine: n(figPick.mine), read: n(figPick.read), shown: { mine: n(figPick.shown.mine), read: n(figPick.shown.read) } }, figPick.back ? { back: true } : {}, figPick.rate ? { rate: true } : {}, figPick.stood ? { stood: true } : {}, figPick.not_said ? { not_said: true } : {}, figPick.not_doc ? { not_doc: true } : {}, figPick.later || figPick.total ? { total: true } : {});
+     if (question && question === figQ) nextState.figures = fq;
+     else nextState.fig_owed = Object.assign(fq, { at: finite(v.fields.amount) ? v.fields.amount : null });
+   }
+@@ -2957,6 +2985,7 @@ export function applyAnswer(state, field, raw, ctx, opts) {
+   if (state.kind === 'create_expense' && state.read) s.read = readOf(state);   // (4/24) the figures as read
+   if (rateOf(state) !== null) s.rate_said = rateOf(state);                       // ...and a rate he stated
+   if (rateOf(state) !== null && state.rate_tap === rateOf(state)) s.rate_tap = state.rate_tap;   // (round 21) ...or tapped
++  if (state.kind === 'create_expense' && firstSaidOf(state)) s.first_said = firstSaidOf(state);   // (round 22) ...what his first message held
+   if (state.kind === 'create_expense' && figOwedOf(state)) s.fig_owed = state.fig_owed;   // (round 20) ...and a question about its figures owed
+   // round 6 of fix 19: the closed villa's question still owed (true, or the closed villa it named), and the open villa he
+   // gave for it; from the browser, so only true and the ids of his villas are taken
+@@ -3050,7 +3079,14 @@ export function applyAnswer(state, field, raw, ctx, opts) {
+     if (!pick || state.kind !== 'create_expense') return null;
+     // (round 17) "Which IVA rate?" names the rate alone: his base and IVA held stay, with the rate tapped where they go
+     // with it (a total they make and the invoice's figures make too then asks "Which base and IVA?", as in round 15)
+-    const hp = c.rate ? Object.assign({}, c.mine, r === 'read' && rateFits(c.mine.net, c.mine.vat, c.shown.read.vat_pct) ? { vat_pct: c.shown.read.vat_pct } : {}) : pick;
++    // (round 22, check B of round 21) ...and with the rate tapped where they do not: the rate the button names is the rate
++    // written ("21 % as on the invoice" tapped beside his 105 + 16: round 21 wrote the 10 he had taken back, the invoice's
++    // base and IVA going with 21 kept it off his figures, rateKept)
++    // His base and IVA that carry the other rate keep it while they are held: the rate tapped is his (rate_said), and
++    // "Which base and IVA?" then asks between his figures and the invoice's, his carrying their own rate (round 11: 10,
++    // never 21 beside 110 + 11)
++    const tr = c.rate && r === 'read' && finite(c.shown.read.vat_pct) ? Number(c.shown.read.vat_pct) : null, own = c.rate && finite(c.mine.vat_pct) && rateFits(c.mine.net, c.mine.vat, c.mine.vat_pct) && !rateFits(c.mine.net, c.mine.vat, tr);
++    const hp = c.rate ? Object.assign({}, c.mine, r === 'read' && !own ? { vat_pct: tr } : {}) : pick;
+     s.read = Object.assign({}, readOf(state), { held: { net: hp.net, vat: hp.vat, vat_pct: hp.vat_pct } });
+     // (round 10) the figures he picked are new for this turn: when they do not make the total, "Is the total X?" (once)
+     if (!c.rate || c.stood) s.picked = true;
+diff --git ship21/worker/worker.js ship22/worker/worker.js
+index dfcc4b6..fbea1e1 100644
+--- ship21/worker/worker.js
++++ ship22/worker/worker.js
+@@ -526,7 +526,7 @@ function settleQueue(proposal, nextState, extra, waiting) {
+   // the Garcias' 25,000 was asked "rent, or the security deposit?", became a second booking beside the waiting one and the
+   // 25,000 was lost (check of round 6, December 2026).
+   const main = RECORD_KINDS.includes(proposal.kind) ? Object.assign({}, proposal, { open_card: true }) : null;
+-  if (main && st && st.mode === 'confirming') nst.card = Object.assign({ kind: main.kind, draft: main.fields, asked: Array.isArray(st.asked) ? st.asked : [], skipped: Array.isArray(st.skipped) ? st.skipped : [], doc: !!st.doc }, main.kind === 'create_expense' ? Object.assign(st.read ? { read: st.read } : {}, st.rate_said != null ? { rate_said: st.rate_said } : {}, st.rate_tap != null ? { rate_tap: st.rate_tap } : {}) : {});   // (4/24) an expense card keeps its figures as read
++  if (main && st && st.mode === 'confirming') nst.card = Object.assign({ kind: main.kind, draft: main.fields, asked: Array.isArray(st.asked) ? st.asked : [], skipped: Array.isArray(st.skipped) ? st.skipped : [], doc: !!st.doc }, main.kind === 'create_expense' ? Object.assign(st.read ? { read: st.read } : {}, st.rate_said != null ? { rate_said: st.rate_said } : {}, st.rate_tap != null ? { rate_tap: st.rate_tap } : {}, st.first_said ? { first_said: st.first_said } : {}) : {});   // (4/24) an expense card keeps its figures as read
+   return { proposal: np, state: nst, extra: (main ? [main] : []).concat(ready) };
+ }
+ async function handleIntake(env, req, user, ectx, body, early) {
+@@ -831,7 +831,7 @@ async function handleIntake(env, req, user, ectx, body, early) {
+     const ast = again && again.state ? Object.assign({}, again.state) : null; if (ast) delete ast.pending;
+     const item = !again || again.proposal.kind === 'answer' ? [] : [{ proposal: again.proposal, state: again.proposal.done ? null : ast }];
+     const queue = item.concat(Array.isArray(state.pending) ? state.pending : []);
+-    state = fixesCard ? Object.assign({ mode: 'confirming', kind: c.kind, draft: c.draft, asked: Array.isArray(c.asked) ? c.asked : [], skipped: Array.isArray(c.skipped) ? c.skipped : [], field: null, questions: 0 }, state.doc || c.doc ? { doc: true } : {}, c.kind === 'create_expense' ? Object.assign(c.read ? { read: c.read } : {}, c.rate_said != null ? { rate_said: c.rate_said } : {}, c.rate_tap != null ? { rate_tap: c.rate_tap } : {}) : {}, { pending: queue }) : Object.assign(idleState(), { pending: queue });
++    state = fixesCard ? Object.assign({ mode: 'confirming', kind: c.kind, draft: c.draft, asked: Array.isArray(c.asked) ? c.asked : [], skipped: Array.isArray(c.skipped) ? c.skipped : [], field: null, questions: 0 }, state.doc || c.doc ? { doc: true } : {}, c.kind === 'create_expense' ? Object.assign(c.read ? { read: c.read } : {}, c.rate_said != null ? { rate_said: c.rate_said } : {}, c.rate_tap != null ? { rate_tap: c.rate_tap } : {}, c.first_said ? { first_said: c.first_said } : {}) : {}, { pending: queue }) : Object.assign(idleState(), { pending: queue });
+   }
+   // Fixes 1 and 12: while a finished card waits (mode confirming), a new record is merged into it ONLY when the model says
+   // it corrects that card. Anything else starts clean, so a second expense can never overwrite the first one's card.
+diff --git ship21/tests/iva-turn-worker.test.mjs ship22/tests/iva-turn-worker.test.mjs
+index c64d4f2..65c3f31 100644
+--- ship21/tests/iva-turn-worker.test.mjs
++++ ship22/tests/iva-turn-worker.test.mjs
+@@ -1987,3 +1987,196 @@ for (const mode of MODES) {
+     }
+   });
+ }
++
++// round 22 (check A of round 21). "Which IVA rate?" is never closed by a reply that does not answer it: his own base and
++// IVA that carry neither of its rates and do not make the total keep it, asked once "Is the total X?" is answered, or at
++// once when that is not asked (round 21 wrote the rate he had taken back or turned down with no question); and the rate
++// question owed behind "Which villa?" is answered by his base and IVA in the same reply as the villa, as the open one is
++// (round 21 wrote 110 + 11 at 21, or with no rate on a receipt read without one; live wrote 10)
++for (const mode of MODES) {
++  const R10u = ['the IVA was at 10%', { vat_pct: 10 }, [121, 100, 21, 10]];
++  const RQ = /^Which IVA rate: 21 %, or 10 %\?$/, RQnone = /^Which IVA rate: none, or 10 %\?$/;
++  const start22 = async (photo, rd, want, first) => {
++    const c = chat(mode);
++    assert.deepEqual(split(await c.say(photo ? 'Obras invoice' : 'Obras invoice 121, base 100, IVA 21', rd, photo ? { image: true } : {})), want);
++    for (const [w, f, cardWant] of first) { const p = await c.say(w, f); if (cardWant) assert.deepEqual(split(p), cardWant, w); }
++    return c;
++  };
++  test(mode + ' round 22: his base and IVA that carry neither rate and do not make the total keep "Which IVA rate?", after the total', async () => {
++    for (const photo of [true, false]) for (const tap of ['__mine', '__read']) {
++      // "no, 10", then 200 + 30 (15 %): "Is the total 230 €?", 230 tapped, then the rate question beside them
++      let c = await start22(photo, readObras, [121, 100, 21, 21], []);
++      asked(await c.say('no, 10', { vat_pct: 10 }), 'no, 10', RQ);
++      const t = await c.say('the base was 200 and the IVA 30', { net: 200, vat: 30 });
++      assert.equal(t.question && t.question.field, 'amount', '200 + 30: the total first: ' + JSON.stringify(t.question));
++      const o = t.question.options.find(x => Number(x.id) === 230);
++      assert.ok(o, JSON.stringify(t.question.options));
++      const q = asked(await c.say(o.label, null, { tap: o.id }), '230 tapped (round 21: 21 written with no question)', RQ);
++      assert.deepEqual(split(q), [230, 200, 30, 21], '230: the card while asked');
++      assert.deepEqual(split(await c.say(tap, null, { tap })), [230, 200, 30, tap === '__mine' ? 21 : 10], '230 ' + tap);
++      // his 10, his take-back, then 200 + 8 (4 %) and the total typed: the take-back's question again at 208
++      c = await start22(photo, readObras, [121, 100, 21, 21], [R10u]);
++      asked(await c.say('sorry, forget that, the IVA is as on the invoice', { vat_pct: 21 }), 'take-back', RATE_Q);
++      const t2 = await c.say('the base was 200 and the IVA 8', { net: 200, vat: 8 });
++      assert.equal(t2.question && t2.question.field, 'amount', '200 + 8: the total first: ' + JSON.stringify(t2.question));
++      const q2 = asked(await c.say('the total was 208', { amount: 208 }), '208 typed (round 21: his 10 written with no question)', RATE_Q);
++      assert.deepEqual(split(q2), [208, 200, 8, 10], '208: his 10 while asked');
++      assert.deepEqual(split(await c.say(tap, null, { tap })), [208, 200, 8, tap === '__mine' ? 10 : 21], '208 ' + tap);
++      // 110 + 11.50, off the total by 0.50 (no "Is the total X?"): the rate question at once, base and IVA left empty
++      c = await start22(photo, readObras, [121, 100, 21, 21], []);
++      asked(await c.say('no, 10', { vat_pct: 10 }), 'no, 10', RQ);
++      const q3 = asked(await c.say('the base was 110 and the IVA 11.50', { net: 110, vat: 11.5 }), '110 + 11.50 (round 21: no question)', RQ);
++      assert.deepEqual(split(q3).slice(0, 3), [121, null, null], '110 + 11.50 do not make 121: left empty while asked');
++      assert.deepEqual(split(await c.say(tap, null, { tap })), [121, null, null, tap === '__mine' ? 21 : 10], '110 + 11.50 ' + tap);
++    }
++  });
++  test(mode + ' round 22: the rate question owed behind "Which villa?" is answered by his base and IVA given with the villa', async () => {
++    for (const photo of [true, false]) for (const [rd, want0, q0] of [[readObras, [121, 100, 21, 21], RQ], [Object.assign({}, readObras, { vat_pct: null }), [121, 100, 21, null], RQnone]]) {
++      const label = rd.vat_pct === null ? 'no rate read: ' : '';
++      // 110 + 11 carry the 10 he said: taken with no question
++      let c = await start22(photo, rd, want0, []);
++      let v = await c.say('no, 10, and it was for Can Nova', { vat_pct: 10, house_id: 'Can Nova' });
++      assert.equal(v.question && v.question.field, 'house_id', label + 'the villa first: ' + JSON.stringify(v.question));
++      const p = await c.say('Can Blau, and the base was 110 and the IVA 11', { house_id: 'h1', net: 110, vat: 11 });
++      assert.ok(!p.question, label + 'his 110 + 11 answer it: ' + JSON.stringify(p.question));
++      assert.deepEqual(split(p), [121, 110, 11, 10], label + 'Can Blau with 110 + 11 (round 21: at ' + (rd.vat_pct === null ? 'no rate' : '21') + ')');
++      // 105 + 16 carry neither rate and make the total: asked beside them
++      for (const tap of ['__mine', '__read']) {
++        c = await start22(photo, rd, want0, []);
++        v = await c.say('no, 10, and it was for Can Nova', { vat_pct: 10, house_id: 'Can Nova' });
++        assert.equal(v.question && v.question.field, 'house_id', label + 'the villa first');
++        const q = asked(await c.say('Can Blau, and the base was 105 and the IVA 16', { house_id: 'h1', net: 105, vat: 16 }), label + 'Can Blau with 105 + 16 (round 21: no question)', q0);
++        assert.deepEqual(split(q), [121, 105, 16, rd.vat_pct === null ? null : 21], label + '105 + 16 while asked');
++        assert.deepEqual(split(await c.say(tap, null, { tap })), [121, 105, 16, tap === '__read' ? 10 : rd.vat_pct === null ? null : 21], label + '105 + 16 ' + tap);
++      }
++    }
++  });
++}
++
++// round 22 (check B of round 21). The rate he taps on "Which IVA rate?" is the rate written, also beside his own base and
++// IVA that carry neither rate (round 21 wrote the 10 he had taken back whichever button he tapped); his base and IVA
++// given in two messages answer it as in one; it waits behind "Is the total X?" also when the total he taps empties the
++// card's rate; 0 + 0 tells no rate; and "as in your first message" is said only of a rate his first message held
++for (const mode of MODES) {
++  const R10u = ['the IVA was at 10%', { vat_pct: 10 }, null];
++  const RQ = /^Which IVA rate: 21 %, or 10 %\?$/, RQnone = /^Which IVA rate: none, or 10 %\?$/;
++  const rdNone = Object.assign({}, readObras, { vat_pct: null });
++  const begin = async (photo, rd, want) => {
++    const c = chat(mode);
++    assert.deepEqual(split(await c.say(photo ? 'Obras invoice' : 'Obras invoice 121, base 100, IVA 21', rd, photo ? { image: true } : {})), want);
++    return c;
++  };
++  test(mode + ' round 22: the rate tapped on the take-back\'s question asked again beside his base and IVA is the rate written', async () => {
++    for (const photo of [true, false]) for (const [rd, want0] of [[readObras, [121, 100, 21, 21]], [rdNone, [121, 100, 21, null]]]) for (const [w, f] of [['the base was 105 and the IVA 16', { net: 105, vat: 16 }], ['the base was 116.35 and the IVA 4.65', { net: 116.35, vat: 4.65 }]]) for (const tap of ['__mine', '__read']) {
++      const label = (rd.vat_pct === null ? 'no rate read: ' : '') + w;
++      const c = await begin(photo, rd, want0);
++      await c.say(R10u[0], R10u[1]);
++      asked(await c.say('sorry, forget that, the IVA is as on the invoice', { vat_pct: 21 }), label + ': take-back', RATE_Q);
++      const q = asked(await c.say(w, f), label + ': asked again beside them', RATE_Q);
++      assert.deepEqual(split(q), [121, f.net, f.vat, 10], label + ': his 10 while asked');
++      assert.deepEqual(split(await c.say(tap, null, { tap })), [121, f.net, f.vat, tap === '__mine' ? 10 : 21], label + ' ' + tap + ' (round 21: 10 either way)');
++    }
++  });
++  test(mode + ' round 22: his base and IVA given in two messages answer "Which IVA rate?" as in one', async () => {
++    for (const photo of [true, false]) {
++      // the IVA, "Is the total 111 €?" left open, then the base: 110 + 11 carry the 10 he said
++      let c = await begin(photo, readObras, [121, 100, 21, 21]);
++      asked(await c.say('no, 10', { vat_pct: 10 }), 'no, 10', RQ);
++      const t = await c.say('the IVA was 11', { vat: 11 });
++      assert.equal(t.question && t.question.field, 'amount', 'the IVA alone: the total first: ' + JSON.stringify(t.question));
++      const p = await c.say('the base was 110', { net: 110 });
++      assert.ok(!p.question, 'his 110 + 11 answer it: ' + JSON.stringify(p.question));
++      assert.deepEqual(split(p), [121, 110, 11, 10], 'the IVA, then the base (round 21: 110 + 11 at 21)');
++      // 116.35 + 4.65 carry neither: asked beside them
++      for (const tap of ['__mine', '__read']) {
++        c = await begin(photo, readObras, [121, 100, 21, 21]);
++        asked(await c.say('no, 10', { vat_pct: 10 }), 'no, 10', RQ);
++        const t2 = await c.say('the IVA was 4.65', { vat: 4.65 });
++        assert.equal(t2.question && t2.question.field, 'amount', 'the IVA alone: the total first');
++        const q = asked(await c.say('the base was 116.35', { net: 116.35 }), '116.35 + 4.65 (round 21: no question)', RQ);
++        assert.deepEqual(split(q), [121, 116.35, 4.65, 21], '116.35 + 4.65 while asked');
++        assert.deepEqual(split(await c.say(tap, null, { tap })), [121, 116.35, 4.65, tap === '__mine' ? 21 : 10], '116.35 + 4.65 ' + tap);
++      }
++    }
++  });
++  test(mode + ' round 22: "Which IVA rate?" waits behind "Is the total X?" also when the total he taps empties the card\'s rate', async () => {
++    for (const photo of [true, false]) for (const tap of ['__mine', '__read']) {
++      const c = await begin(photo, readObras, [121, 100, 21, 21]);
++      asked(await c.say('no, 10', { vat_pct: 10 }), 'no, 10', RQ);
++      const t = await c.say('the base was 110 and the IVA 16', { net: 110, vat: 16 });
++      assert.equal(t.question && t.question.field, 'amount', '110 + 16: the total first');
++      const o = t.question.options.find(x => Number(x.id) === 121);
++      assert.ok(o, JSON.stringify(t.question.options));
++      const q = asked(await c.say(o.label, null, { tap: o.id }), '121 tapped (round 21: rate left empty, no question)', RQ);
++      assert.deepEqual(split(q), [121, null, null, null], '121: base, IVA and rate empty while asked (4/24)');
++      assert.deepEqual(split(await c.say(tap, null, { tap })), [121, null, null, tap === '__mine' ? 21 : 10], '121 ' + tap);
++    }
++  });
++  test(mode + ' round 22: a base and an IVA of 0 tell no rate: "Which IVA rate?" is asked again', async () => {
++    for (const photo of [true, false]) for (const [rd, want0, q0] of [[readObras, [121, 100, 21, 21], RQ], [rdNone, [121, 100, 21, null], RQnone]]) for (const tap of ['__mine', '__read']) {
++      const label = rd.vat_pct === null ? 'no rate read: ' : '';
++      const c = await begin(photo, rd, want0);
++      asked(await c.say('no, 10', { vat_pct: 10 }), label + 'no, 10', q0);
++      const q = asked(await c.say('the base was 0 and the IVA 0', { net: 0, vat: 0 }), label + '0 + 0 (round 21: 10 written with no question)', q0);
++      assert.deepEqual(split(q).slice(0, 3), [121, null, null], label + '0 + 0 do not make 121: left empty while asked');
++      assert.deepEqual(split(await c.say(tap, null, { tap })), [121, null, null, tap === '__read' ? 10 : rd.vat_pct === null ? null : 21], label + '0 + 0 ' + tap);
++    }
++  });
++  test(mode + ' round 22: his base and IVA that carry the other rate but not the total: that rate kept as his, the total asked first', async () => {
++    for (const photo of [true, false]) for (const tot of [121, 125]) {
++      // a receipt read without its rate, his total 125, "IVA reducido": "none, or 10 %?"; then 110 + 11 (10 %, 121)
++      const c = await begin(photo, rdNone, [121, 100, 21, null]);
++      assert.deepEqual(split(await c.say('the total was 125', { amount: 125 })), [125, null, null, null], 'his 125');
++      asked(await c.say('IVA reducido', { vat_pct: 10 }), 'IVA reducido', RQnone);
++      const t = await c.say('the base was 110 and the IVA 11', { net: 110, vat: 11 });
++      assert.equal(t.question && t.question.field, 'amount', '110 + 11 at 125: the total first: ' + JSON.stringify(t.question));
++      const o = t.question.options.find(x => Number(x.id) === tot);
++      assert.ok(o, JSON.stringify(t.question.options));
++      const r = await c.say(o.label, null, { tap: o.id });
++      assert.equal(r.question, null, tot + ' tapped: the 10 his base and IVA carry answered the rate question (round 21: none kept): ' + JSON.stringify(r.question));
++      assert.deepEqual(split(r), tot === 121 ? [121, 110, 11, 10] : [125, null, null, 10], tot + ' tapped');
++    }
++  });
++  test(mode + ' round 22: his base and IVA stated again after a total of his emptied them answer "Which IVA rate?" as when given new', async () => {
++    for (const photo of [true, false]) for (const tot of [121, 125]) {
++      const c = await begin(photo, readObras, [121, 100, 21, 21]);
++      assert.deepEqual(split(await c.say('the base was 110 and the IVA 11', { net: 110, vat: 11 })).slice(0, 3), [121, 110, 11], '110 + 11');
++      asked(await c.say('paid by card', { method: 'card', vat_pct: 10 }), 'the model gives 10', RQ);
++      const q = asked(await c.say('the total was 125', { amount: 125 }), 'his 125', RQnone);
++      assert.deepEqual(split(q), [125, null, null, null], 'his 125: base and IVA emptied (4/24)');
++      const t = await c.say('la base era 110 y el IVA 11', { net: 110, vat: 11 });
++      assert.equal(t.question && t.question.field, 'amount', '110 + 11 again at 125: the total first (round 21: question dropped, rate left empty): ' + JSON.stringify(t.question));
++      const o = t.question.options.find(x => Number(x.id) === tot);
++      assert.ok(o, JSON.stringify(t.question.options));
++      const r = await c.say(o.label, null, { tap: o.id });
++      assert.equal(r.question, null, tot + ' tapped: the 10 his base and IVA carry answered the rate question: ' + JSON.stringify(r.question));
++      assert.deepEqual(split(r), tot === 121 ? [121, 110, 11, 10] : [125, null, null, 10], tot + ' tapped');
++    }
++  });
++  test(mode + ' round 22: the invoice\'s rate tapped while "Is the total X?" waits, beside his base and IVA that carry his rate: his figures keep it', async () => {
++    for (const photo of [true, false]) for (const last of ['__mine', '__read']) {
++      const c = await begin(photo, readObras, [121, 100, 21, 21]);
++      await c.say('the total was 125', { amount: 125 });
++      const s0 = await c.say('the IVA was at 10%: base 110 and IVA 11', { net: 110, vat: 11, vat_pct: 10 });
++      assert.equal(s0.question && s0.question.field, 'amount', 'his 110 + 11 at 125: ' + JSON.stringify(s0.question));
++      asked(await c.say('sorry, forget the 10%, the IVA is as on the invoice', { vat_pct: 21 }), 'take-back', RATE_Q);
++      const t = await c.say('__read', null, { tap: '__read' });
++      assert.equal(t.question && t.question.field, 'amount', '21 tapped: "Is the total 121?" again: ' + JSON.stringify(t.question));
++      const o = t.question.options.find(x => Number(x.id) === 121);
++      assert.ok(o, JSON.stringify(t.question.options));
++      const f = await c.say(o.label, null, { tap: o.id });
++      assert.equal(f.question && f.question.field, 'figures', '121: "Which base and IVA?": ' + JSON.stringify(f.question));
++      assert.deepEqual(split(await c.say(last, null, { tap: last })), last === '__mine' ? [121, 110, 11, 10] : [121, 100, 21, 21], last + ' (round 22 before this: his 110 + 11 with the rate left empty)');
++    }
++  });
++  test(mode + ' round 22: "as in your first message" only on a rate his first message held, never one the model filled in', async () => {
++    const rdP = Object.assign({}, base, { vendor: 'Plumber', category: 'maintenance_repairs', amount: 121, net: 100, vat: 21, vat_pct: 21 });
++    for (const [first, re] of [['Plumber 121', /^Which IVA rate: 10 % as you said, or 21 %\?$/], ['Plumber 121 with IVA 21% included', /^Which IVA rate: 10 % as you said, or 21 % as in your first message\?$/]]) for (const tap of ['__mine', '__read']) {
++      const c = chat(mode);
++      assert.deepEqual(split(await c.say(first, rdP)), [121, 100, 21, 21], first);
++      await c.say('the IVA was at 10%', { vat_pct: 10 });
++      asked(await c.say('paid by card', { method: 'card', vat_pct: 21 }), first + ': the model gives 21 again (round 21: "21 % as in your first message" after "Plumber 121")', re);
++      assert.deepEqual(split(await c.say(tap, null, { tap })), [121, 100, 21, tap === '__mine' ? 10 : 21], first + ' ' + tap);
++    }
++  });
++}

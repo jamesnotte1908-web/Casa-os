@@ -166,7 +166,7 @@ test('with every migration: a closed villa stays in the totals, and the assistan
     // 008 run once more after 060 (James may run it late): the schema number stays, the guards stay; once the notes of
     // 030 exist, a villa whose only record is a note has a history too
     await full.sql(SQL);
-    assert.equal((await full.sql('select public.casa_schema_version() v')).rows[0].v, 60);
+    assert.equal((await full.sql('select public.casa_schema_version() v')).rows[0].v, 61, 'the number of the last migration (061)');
     const noted = (await full.sql("insert into houses (workspace_id, name, short_name, sort_order) values ($1, 'Noted villa', 'Noted', 9) returning id", [f.ws])).rows[0].id;
     await full.sql("insert into notes (workspace_id, house_id, kind, body) values ($1, $2, 'note', 'Gate code 1234')", [f.ws, noted]);
     await assert.rejects(full.sqlAs(f.owner.token, 'delete from houses where id = $1', [noted]), e => /^this villa has a history/.test(e.message));

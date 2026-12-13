@@ -91,6 +91,6 @@ test('(a) with every migration: "Confirmed" (or "Tentative") picked in Operation
     // 008 run once more after 060 (James may run it late): still one guard, after the sync, and the schema number stays
     await full.sql(SQL); await full.sql(SQL);
     assert.deepEqual(await guards(full), ['casa_ops_status_sync', 'casa_villa_open_guard']);
-    assert.equal((await full.sql('select public.casa_schema_version() v')).rows[0].v, 60);
+    assert.equal((await full.sql('select public.casa_schema_version() v')).rows[0].v, 61, 'the number of the last migration (061)');
   } finally { await full.close(); }
 });

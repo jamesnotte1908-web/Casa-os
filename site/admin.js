@@ -4,11 +4,11 @@
 // failed messages, and the invited addresses. What it may change: invitations (add, remove, workspaces allowed) and an
 // account's monthly limit. It never opens anyone's records.
 // In English only: James is the one admin (13 December 2026).
-import { html } from './h.js?vows9zqwl0';
+import { html } from './h.js?vpmef02k0e';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { fmtDay, dayOf, parseMoney } from './lib.js?vows9zqwl0';
-import { Sheet, Confirm, Field } from './ui.js?vows9zqwl0';
-import * as db from './db.js?vows9zqwl0';
+import { fmtDay, dayOf, parseMoney } from './lib.js?vpmef02k0e';
+import { Sheet, Confirm, Field } from './ui.js?vpmef02k0e';
+import * as db from './db.js?vpmef02k0e';
 
 // Spend is kept in millionths of a dollar (ai_usage.cost_microusd); limits in US cents. Spend is rounded UP to the cent,
 // as Settings, Assistant usage and the limit itself count it, so "$20.00 of $20.00" means the limit is reached.

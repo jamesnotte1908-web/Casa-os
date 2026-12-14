@@ -1,20 +1,20 @@
 window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
 // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
-import { html, render } from './h.js?vows9zqwl0';
+import { html, render } from './h.js?vpmef02k0e';
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { fmtFull, today, ACCENTS } from './lib.js?vows9zqwl0';
-import * as db from './db.js?vows9zqwl0';
-import { workerConfigured, shrinkForUpload } from './ai.js?vows9zqwl0';
-import { useToast, Chips, Field, Guard } from './ui.js?vows9zqwl0';
-import { Today, Calendar, Todo, Accounts } from './screens.js?vows9zqwl0';
-import { Operations, StayOps, ensureStayTasks } from './ops.js?vows9zqwl0';
-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vows9zqwl0';
-import { Chat } from './chat.js?vows9zqwl0';
-import { Chat2 } from './chat2.js?vows9zqwl0';
-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vows9zqwl0';
-import { t, getLang, startAutoTranslate } from './i18n.js?vows9zqwl0';
-import './theme.js?vows9zqwl0';
-import { openVillas } from './villas.js?vows9zqwl0';
+import { fmtFull, today, ACCENTS } from './lib.js?vpmef02k0e';
+import * as db from './db.js?vpmef02k0e';
+import { workerConfigured, shrinkForUpload } from './ai.js?vpmef02k0e';
+import { useToast, Chips, Field, Guard } from './ui.js?vpmef02k0e';
+import { Today, Calendar, Todo, Accounts } from './screens.js?vpmef02k0e';
+import { Operations, StayOps, ensureStayTasks } from './ops.js?vpmef02k0e';
+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vpmef02k0e';
+import { Chat } from './chat.js?vpmef02k0e';
+import { Chat2 } from './chat2.js?vpmef02k0e';
+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vpmef02k0e';
+import { t, getLang, startAutoTranslate } from './i18n.js?vpmef02k0e';
+import './theme.js?vpmef02k0e';
+import { openVillas } from './villas.js?vpmef02k0e';
 
 const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
 
@@ -34,6 +34,7 @@ function App() {
     return () => sub.subscription.unsubscribe();
   }, []);
   useEffect(() => {
+    if (user === null) db.forgetSplash();   // signed out: whoever signs in next gets no other account's name or photo
     if (!user) { setSpaces(null); setWs(null); setData(null); return; }
     db.myWorkspaces(user).then(list => { setSpaces(list); const saved = localStorage.getItem('casa.ws'); setWs(list.find(w => w.id === saved) || list[0] || null); }).catch(e => { if (e && e.code === 'SIGNED_OUT') { setUser(null); return; } setErr(e.message || 'Could not load your workspace'); setSpaces(null); }); // spaces stays null: "Could not load", never the setup screens
   }, [user && user.id]);
@@ -46,10 +47,16 @@ function App() {
   }, [user && user.id, spaces && spaces.length]);
   useEffect(() => {
     if (!ws) return;
-    localStorage.setItem('casa.ws', ws.id);
+    localStorage.setItem('casa.ws', ws.id); splashKeep('last', ws.id);
     let alive = true;
     setErr(null);
-    db.loadAll(ws.id).then(async d => { if (!alive) return; setData(d); const h = d.houses[0]; if (h) { const url = h.photo_path ? await db.signedUrl(h.photo_path, 7 * 86400) : null; localStorage.setItem('casa.splash', JSON.stringify({ name: d.houses.length === 1 ? h.name : ws.name, url })); } }).catch(e => setErr(e.message));
+    db.loadAll(ws.id).then(d => {
+      if (!alive) return; setData(d);
+      // what the loading screen shows next time this workspace opens: its own name and villa photo, under its own key
+      // (a late answer after a switch still lands on its own workspace)
+      const h = d.houses[0], name = d.houses.length === 1 ? h.name : ws.name, keep = url => splashKeep(ws.id, JSON.stringify({ name, url }));
+      if (h && h.photo_path) db.signedUrl(h.photo_path, 7 * 86400).then(keep, () => keep(null)); else keep(null);
+    }).catch(e => setErr(e.message));
     const apply = (table, payload) => setData(d => { if (!d) return d; const key = table === 'ai_log' ? 'ailog' : table; if (!d[key]) { return Object.assign({}, d, { [key]: db.applyChange([], payload) }); } return Object.assign({}, d, { [key]: db.applyChange(d[key], payload) }); });
     const offLocal = db.onLocalWrite(apply);
     // a confirmed or undone card wrote rows in the database: load them again, quietly
@@ -61,22 +68,28 @@ function App() {
   }, [ws && ws.id]);
 
   if (err === 'config') return html`<div class="auth"><div class="box"><div class="brand">Casa OS</div><p class="muted">config.js still has the placeholder values. Open <b>config.js</b>, paste your Supabase URL, anon key and Worker URL, save, and redeploy.</p></div></div>`;
-  if (user === undefined) return html`<${Splash} />`;
+  if (user === undefined) return html`<${Splash} id=${splashGet('last')} />`;
   if (!user) return html`<${SignIn} />`;
   if (spaces === null && err) return html`<div class="auth"><div class="box"><div class="brand" style="font-size:28px;">Could not load</div><p class="muted" style="margin:0;">${err}</p><button class="btn" onClick=${() => location.reload()}>Try again</button><button class="btn soft" onClick=${async () => { await db.signOut(); location.reload(); }}>Sign out</button></div></div>`;
-  if (spaces === null) return html`<${Splash} />`;
+  if (spaces === null) return html`<${Splash} id=${splashGet('last')} />`;
   if (!ws && access === undefined) return html`<${Splash} />`;
   if (!ws && access && access.invited === false) return html`<${NotInvited} user=${user} />`;
   if (!ws) return html`<${Onboarding} user=${user} onDone=${w => { const full = Object.assign({ role: 'owner' }, w); setSpaces([full]); setWs(full); }} />`;
-  if (!data) return err ? html`<div class="auth"><div class="box"><div class="brand" style="font-size:28px;">Could not load</div><p class="muted" style="margin:0;">${err}</p><button class="btn" onClick=${() => location.reload()}>Try again</button><button class="btn soft" onClick=${async () => { await db.signOut(); location.reload(); }}>Sign out</button></div></div>` : html`<${Splash} />`;
+  if (!data) return err ? html`<div class="auth"><div class="box"><div class="brand" style="font-size:28px;">Could not load</div><p class="muted" style="margin:0;">${err}</p><button class="btn" onClick=${() => location.reload()}>Try again</button><button class="btn soft" onClick=${async () => { await db.signOut(); location.reload(); }}>Sign out</button></div></div>` : html`<${Splash} id=${ws.id} />`;
   return html`<${Shell} user=${user} ws=${ws} spaces=${spaces} data=${data} toast=${setToast} setWs=${w => { setData(null); setWs(w); }} />${toast && html`<div class="toast">${toast}</div>`}`;
 }
 
-function Splash() {
+// The loading screen shows the name and villa photo of the workspace being opened, as at its last load (James, 14 December
+// 2026: after changing account or workspace it showed the other one's name and photo until the next open; one value was
+// kept for every account and never forgotten). Each workspace has its own entry; "last" names the workspace this phone
+// opened last, for the moments before the login is known. Sign-out forgets them all (db.forgetSplash).
+const splashGet = k => { try { return localStorage.getItem(db.SPLASH + k); } catch (e) { return null; } };
+const splashKeep = (k, v) => { try { localStorage.setItem(db.SPLASH + k, v); } catch (e) { /* storage full or blocked: the plain screen shows */ } };
+function Splash({ id }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => { const t = setTimeout(() => setSlow(true), 15000); return () => clearTimeout(t); }, []);
   if (slow) return html`<div class="auth"><div class="box"><div class="brand" style="font-size:28px;">Taking too long</div><p class="muted" style="margin:0;">Usually a slow connection or a paused Supabase project (free projects pause after a week — open supabase.com and press Restore).</p><button class="btn" onClick=${() => location.reload()}>Try again</button><button class="btn soft" onClick=${async () => { try { await db.signOut(); } catch (e) {} localStorage.removeItem('casa.ws'); location.reload(); }}>Sign out and retry</button></div></div>`;
-  const cached = (() => { try { return JSON.parse(localStorage.getItem('casa.splash') || 'null'); } catch (e) { return null; } })();
+  const cached = (() => { try { const c = id ? JSON.parse(splashGet(id) || 'null') : null; return c && typeof c.name === 'string' ? c : null; } catch (e) { return null; } })();
   return html`<div class="splash">
     ${cached && cached.url ? html`<img src=${cached.url} alt="" onError=${e => { e.target.style.display = 'none'; }} />` : html`<div class="mark">C</div>`}
     <div class="name">${cached && cached.name ? cached.name : 'Casa OS'}</div>

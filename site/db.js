@@ -1,7 +1,7 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
-import { uid, fmtDay } from './lib.js?vows9zqwl0';
-import { t } from './i18n.js?vows9zqwl0';
+import { uid, fmtDay } from './lib.js?vpmef02k0e';
+import { t } from './i18n.js?vpmef02k0e';
 
 const cfg = window.CASA_CONFIG || {};
 export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
@@ -16,7 +16,14 @@ export async function signInWithGoogle() {
 }
 // Sign out always signs this phone out. With no connection Supabase cannot tell the server and then keeps the session
 // (even with scope 'local'), so after Reload he was still in. The login stored on the phone is removed here instead.
+// The loading screen's names and villa photos (site/app.js, Splash): forgotten at sign-out, so the next account to sign in
+// on this phone never sees them. "casa.splash" alone is the one value kept for every account before 14 December 2026.
+export const SPLASH = 'casa.splash.';
+export function forgetSplash() {
+  try { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k === 'casa.splash' || (k && k.startsWith(SPLASH))) localStorage.removeItem(k); } } catch (e) { /* storage blocked: nothing kept there */ }
+}
 export async function signOut() {
+  forgetSplash();
   let error = null;
   try { ({ error } = await sb.auth.signOut()); } catch (e) { error = e; }
   if (!error) return;

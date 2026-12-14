@@ -1,7 +1,6 @@
-// James, 13 December 2026: "make sure that in the app I can copy answers it replies so testing is much easier, I can send
-// all to you". The chat's messages cannot be selected (a long press on one offers Delete), so the old chat (this file)
-// and the new chat (tests/chat2-copy.test.mjs) have a "Copy chat" button: one tap puts the whole conversation, as shown,
-// on the clipboard. When the phone refuses, the text is shown in a sheet to select by hand.
+// James, 13 December 2026: "make sure that in the app I can copy answers it replies so testing is much easier". Both
+// chats had a "Copy chat" button for the testing; on 14 December, with the testing done, he asked for it to go. Holding one
+// message still copies it (tests/chat-hold.test.mjs). This file also keeps the old chat's email card.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { bootApp, WS, USER, answer, card, sleep } from './helpers/app.mjs';
@@ -20,50 +19,11 @@ const app = await bootApp({ intake: body => intake(body),
   ] } });
 after(() => app.close());
 
-let copied = [];
-const clip = app.win.navigator.clipboard;
-const copyButton = () => app.until(() => app.byText('button', /^Copy chat$/), 'the Copy chat button');
-
-test('old chat: one tap copies every message, in order, with who said it and the buttons offered', async () => {
+test('old chat: no "Copy chat" button any more (James, 14 December 2026: "now that testing is finished remove the copy all chat button"); holding a message still copies it', async () => {
   await app.until(() => /Which villa is this for\?/.test(app.text()), 'the thread');
-  clip.writeText = async text => { copied.push(text); };
-  app.click(await copyButton());
-  await app.until(() => copied.length === 1, 'the clipboard');
-  const text = copied[0];
-  const lines = text.split('\n');
-  assert.match(lines[0], /^Casa OS chat · All villas · copied /);
-  const order = ['Me: Got 5,000 from the Smiths today', 'Casa: Is the 5,000 € rent, or the security deposit?', 'Me: Gardener 120 cash', 'Casa: Which villa is this for?'];
-  let at = -1;
-  for (const want of order) { const i = text.indexOf(want); assert.ok(i > at, 'in order: "' + want + '"\n' + text); at = i; }
-  assert.match(text, /Casa: Shall I remember: “Bob is the gardener”\?\n {4}\[Yes\] \[No\]/, 'the buttons offered are in the copy');
-  // (the messages are dated 13 December 2026, so the line reads Today, Yesterday or the date, depending on the day the test runs)
-  assert.match(text, /\n--- (Today|Yesterday|.*13 Dec.*) ---\n/, 'the day line is in the copy');
-  assert.doesNotMatch(text, /Copy chat/, 'the button itself is not part of the conversation');
-  assert.match(text, /Me: \(answering: Is the 5,000 € rent, or the security deposit\?\)\n {4}Rent/, 'an answer to a question says which question, and is his');
-  assert.match(text, /Casa: Still owed:\n {4}- Smith: 2,000\n {4}- Müller: 500/, 'line breaks in a reply stay');
-  await app.until(() => /Chat copied\. Paste it anywhere\./.test(app.text()), 'the toast');
-});
-
-test('old chat: a message deleted on screen is not copied', async () => {
-  const bubble = app.byText('.bubble', /^Gardener 120 cash$/);
-  const row = bubble.closest('.msg');
-  row.style.display = 'none';                       // what Delete does on screen, before the database answers
-  copied = [];
-  app.click(await copyButton());
-  await app.until(() => copied.length === 1, 'the clipboard');
-  assert.doesNotMatch(copied[0], /Gardener 120 cash/);
-  assert.match(copied[0], /Which villa is this for\?/);
-  row.style.display = '';
-});
-
-test('old chat: when the phone refuses to copy, the conversation is shown to select by hand', async () => {
-  clip.writeText = async () => { throw new Error('NotAllowedError'); };
-  app.doc.execCommand = () => true;                 // a late execCommand that claims success is not trusted
-  app.click(await copyButton());
-  const area = await app.until(() => app.$('textarea.copytext'), 'the sheet with the text');
-  assert.match(area.value, /Me: Got 5,000 from the Smiths today/);
-  assert.match(app.text(), /This phone did not allow copying/);
-  assert.ok(!app.log.writes.length, 'copying writes nothing');
+  assert.ok(!app.byText('button', /^Copy chat$/), 'no Copy chat button under the thread');
+  assert.ok(!app.$('.copybar'));
+  assert.doesNotMatch(app.text(), /Copy chat/);
 });
 
 test('old chat: an email card offers the mail apps as links he taps; WhatsApp is unchanged', async () => {

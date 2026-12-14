@@ -1,15 +1,15 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?vh3glnu6xs';
+import { html } from './h.js?vows9zqwl0';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vh3glnu6xs';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, CopyChat, MailSheet, CopySheet, copyMessage, holdToSelect, keepAtEnd } from './ui.js?vh3glnu6xs';
-import { clashesFor, ClashSheet } from './forms.js?vh3glnu6xs';
-import * as db from './db.js?vh3glnu6xs';
-import * as ai from './ai.js?vh3glnu6xs';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vh3glnu6xs';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vh3glnu6xs';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vh3glnu6xs';
-import { isClosed, openVillas, becomesAhead } from './villas.js?vh3glnu6xs';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vows9zqwl0';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, MailSheet, CopySheet, copyMessage, holdToSelect, keepAtEnd } from './ui.js?vows9zqwl0';
+import { clashesFor, ClashSheet } from './forms.js?vows9zqwl0';
+import * as db from './db.js?vows9zqwl0';
+import * as ai from './ai.js?vows9zqwl0';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vows9zqwl0';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vows9zqwl0';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vows9zqwl0';
+import { isClosed, openVillas, becomesAhead } from './villas.js?vows9zqwl0';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
@@ -1257,7 +1257,6 @@ export function Chat({ S, open, toast }) {
       })}
       ${busy && html`<div class="typing"><span></span><span></span><span></span></div>`}
     </div>
-    ${visible.length ? html`<${CopyChat} threadRef=${threadRef} toast=${toast} title=${() => 'Casa OS chat · ' + (S.activeHouse === 'all' ? t('All villas') : (houseName || ''))} />` : null}
     <div style="height:8px;"></div>
     ${S.canWrite && html`<div class="composer">
       ${!atBottom && html`<button class="tobottom" aria-label="Newest messages" onClick=${() => { const m = document.querySelector('.main'); if (m) m.scrollTo({ top: m.scrollHeight, behavior: 'smooth' }); }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15"></path><path d="M6 13l6 6 6-6"></path></svg></button>`}

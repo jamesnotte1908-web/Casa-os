@@ -89,9 +89,9 @@ export const VOICE_LOCALE = { en: 'en-GB', fr: 'fr-FR', es: 'es-ES' };
 export function getLang() { return localStorage.getItem('casa.lang') || 'en'; }
 export function setLang(l) { localStorage.setItem('casa.lang', l); window.dispatchEvent(new Event('casa:lang')); }
 export function tr(s) { return t(s); }
-// Copy chat (13 December 2026)
-Object.assign(D.fr, { 'Copy chat': 'Copier la conversation', 'Chat copied. Paste it anywhere.': 'Conversation copiée. Collez-la où vous voulez.', 'This phone did not allow copying. Select the text below and copy it.': 'Ce téléphone n’a pas permis la copie. Sélectionnez le texte ci-dessous et copiez-le.' });
-Object.assign(D.es, { 'Copy chat': 'Copiar el chat', 'Chat copied. Paste it anywhere.': 'Chat copiado. Pégalo donde quieras.', 'This phone did not allow copying. Select the text below and copy it.': 'Este teléfono no permitió copiar. Selecciona el texto de abajo y cópialo.' });
+// Copying a message by holding it (13 December 2026)
+Object.assign(D.fr, { 'This phone did not allow copying. Select the text below and copy it.': 'Ce téléphone n’a pas permis la copie. Sélectionnez le texte ci-dessous et copiez-le.' });
+Object.assign(D.es, { 'This phone did not allow copying. Select the text below and copy it.': 'Este teléfono no permitió copiar. Selecciona el texto de abajo y cópialo.' });
 // Holding a message down (13 December 2026)
 Object.assign(D.fr, { 'Copy': 'Copier', 'Message copied': 'Message copié' });
 Object.assign(D.es, { 'Copy': 'Copiar', 'Message copied': 'Mensaje copiado' });

@@ -1,8 +1,8 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?vh3glnu6xs';
+import { html } from './h.js?vows9zqwl0';
 import { useState, useEffect } from 'preact/hooks';
-import { today } from './lib.js?vh3glnu6xs';
-import { t, getLang } from './i18n.js?vh3glnu6xs';
+import { today } from './lib.js?vows9zqwl0';
+import { t } from './i18n.js?vows9zqwl0';
 import { mailLinks } from './assistant/cards.js';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.
@@ -111,9 +111,9 @@ export class Guard extends Component {
   render() { return this.state.err ? html`<div class="card" style="margin:16px;"><p style="margin:0 0 8px;font-weight:700;">This screen hit a problem.</p><p class="muted" style="margin:0 0 12px;">${this.state.err}</p><button class="btn" onClick=${() => this.setState({ err: null })}>Try again</button></div>` : this.props.children; }
 }
 
-// "Copy chat" (James, 13 December 2026: to paste a whole test conversation into a report). The thread as plain text,
-// as it is on screen: who said it, what the cards say (an old value as "(was ...)"), the buttons offered as [label].
-// Messages hidden on screen are left out. Read from what is drawn, so the old and the new chat give the same kind of text.
+// A message as plain text, as it is on screen: what the cards say (an old value as "(was ...)"), the buttons offered as
+// [label]. Used by holding a message down (copyMessage). ("Copy chat", the whole thread, was removed on 14 December 2026:
+// James, "now that testing is finished remove the copy all chat button".)
 const BLOCK = /^(DIV|P|LI|UL|OL|TR|TABLE|SECTION|ARTICLE|HEADER|FOOTER|H[1-6])$/;
 //   o.buttons false: buttons are left out (one message copied by holding it: its words, not its buttons)
 //   o.skip: class names left out
@@ -151,27 +151,6 @@ export function shownText(node, o) {
   return s.split('\n').map(l => l.replace(/[ \t ]+/g, ' ').trim()).filter(Boolean).join('\n');
 }
 
-const OWN = { en: { me: 'Me', copied: 'copied', older: 'Older messages are not in this copy: tap "Earlier messages" first to include them.' },
-  fr: { me: 'Moi', copied: 'copiée le', older: 'Les messages plus anciens ne sont pas dans cette copie : touchez « Messages précédents » d’abord.' },
-  es: { me: 'Yo', copied: 'copiado el', older: 'Los mensajes anteriores no están en esta copia: toca «Mensajes anteriores» primero.' } };
-export function threadText(el, title) {
-  const words = OWN[getLang()] || OWN.en;
-  const out = [title];
-  if (!el) return out.join('\n');
-  // 4. a copy that looks whole but is not: older turns not loaded yet are said to be missing
-  if (Array.from(el.children).some(c => c.tagName === 'BUTTON')) out.push(words.older);
-  const hidden = n => { for (let x = n; x && x !== el; x = x.parentElement) if (x.style && x.style.display === 'none') return true; return false; };
-  for (const n of Array.from(el.querySelectorAll('.daymark, .msg'))) {
-    if (hidden(n)) continue;
-    const text = shownText(n) || (n.classList.contains('user') ? '(photo)' : '');   // a photo still loading has no text yet
-    if (!text) continue;
-    if (n.classList.contains('daymark')) { out.push('', '--- ' + text + ' ---'); continue; }
-    const who = n.classList.contains('user') ? (OWN[getLang()] || OWN.en).me : 'Casa';
-    out.push(who + ': ' + text.split('\n').join('\n    '));
-  }
-  return out.join('\n');
-}
-
 // The tap itself must reach the clipboard (iOS allows it only inside the tap): no await before writeText.
 export function copyText(text) {
   const viaArea = () => {
@@ -194,17 +173,6 @@ export const CopySheet = ({ title, text, onClose, tall }) => html`<${Sheet} titl
   <p class="muted" style="margin:0 0 10px;">${t('This phone did not allow copying. Select the text below and copy it.')}</p>
   <textarea class="input copytext" readonly value=${text} style=${'width:100%;font-size:14px;user-select:text;-webkit-user-select:text;min-height:' + (tall || text.length > 400 ? 300 : 140) + 'px;'}></textarea>
 <//>`;
-
-// The button under a thread.
-export function CopyChat({ threadRef, title, toast }) {
-  const [shown, setShown] = useState(null);
-  const go = () => {
-    const text = threadText(threadRef.current, title() + ' · ' + (OWN[getLang()] || OWN.en).copied + ' ' + new Date().toLocaleString());
-    copyText(text).then(ok => { if (ok) toast(t('Chat copied. Paste it anywhere.')); else setShown(text); });
-  };
-  return html`<div class="copybar"><button class="small" onClick=${go}>${t('Copy chat')}</button></div>
-    ${shown !== null && html`<${CopySheet} title=${t('Copy chat')} text=${shown} tall=${true} onClose=${() => setShown(null)} />`}`;
-}
 
 // Holding one message down (James, 13 December 2026): Copy, Delete (where the chat allows it), Cancel.
 // The words of that message as on screen, without its buttons, the villa tag or the line it answered.
@@ -279,4 +247,16 @@ export function MailSheet({ draft, onClose }) {
       ${ordered.map((l, i) => html`<a key=${l.id} class=${'btn block mailapp' + (i === 0 ? ' primary' : ' soft')} data-app=${l.id} href=${l.url} target=${l.id === 'web' ? '_blank' : undefined} rel=${l.id === 'web' ? 'noopener' : undefined} onClick=${() => pick(l.id)}>${t(l.label)}</a>`)}
     </div>
   </div></div>`;
+}
+
+// The assistant's words with its **bold** shown as bold (James, 14 December 2026: replies showed the stars). Built as
+// nodes, never as HTML: the text stays data. A star left without its pair, and a "#" heading mark, are dropped.
+export function Rich({ text }) {
+  const out = [];
+  String(text || '').split('\n').forEach((line, i) => {
+    if (i) out.push('\n');
+    const l = line.replace(/^\s{0,3}#{1,6}\s+/, '');
+    l.split(/\*\*([^*\n]+?)\*\*/).forEach((part, j) => { if (j % 2) out.push(html`<strong>${part}</strong>`); else if (part) out.push(part.replace(/\*\*/g, '')); });
+  });
+  return out;
 }

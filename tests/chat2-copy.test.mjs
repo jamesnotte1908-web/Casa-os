@@ -1,5 +1,5 @@
-// "Copy chat" in the new assistant's chat (site/chat2.js); the old chat is tests/chat-copy.test.mjs.
-// A card is copied as it reads: its title, its lines (an old value as "(was ...)"), its buttons.
+// The new assistant's chat (site/chat2.js): no "Copy chat" button since 14 December 2026, the assistant's **bold** shown as
+// bold, and the email card. The old chat is tests/chat-copy.test.mjs.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { bootApp, HOUSE, WS, USER } from './helpers/app.mjs';
@@ -10,7 +10,9 @@ const card = { id: PID(1), workspace_id: WS, chat_id: 'all', tool: 'propose_stay
   card: { title: 'Change stay', confirm: 'Confirm change', subject: 'Familie Müller · Can Blau', rows: [{ key: 'departure', label: 'Leaves', type: 'date', old: '2027-06-19', new: '2027-06-20' }] } };
 const thread = [
   { id: 'turn-1', at: '2026-12-13T10:00:00Z', user_id: USER.id, text: 'The Müllers leave a day later', attachment_path: null, reply: 'Here is the change.', question: null, status: 'done', error: null, proposals: [card] },
-  { id: 'turn-2', at: '2026-12-13T10:05:00Z', user_id: USER.id, text: 'Gardener 120 cash', attachment_path: null, reply: null, question: { text: 'Which villa is this for?', options: ['Can Blau', 'Villa Sol'] }, status: 'done', error: null, proposals: [] }
+  { id: 'turn-2', at: '2026-12-13T10:05:00Z', user_id: USER.id, text: 'Gardener 120 cash', attachment_path: null, reply: null, question: { text: 'Which villa is this for?', options: ['Can Blau', 'Villa Sol'] }, status: 'done', error: null, proposals: [] },
+  { id: 'turn-3', at: '2026-12-13T10:06:00Z', user_id: USER.id, text: 'the cleaner came twice', attachment_path: null, reply: '## Totals\n- **Maria:** Can Pau already has two cash cleaning entries for her.\n- **Pool guy, 150:** Which villa is it for? <img src=x onerror=alert(1)>', question: null, status: 'done', error: null, proposals: [] },
+  { id: 'turn-4', at: '2026-12-13T10:07:00Z', user_id: USER.id, text: 'Got 500', attachment_path: null, reply: null, question: { text: 'Which stay is the **500** for?', options: ['Can Blau', 'Villa Sol'] }, status: 'done', error: null, proposals: [] }
 ];
 let chat = () => ({ reply: 'ok' });
 const rpc = {};
@@ -22,22 +24,24 @@ const app = await bootApp({
 });
 after(() => app.close());
 
-test('new chat: one tap copies the conversation with the card\'s lines and the question\'s choices', async () => {
+test('new chat: no "Copy chat" button any more (James, 14 December 2026, testing done)', async () => {
   await app.until(() => /Which villa is this for\?/.test(app.text()), 'the thread');
-  const copied = [];
-  app.win.navigator.clipboard.writeText = async text => { copied.push(text); };
-  app.click(await app.until(() => app.byText('button', /^Copy chat$/), 'the Copy chat button'));
-  await app.until(() => copied.length === 1, 'the clipboard');
-  const text = copied[0];
-  assert.match(text.split('\n')[0], /^Casa OS chat · All villas · copied /);
-  const order = ['Me: The Müllers leave a day later', 'Casa: Here is the change.', 'Change stay', 'Familie Müller · Can Blau', 'Leaves:', '[Confirm change]', 'Me: Gardener 120 cash', 'Casa: Which villa is this for?', '[Can Blau] [Villa Sol]'];
-  let at = -1;
-  for (const want of order) { const i = text.indexOf(want, at + 1); assert.ok(i > at, 'in order: "' + want + '"\n' + text); at = i; }
-  assert.match(text, /\(was [^)]*19[^)]*\)/, 'the old value of a changed line reads "(was ...)"');
-  assert.match(text, /Leaves: \(was [^)]*\) /, 'a card line reads "label: value"');
-  assert.doesNotMatch(text, /This was wrong/, 'the report link under each answer is not copied');
-  assert.ok(!app.log.writes.length && !app.log.rpc.some(c => /apply|dismiss|undo/.test(c.fn)), 'copying writes nothing and decides no card');
-  await app.until(() => /Chat copied\. Paste it anywhere\./.test(app.text()), 'the toast');
+  assert.ok(!app.byText('button', /^Copy chat$/), 'no Copy chat button under the thread');
+  assert.doesNotMatch(app.text(), /Copy chat/);
+});
+
+test('new chat: the assistant\'s **bold** shows as bold, never as stars (James, 14 December 2026)', async () => {
+  const bubble = await app.until(() => app.$$('.bubble').find(b => /Maria:/.test(b.textContent)), 'the reply with bold');
+  assert.doesNotMatch(bubble.textContent, /\*/, 'no star is shown: ' + bubble.textContent);
+  const bold = Array.from(bubble.querySelectorAll('strong')).map(x => x.textContent);
+  assert.deepEqual(bold, ['Maria:', 'Pool guy, 150:']);
+  assert.match(bubble.textContent, /Maria: Can Pau already has two cash cleaning entries/);
+  assert.match(bubble.textContent, /Totals/, 'a "## " heading mark is dropped, its words kept'); assert.doesNotMatch(bubble.textContent, /#/);
+  const q = app.$$('.bubble').find(b => /Which stay/.test(b.textContent));
+  assert.ok(q && q.querySelector('strong') && !/\*/.test(q.textContent), 'a question\'s bold too');
+  // the text stays data: markup in it is shown as text, never run
+  const odd = app.$$('.bubble').find(b => /img src/.test(b.textContent));
+  assert.ok(odd && !odd.querySelector('img'), 'an HTML tag in a reply is shown as text');
 });
 
 test('new chat: an email card offers the mail apps as links he taps; the Gmail website no longer opens by itself', async () => {

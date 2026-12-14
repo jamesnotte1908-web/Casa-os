@@ -4,15 +4,15 @@
 // What it may not do: write a record. Nothing here inserts or updates a booking, an expense or anything else, and the
 // word "Saved" is only ever shown after the database has answered that the write succeeded.
 // One chat per villa plus "All villas": the chat follows the villa buttons in the header.
-import { html } from './h.js?vh3glnu6xs';
+import { html } from './h.js?vows9zqwl0';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vh3glnu6xs';
-import { Mic, Camera, Arrow, closeOnOutside, CopyChat, MailSheet, CopySheet, copyMessage, holdToSelect, keepAtEnd } from './ui.js?vh3glnu6xs';
-import * as db from './db.js?vh3glnu6xs';
-import * as ai from './ai.js?vh3glnu6xs';
-import { t, getLang } from './i18n.js?vh3glnu6xs';
-import { useVoice, fmtClock } from './voice.js?vh3glnu6xs';
-import { openVillas } from './villas.js?vh3glnu6xs';
+import { fmtFull, dayOf, addDays, today, csvForExpenses, download, uid } from './lib.js?vows9zqwl0';
+import { Mic, Camera, Arrow, closeOnOutside, MailSheet, CopySheet, copyMessage, holdToSelect, keepAtEnd, Rich } from './ui.js?vows9zqwl0';
+import * as db from './db.js?vows9zqwl0';
+import * as ai from './ai.js?vows9zqwl0';
+import { t, getLang } from './i18n.js?vows9zqwl0';
+import { useVoice, fmtClock } from './voice.js?vows9zqwl0';
+import { openVillas } from './villas.js?vows9zqwl0';
 import { showRow, outcomeText, cardActions, messageLink } from './assistant/cards.js';
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -196,9 +196,9 @@ export function Chat2({ S, open, toast }) {
         <div class=${'msg app' + (selMsg === 'a' + turn.id ? ' sel' : '')} ...${hold('a' + turn.id)}>
           ${held('a' + turn.id)}
           ${turn.status === 'error' ? html`<div class="bubble err">${t('This one was not answered. Say it again.')}</div>` : null}
-          ${turn.reply && !(turn.question && turn.reply === turn.question.text) ? html`<div class="bubble">${turn.reply}</div>` : null}
+          ${turn.reply && !(turn.question && turn.reply === turn.question.text) ? html`<div class="bubble"><${Rich} text=${turn.reply} /></div>` : null}
           ${turn.duplicate && (turn.duplicate.table === 'expenses' || turn.duplicate.table === 'bookings') ? html`<button class="small" onClick=${() => open({ kind: turn.duplicate.table === 'bookings' ? 'booking' : 'expense', id: turn.duplicate.id })}>${t('Open the one you have')}</button>` : null}
-          ${turn.question ? html`<div class="bubble">${turn.question.text}</div>${turn === last && !busy && !sending ? html`<div class="chips">${(turn.question.options || []).map(o => html`<button key=${o} class="chip" style="border:1.5px solid #1C1A17;" onClick=${() => send(o)}>${o}</button>`)}</div>` : null}` : null}
+          ${turn.question ? html`<div class="bubble"><${Rich} text=${turn.question.text} /></div>${turn === last && !busy && !sending ? html`<div class="chips">${(turn.question.options || []).map(o => html`<button key=${o} class="chip" style="border:1.5px solid #1C1A17;" onClick=${() => send(o)}>${o}</button>`)}</div>` : null}` : null}
           ${turn.proposals.map(p => html`<${Card} key=${p.id} p=${p} lang=${lang} doing=${acting[p.id]} canWrite=${S.canWrite} onAct=${what => act(p, what)} onOpen=${open} onWrong=${() => setWrong({ turn: turn.id, proposal: p.id, note: '' })} />`)}
           ${turn.status === 'done' && !turn.proposals.length && turn.reply ? html`<button class="link wrong" onClick=${() => setWrong({ turn: turn.id, proposal: null, note: '' })}>${t('This was wrong')}</button>` : null}
         </div>
@@ -209,7 +209,6 @@ export function Chat2({ S, open, toast }) {
       </div>`}
       ${busy && html`<div class="working"><div class="typing"><span></span><span></span><span></span></div>${status ? html`<span class="statusline">${status}</span>` : null}</div>`}
     </div>
-    ${all.length ? html`<${CopyChat} threadRef=${threadRef} toast=${toast} title=${() => 'Casa OS chat · ' + (villa ? villa.name : t('All villas'))} />` : null}
     ${wrong && html`<div class="scrim" onClick=${closeOnOutside(() => setWrong(null))}><div class="sheet">
       <div class="sheet-head"><h2>${t('This was wrong')}</h2><button class="small" onClick=${() => setWrong(null)}>${t('Close')}</button></div>
       <p class="muted" style="margin:0 0 10px;">${t('Tell us in a few words what should have happened. The messages are sent along so it can be fixed.')}</p>

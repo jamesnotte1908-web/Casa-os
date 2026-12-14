@@ -1,21 +1,21 @@
 // Operations Center: who's arriving/leaving, check-in/out prep, services, events, requests, turnover.
-import { html } from './h.js?vh3glnu6xs';
+import { html } from './h.js?vows9zqwl0';
 import { useState, useEffect } from 'preact/hooks';
-import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS, stayMoney } from './lib.js?vh3glnu6xs';
-import { shrinkImage } from './ai.js?vh3glnu6xs';
-import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vh3glnu6xs';
+import { fmt, parseMoney, addDays, diff, fmtDay, fmtFull, tint, guestColor, today, INCOME_STATUS, stayMoney } from './lib.js?vows9zqwl0';
+import { shrinkImage } from './ai.js?vows9zqwl0';
+import { Sheet, Chips, Field, Confirm, closeOnOutside } from './ui.js?vows9zqwl0';
 // the ONE test for "those nights are taken" and its question (forms.js uses this file too; each only calls the other from inside a function, so the order of loading does not matter)
-import { clashesFor, ClashSheet } from './forms.js?vh3glnu6xs';
-import { t } from './i18n.js?vh3glnu6xs';
-import * as db from './db.js?vh3glnu6xs';
-import { DepositSection } from './deposit-ui.js?vh3glnu6xs';
-import { depositsOn } from './deposits.js?vh3glnu6xs';
+import { clashesFor, ClashSheet } from './forms.js?vows9zqwl0';
+import { t } from './i18n.js?vows9zqwl0';
+import * as db from './db.js?vows9zqwl0';
+import { DepositSection } from './deposit-ui.js?vows9zqwl0';
+import { depositsOn } from './deposits.js?vows9zqwl0';
 import { stayStage, stagePatch, SETTABLE_STAGES } from './assistant/stage.js';
 // a payment line read as the sums read it: the sheet opens with a line whose amount or day cannot be read
 import { lineOf } from './assistant/totals.js';
 import { lineOffer } from './assistant/payments.js';
 import { applyBps } from './assistant/money.js';
-import { openVillas, isClosed, becomesAhead } from './villas.js?vh3glnu6xs';
+import { openVillas, isClosed, becomesAhead } from './villas.js?vows9zqwl0';
 const plainErr = e => db.plainError(e);
 const coreResolve = (phrase, type, ctx) => { const q = String(phrase || '').toLowerCase().trim(); const list = ctx.guests || []; const exact = list.filter(g => g.label.toLowerCase() === q); if (exact.length === 1) return { id: exact[0].id, candidates: exact }; const hits = list.filter(g => g.aliases.some(a => a.length >= 3 && (q.includes(a) || a.includes(q)))); return hits.length === 1 ? { id: hits[0].id, candidates: hits } : { id: null, candidates: hits }; };
 

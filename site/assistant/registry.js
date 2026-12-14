@@ -95,7 +95,7 @@ Fields:
 - amount: in euros, e.g. 2000 or 350.50. Copy it from the owner's words; when he says "the balance" or "the rest", from the stay's open payment line (get_stay), or from its owed amount (what should still reach him: on an agency stay, what the agency still pays out). Never work an amount out yourself.
 - date: the day the money arrived, YYYY-MM-DD. Leave it out for today.
 - method: cash, transfer or card.
-- label: Deposit, Balance, Extra, Tip or Other.
+- label: Deposit, Balance, Extra, Tip or Other. Leave it out for rent: the app names the first payment line Deposit and a later one Balance, as the forms do. Extra, Tip or Other only for money that is not rent.
 - received: yes or no (update only: mark a payment line as received or not received).
 - due: YYYY-MM-DD (update only). note: a short note.
 - payer, villa: only for money that belongs to no stay.`

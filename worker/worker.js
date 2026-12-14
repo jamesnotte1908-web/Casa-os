@@ -14,6 +14,7 @@
 import { CATEGORIES, OPS_STATUS, SOURCES, PREF_KEYS, KINDS, RECORD_KINDS, fold, LANG, S, buildContext, resolve, resolveInThread, stripLabel, idleState, interpret, has, contactAnswer, finalize, applyAnswer, summarize, detectContact, forKind, depositFold, requiredFor, namesOther, kindFold, kindQuestion, sideStay, noSavedClaim, openCardsOf, ivaStood, figuresOpen, figuresQuestion, totalQuestion, rateRestated } from '../site/assistant-core.js';
 import { stripFences, parseLoose, normalise } from './src/normalise.js';
 import { lineSource } from '../site/assistant/payments.js';
+import { typedName } from '../site/assistant/owner.js';
 import { handleChat } from './src/chat.js';
 import { DEFAULT_MODEL as CHAT_MODEL, usageOf } from './src/anthropic.js';
 import { rpc as supaRpc, SupaError } from './src/supa.js';
@@ -568,6 +569,7 @@ async function handleIntake(env, req, user, ectx, body, early) {
   ctx.memory = wsId ? await retrieveMemories(env, req, wsId, mem.memories, lastText0(thread), thread, ctx) : [];
   const um = (user && (user.user_metadata || {})) || {};
   ctx.profile = Object.assign({ name: um.full_name || um.name || null, email: (user && user.email) || null, language: ctx.language }, mem.profile || {}); if (!ctx.profile.name) ctx.profile.name = um.full_name || um.name || null;
+  if (typedName(user)) ctx.profile.name = typedName(user);   // the name he typed for himself wins over any guess (site/assistant/owner.js)
   ctx.digest = digest;
   const lang = ctx.language;
   const lastUser = [...thread].reverse().find(m => m.role === 'user'); const lastText = lastUser ? stripLabel(lastUser.text) : '';
@@ -1000,7 +1002,7 @@ export default {
     const h = cors(env, req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     const url = new URL(req.url);
-    if (url.pathname === '/health') return json({ ok: true, v: 75, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
+    if (url.pathname === '/health') return json({ ok: true, v: 76, core: CORE_ID, chat: 'anthropic:' + (env.ANTHROPIC_CHAT_MODEL || CHAT_MODEL), memory: true, embeddings: env.AI ? 'workers-ai' : env.VOYAGE_API_KEY ? 'voyage' : 'none', provider: 'anthropic:' + (env.ANTHROPIC_MODEL || 'claude-sonnet-4-5'), transcribe: env.GEMINI_API_KEY ? ('gemini:' + (env.GEMINI_MODEL || 'gemini-3.6-flash')) : 'not_configured', origin_ok: h['X-Casa-Origin-Ok'], allowed: (env.ALLOWED_ORIGINS || '*') }, 200, h);
     if (req.method !== 'POST') return json({ error: 'Use POST' }, 405, h);
     if (!['/ai/chat', '/ai/intake', '/ai/transcribe'].includes(url.pathname)) return json({ error: 'Not found' }, 404, h);
     // fix 16: refuse other websites before anything else happens

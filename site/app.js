@@ -1,20 +1,21 @@
 window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
 // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
-import { html, render } from './h.js?v4n4vywo9b';
+import { html, render } from './h.js?vxtw9w6gt3';
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { fmtFull, today, ACCENTS } from './lib.js?v4n4vywo9b';
-import * as db from './db.js?v4n4vywo9b';
-import { workerConfigured, shrinkForUpload } from './ai.js?v4n4vywo9b';
-import { useToast, Chips, Field, Guard } from './ui.js?v4n4vywo9b';
-import { Today, Calendar, Todo, Accounts } from './screens.js?v4n4vywo9b';
-import { Operations, StayOps, ensureStayTasks } from './ops.js?v4n4vywo9b';
-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?v4n4vywo9b';
-import { Chat } from './chat.js?v4n4vywo9b';
-import { Chat2 } from './chat2.js?v4n4vywo9b';
-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?v4n4vywo9b';
-import { t, getLang, startAutoTranslate } from './i18n.js?v4n4vywo9b';
-import './theme.js?v4n4vywo9b';
-import { openVillas } from './villas.js?v4n4vywo9b';
+import { fmtFull, today, ACCENTS } from './lib.js?vxtw9w6gt3';
+import * as db from './db.js?vxtw9w6gt3';
+import { workerConfigured, shrinkForUpload } from './ai.js?vxtw9w6gt3';
+import { useToast, Chips, Field, Guard } from './ui.js?vxtw9w6gt3';
+import { Today, Calendar, Todo, Accounts } from './screens.js?vxtw9w6gt3';
+import { Operations, StayOps, ensureStayTasks } from './ops.js?vxtw9w6gt3';
+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vxtw9w6gt3';
+import { Chat } from './chat.js?vxtw9w6gt3';
+import { Chat2 } from './chat2.js?vxtw9w6gt3';
+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vxtw9w6gt3';
+import { t, getLang, startAutoTranslate } from './i18n.js?vxtw9w6gt3';
+import './theme.js?vxtw9w6gt3';
+import { openVillas } from './villas.js?vxtw9w6gt3';
+import { cleanName, typedName } from './assistant/owner.js';
 
 const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
 
@@ -74,6 +75,7 @@ function App() {
   if (spaces === null) return html`<${Splash} id=${splashGet('last')} />`;
   if (!ws && access === undefined) return html`<${Splash} />`;
   if (!ws && access && access.invited === false) return html`<${NotInvited} user=${user} />`;
+  if (!typedName(user)) return html`<${YourName} onDone=${u => { if (u) setUser(u); }} />`;
   if (!ws) return html`<${Onboarding} user=${user} onDone=${w => { const full = Object.assign({ role: 'owner' }, w); setSpaces([full]); setWs(full); }} />`;
   if (!data) return err ? html`<div class="auth"><div class="box"><div class="brand" style="font-size:28px;">Could not load</div><p class="muted" style="margin:0;">${err}</p><button class="btn" onClick=${() => location.reload()}>Try again</button><button class="btn soft" onClick=${async () => { await db.signOut(); location.reload(); }}>Sign out</button></div></div>` : html`<${Splash} id=${ws.id} />`;
   return html`<${Shell} user=${user} ws=${ws} spaces=${spaces} data=${data} toast=${setToast} setWs=${w => { setData(null); setWs(w); }} />${toast && html`<div class="toast">${toast}</div>`}`;
@@ -85,6 +87,25 @@ function App() {
 // opened last, for the moments before the login is known. Sign-out forgets them all (db.forgetSplash).
 const splashGet = k => { try { return localStorage.getItem(db.SPLASH + k); } catch (e) { return null; } };
 const splashKeep = (k, v) => { try { localStorage.setItem(db.SPLASH + k, v); } catch (e) { /* storage full or blocked: the plain screen shows */ } };
+// Asked once after sign-in, while the app has no name for him: the one he types is what the app and the assistant call
+// him (James, 14 December 2026: the first word of his Google name or email showed "Ibiza"). Settings changes it.
+function YourName({ onDone }) {
+  const [name, setName] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(null);
+  const ok = !!cleanName(name) && !busy;
+  async function save() {
+    if (!ok) return; setBusy(true); setError(null);
+    try { onDone(await db.setMyName(name)); } catch (e) { setError((e && e.message) || t('Could not save. Try again.')); setBusy(false); }
+  }
+  return html`<div class="auth"><div class="box">
+    <div class="brand" style="font-size:30px;">${t('Your name')}</div>
+    <p class="muted" style="margin:0;">${t('What should Casa OS call you? You can change it later in Settings.')}</p>
+    <input class="input" value=${name} maxlength="40" autocomplete="given-name" aria-label=${t('Your name')} placeholder=${t('First name')} onInput=${e => setName(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') save(); }} />
+    ${error && html`<p class="bad" style="margin:0;font-weight:700;">${error}</p>`}
+    <button class="btn primary" disabled=${!ok} onClick=${save}>${t('Continue')}</button>
+    <button class="btn soft" onClick=${async () => { try { await db.signOut(); } catch (e) { /* signed out locally all the same */ } location.reload(); }}>${t('Sign out')}</button>
+  </div></div>`;
+}
+
 function Splash({ id }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => { const t = setTimeout(() => setSlow(true), 15000); return () => clearTimeout(t); }, []);
@@ -155,7 +176,7 @@ function Onboarding({ user, onDone }) {
   }
   return html`<div class="auth"><div class="box" style="max-width:520px;">
     <div class="steps">${[0, 1, 2].map(i => html`<span class=${i <= step ? 'on' : ''}></span>`)}</div>
-    ${step === 0 && html`<div class="brand" style="font-size:30px;">Welcome, ${(user.user_metadata && user.user_metadata.full_name || user.email).split(' ')[0]}</div>
+    ${step === 0 && html`<div class="brand" style="font-size:30px;">Welcome, ${typedName(user)}</div>
       <p class="muted" style="margin:0;">Nobody has invited this Google account yet, so let us set up a fresh workspace. Takes two minutes.</p>
       <${Field} label="What shall we call it?"><input class="input" value=${name} onInput=${e => setName(e.target.value)} placeholder="Ibiza villas" /><//>
       <button class="btn primary" onClick=${() => setStep(1)}>Next — the villas</button>`}

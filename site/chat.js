@@ -1,18 +1,19 @@
 // Chat: the AI intake. Text, voice, photo → Worker → proposal → Confirm / Change / Discard → saved with Undo.
-import { html } from './h.js?v4n4vywo9b';
+import { html } from './h.js?vxtw9w6gt3';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?v4n4vywo9b';
-import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, MailSheet, CopySheet, copyMessage, holdToSelect, keepAtEnd } from './ui.js?v4n4vywo9b';
-import { clashesFor, ClashSheet } from './forms.js?v4n4vywo9b';
-import * as db from './db.js?v4n4vywo9b';
-import * as ai from './ai.js?v4n4vywo9b';
-import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?v4n4vywo9b';
-import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?v4n4vywo9b';
-import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?v4n4vywo9b';
-import { isClosed, openVillas, becomesAhead } from './villas.js?v4n4vywo9b';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, dayOf, csvForExpenses, download, today, moneySummary, stayMoney } from './lib.js?vxtw9w6gt3';
+import { Chips, Mic, Camera, Arrow, DateField, closeOnOutside, MailSheet, CopySheet, copyMessage, holdToSelect, keepAtEnd } from './ui.js?vxtw9w6gt3';
+import { clashesFor, ClashSheet } from './forms.js?vxtw9w6gt3';
+import * as db from './db.js?vxtw9w6gt3';
+import * as ai from './ai.js?vxtw9w6gt3';
+import { ensureStayTasks, savePreference, saveContact, stayBundle, turnoverFor, opsStatusOf, opsLabel, sourceLabel } from './ops.js?vxtw9w6gt3';
+import { t, getLang, LANG_NAME, VOICE_LOCALE } from './i18n.js?vxtw9w6gt3';
+import { depositsOn, depositOf, depositReceived, depositSplit, depositGivenBack, depositMessage, DEPOSIT_METHODS } from './deposits.js?vxtw9w6gt3';
+import { isClosed, openVillas, becomesAhead } from './villas.js?vxtw9w6gt3';
 // the lines of money on a stay: one source with the stay sheet and the assistant's core
 import { paymentTwin, lineSource, openLineFor, markLineReceived, sameRecordAgain, savedFromEarlierPhoto } from './assistant/payments.js';
 // is this invoice already filed: one source with the assistant's core (inv4)
+import { typedName } from './assistant/owner.js';
 import { findInvoice, ivaCleared, clearedWhat, totalByHand, figuresOf, heldOf } from './assistant/invoices.js';
 
 function plainErr(e) { const m = String(e && e.message || e); if (/this villa (is closed|has a history|still has stays to come)/i.test(m)) return db.plainError(e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/Cannot coerce the result|PGRST116/i.test(m)) return t('That could not be saved: the record was not found. Close the app, open it again and try once more.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); if (/duplicate key|unique/i.test(m)) return t('That one is already in — see the existing record.'); if (/network|fetch/i.test(m)) return t('No connection. Your words are kept — try again in a moment.'); return m; }
@@ -1184,7 +1185,7 @@ export function Chat({ S, open, toast }) {
   // card, or a failed run take them away
   const afterQ = lastQ ? realMsgs.slice(realMsgs.findIndex(m => m.id === lastQ.id) + 1) : [];
   const liveQ = session && session.proposal && !session.proposal.done && lastQ && afterQ.every(m => m.kind === 'saved' || (m.kind === 'error' && !(m.body && m.body.retry))) ? lastQ.id : null;
-  const firstName = ((S.user.user_metadata && S.user.user_metadata.full_name) || S.user.email || '').split(/[\s@]/)[0];
+  const firstName = typedName(S.user);   // the name he typed (site/assistant/owner.js), never a guess
   const greetKey = 'casa.greet.' + S.user.id;
   function maybeGreet() {
     if (localStorage.getItem(greetKey) === T) return;
@@ -1195,7 +1196,7 @@ export function Chat({ S, open, toast }) {
     const bits = [];
     if (arriving.length) bits.push(arriving.map(b => b.guest_name).join(', ') + ' ' + t(arriving.length > 1 ? 'arrive today' : 'arrives today'));
     if (open) bits.push(open + ' ' + t(open === 1 ? 'job due' : 'jobs due'));
-    const text = hi + ', ' + firstName + '. ' + (bits.length ? bits.join(' · ') + '.' : t('Nothing due today.')) + ' ' + t('What happened?');
+    const text = hi + (firstName ? ', ' + firstName : '') + '. ' + (bits.length ? bits.join(' · ') + '.' : t('Nothing due today.')) + ' ' + t('What happened?');
     localStorage.setItem(greetKey, T);
     push({ role: 'app', kind: 'text', body: { text }, house_id: null, created_at: new Date(Date.now() - 1000).toISOString() });
   }

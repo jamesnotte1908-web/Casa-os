@@ -1,7 +1,8 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
-import { uid, fmtDay } from './lib.js?v4n4vywo9b';
-import { t } from './i18n.js?v4n4vywo9b';
+import { uid, fmtDay } from './lib.js?vxtw9w6gt3';
+import { t } from './i18n.js?vxtw9w6gt3';
+import { cleanName } from './assistant/owner.js';
 
 const cfg = window.CASA_CONFIG || {};
 export const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
@@ -28,6 +29,14 @@ export async function signOut() {
   try { ({ error } = await sb.auth.signOut()); } catch (e) { error = e; }
   if (!error) return;
   try { const k = sb.auth.storageKey; localStorage.removeItem(k); localStorage.removeItem(k + '-code-verifier'); localStorage.removeItem(k + '-user'); } catch (e) { /* storage blocked: nothing kept there either */ }
+}
+// The name he typed for himself, kept with his login (site/assistant/owner.js). Answers the updated login.
+export async function setMyName(name) {
+  const display_name = cleanName(name);
+  if (!display_name) throw new Error(t('Type your name first.'));
+  const { data, error } = await sb.auth.updateUser({ data: { display_name } });
+  if (error) throw error;
+  return data && data.user;
 }
 export async function token() { const { data } = await sb.auth.getSession(); return data.session ? data.session.access_token : null; }
 

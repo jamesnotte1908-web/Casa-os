@@ -7,7 +7,7 @@
 import { Window } from 'happy-dom';
 
 export const WS = '00000000-0000-4000-8000-0000000000b1';
-export const USER = { id: '00000000-0000-4000-8000-0000000000a1', email: 'owner@example.com', user_metadata: { full_name: 'Olive Owner' }, aud: 'authenticated', role: 'authenticated' };
+export const USER = { id: '00000000-0000-4000-8000-0000000000a1', email: 'owner@example.com', user_metadata: { full_name: 'Olive Owner', display_name: 'Olive' }, aud: 'authenticated', role: 'authenticated' };
 export const HOUSE = '00000000-0000-4000-8000-0000000000c1';
 const SB = 'https://example.supabase.test';
 const WORKER = 'https://worker.test';
@@ -30,6 +30,7 @@ export async function bootApp(opts) {
     house_default_tasks: [], stay_tasks: [], guest_services: [], stay_events: [], guest_requests: []
   }, o.tables);
   const log = { writes: [], intake: [], storage: [], opened: [], errors: [], rpc: [], chat: [] };
+  const me = JSON.parse(JSON.stringify(o.user || USER));   // the signed-in login (o.user: another one, e.g. with no typed name)
   const files = new Map();
   let seq = 0;
   const uuid = () => '00000000-0000-4000-8000-' + String(++seq).padStart(12, '0');
@@ -95,7 +96,10 @@ export async function bootApp(opts) {
         return r && r.__status ? J(r.body, r.__status) : J(r);
       }
       if (url.startsWith(SB + '/rest/v1/')) return rest(url, init);
-      if (url.startsWith(SB + '/auth/v1/user')) return J(USER);
+      if (url.startsWith(SB + '/auth/v1/user')) {   // the login; a PUT changes its user_metadata (the name he types)
+        if ((init.method || 'GET').toUpperCase() === 'PUT') { const b = JSON.parse(init.body || '{}'); log.auth = (log.auth || []).concat([b]); if (o.failAuth) return J({ msg: o.failAuth }, 500); me.user_metadata = Object.assign({}, me.user_metadata, b.data || {}); }
+        return J(me);
+      }
       if (url.startsWith(SB + '/auth/v1/')) return J({});
       if (url.startsWith(SB + '/storage/v1/object/sign/')) return J({ signedURL: '/object/sign/' + url.split('/object/sign/')[1] + '?token=t' });
       if (url.startsWith(SB + '/storage/v1/object/')) {
@@ -140,7 +144,7 @@ export async function bootApp(opts) {
 
   // a signed-in session, the workspace and the tab, as the site stores them
   const ref = new URL(SB).hostname.split('.')[0];
-  if (!o.signedOut) win.localStorage.setItem('sb-' + ref + '-auth-token', JSON.stringify({ access_token: 'test-token', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: USER }));
+  if (!o.signedOut) win.localStorage.setItem('sb-' + ref + '-auth-token', JSON.stringify({ access_token: 'test-token', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: me }));
   win.localStorage.setItem('casa.ws', WS); win.localStorage.setItem('casa.tab', o.tab); win.localStorage.setItem('casa.house.' + WS, o.house); win.localStorage.setItem('casa.lang', o.lang);
   for (const [k, v] of Object.entries(o.storage || {})) win.localStorage.setItem(k, v);   // what an earlier session left on the phone
   win.localStorage.setItem('casa.greet.' + USER.id, new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())); // no greeting bubble in tests
@@ -162,7 +166,7 @@ export async function bootApp(opts) {
   if (!o.noShell) await until(() => $('.shell'), 'the app shell');
 
   const app = {
-    win, doc, db, log, $, $$, text, until, click, byText, sleep,
+    win, doc, db, log, me, $, $$, text, until, click, byText, sleep,
     textarea: () => $('textarea[aria-label="What happened"]'),
     async type(value) { const ta = await until(() => app.textarea(), 'the chat box'); ta.value = value; ta.dispatchEvent(new win.Event('input', { bubbles: true })); await sleep(20); },
     async send(value) { await app.type(value); click(await until(() => { const b = $('button[aria-label="Send"]'); return b && !b.disabled ? b : null; }, 'the send button')); await sleep(30); },

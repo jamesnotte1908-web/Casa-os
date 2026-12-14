@@ -33,7 +33,7 @@ const SITE_DIR = path.resolve(process.env.CASA_SITE_DIR || path.join(ROOT, 'site
 const cfg = fs.readFileSync(path.join(SITE_DIR, 'config.js'), 'utf8');
 const SB = cfg.match(/SUPABASE_URL:\s*'([^']+)'/)[1], WORKER = cfg.match(/WORKER_URL:\s*'([^']+)'/)[1];
 export const WS = '00000000-0000-4000-8000-0000000000b1';
-export const USER = { id: '00000000-0000-4000-8000-0000000000a1', email: 'owner@example.com', user_metadata: { full_name: 'Olive Owner' }, aud: 'authenticated', role: 'authenticated' };
+export const USER = { id: '00000000-0000-4000-8000-0000000000a1', email: 'owner@example.com', user_metadata: { full_name: 'Olive Owner', display_name: 'Olive' }, aud: 'authenticated', role: 'authenticated' };
 export const madridToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 export const PLUS = n => { const [y, m, d] = madridToday().split('-').map(Number); const dt = new Date(Date.UTC(y, m - 1, d)); dt.setUTCDate(dt.getUTCDate() + n); return dt.toISOString().slice(0, 10); };
 

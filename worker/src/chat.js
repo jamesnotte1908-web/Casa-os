@@ -20,6 +20,7 @@ import { claudeTools, READ_TOOL_NAMES, PROPOSE_TOOL_NAMES, ASK_TOOL } from '../.
 import { moneyCandidates, parseMoney, toolMoney, wordAmounts } from '../../site/assistant/money.js';
 import { madridToday, isDate } from '../../site/assistant/dates.js';
 import { LIMITS } from '../../site/assistant/constants.js';
+import { typedName } from '../../site/assistant/owner.js';
 
 const OUTCOME = {
   pending: 'is still waiting for the owner to confirm. Nothing is saved.', applied: 'was CONFIRMED by the owner and is saved.', dismissed: 'was dismissed by the owner. Nothing was saved.',
@@ -218,8 +219,9 @@ export async function handleChat(env, req, user, body, ectx, emit) {
 
     // ---- the request: fixed tools, fixed rules (cached), then the small changing map, then the conversation ----
     const h = history(turns);
+    // OWNER: the name he typed for himself first (site/assistant/owner.js), else the Google name as before
     const system = [{ type: 'text', text: RULES, cache_control: { type: 'ephemeral' } },
-      { type: 'text', text: mapFor({ today, language: LANGUAGE_NAME[lang], ownerName: (user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name)) || null, chat: { villa: ctx.chatVilla }, villas: pre.villas, closedVillas: pre.closed_villas, agencies: pre.agencies, friends: [...friendsOnRecord(ctx).values()], rules: pre.rules, summary: pre.chat && pre.chat.summary, canWrite: pre.can_write }) }];
+      { type: 'text', text: mapFor({ today, language: LANGUAGE_NAME[lang], ownerName: typedName(user) || (user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name)) || null, chat: { villa: ctx.chatVilla }, villas: pre.villas, closedVillas: pre.closed_villas, agencies: pre.agencies, friends: [...friendsOnRecord(ctx).values()], rules: pre.rules, summary: pre.chat && pre.chat.summary, canWrite: pre.can_write }) }];
     // (the app's note on what this photo allows goes with this turn only; the reading itself is kept in the history)
     const first = (h.notes.length ? h.notes.join('\n') + '\n\n' : '') + [text, attachmentText, appText].filter(Boolean).join('\n\n');
     const mine = [{ role: 'user', content: first }]; // this turn's messages, appended to exactly as sent and received

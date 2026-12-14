@@ -1,16 +1,17 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?v4n4vywo9b';
+import { html } from './h.js?vxtw9w6gt3';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?v4n4vywo9b';
-import { Chips, KpiRows, DateField, fitText } from './ui.js?v4n4vywo9b';
-import { clashesFor, statusWord } from './forms.js?v4n4vywo9b';
-import * as db from './db.js?v4n4vywo9b';
-import { turnoverFor, stayBundle } from './ops.js?v4n4vywo9b';
-import { t, tr } from './i18n.js?v4n4vywo9b';
-import { DepositsCard, DepositAlerts } from './deposit-ui.js?v4n4vywo9b';
-import { isClosed, openVillas, villaOfPeriod } from './villas.js?v4n4vywo9b';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?vxtw9w6gt3';
+import { Chips, KpiRows, DateField, fitText } from './ui.js?vxtw9w6gt3';
+import { clashesFor, statusWord } from './forms.js?vxtw9w6gt3';
+import * as db from './db.js?vxtw9w6gt3';
+import { turnoverFor, stayBundle } from './ops.js?vxtw9w6gt3';
+import { t, tr } from './i18n.js?vxtw9w6gt3';
+import { DepositsCard, DepositAlerts } from './deposit-ui.js?vxtw9w6gt3';
+import { isClosed, openVillas, villaOfPeriod } from './villas.js?vxtw9w6gt3';
 // a payment line read as the sums read it (Still owed: an amount that is no number, a day that is no day)
 import { lineOf } from './assistant/totals.js';
+import { typedName } from './assistant/owner.js';
 function plainErr(e) { const m = String(e && e.message || e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
 
 const live = list => list.filter(x => !x.deleted_at);
@@ -77,12 +78,12 @@ export function Today({ S, open, setTab, toast }) {
   useEffect(() => { if (hero && hero.photo_path) db.signedUrl(hero.photo_path).then(setHeroUrl); else setHeroUrl(null); }, [hero && hero.photo_path]);
   const hour = new Date().getHours();
   const hi = t(hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening');
-  const first = ((S.user.user_metadata && S.user.user_metadata.full_name) || S.user.email || '').split(/[\s@]/)[0];
+  const first = typedName(S.user);   // the name he typed (site/assistant/owner.js), never a guess
   return html`
     <section class="hero" style=${'background-color:' + ((hero && hero.accent) || '#1C1A17') + ';' + (heroUrl ? 'background-image:url(' + heroUrl + ');' : '')}>
       ${heroUrl ? html`<div class="hero-shade"></div>` : null}
       <div class="hero-body">
-        <div class="hero-title">${hi}, ${first}</div>
+        <div class="hero-title">${first ? hi + ', ' + first : hi}</div>
         <div class="hero-sub">${leaving.length || inStay.length ? leaving.map(b => b.guest_name + ' ' + t('leaves') + ' ' + (houseOf(S, b.house_id) || {}).short_name + ' ' + t('today')).concat(inStay.map(b => b.guest_name + ' ' + t('at') + ' ' + (houseOf(S, b.house_id) || {}).short_name)).join('; ') : (S.activeHouse === 'all' ? t('All villas are empty today') : name + ' ' + t('is empty today'))}</div>
       </div>
     </section>

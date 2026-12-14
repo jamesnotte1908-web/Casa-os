@@ -1,26 +1,27 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?v4n4vywo9b';
-import { DefaultTasksSettings } from './ops.js?v4n4vywo9b';
+import { html } from './h.js?vxtw9w6gt3';
+import { DefaultTasksSettings } from './ops.js?vxtw9w6gt3';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?v4n4vywo9b';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v4n4vywo9b';
-import { t, getLang, setLang } from './i18n.js?v4n4vywo9b';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v4n4vywo9b';
-import { AdminPage } from './admin.js?v4n4vywo9b';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?vxtw9w6gt3';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vxtw9w6gt3';
+import { t, getLang, setLang } from './i18n.js?vxtw9w6gt3';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vxtw9w6gt3';
+import { AdminPage } from './admin.js?vxtw9w6gt3';
 function plainErr(e) { const m = String(e && e.message || e); if (/this villa (is closed|has a history|still has stays to come)/i.test(m)) return db.plainError(e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?v4n4vywo9b';
-import * as db from './db.js?v4n4vywo9b';
-import { DepositSection } from './deposit-ui.js?v4n4vywo9b';
-import { depositsOn } from './deposits.js?v4n4vywo9b';
+import { applyTheme } from './theme.js?vxtw9w6gt3';
+import * as db from './db.js?vxtw9w6gt3';
+import { DepositSection } from './deposit-ui.js?vxtw9w6gt3';
+import { depositsOn } from './deposits.js?vxtw9w6gt3';
 // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
 import { markLineReceived, lineOffer } from './assistant/payments.js';
 // a payment line read as the sums read it: the stay's sheet opens with a line whose amount or day cannot be read
 import { lineOf } from './assistant/totals.js';
+import { cleanName, typedName } from './assistant/owner.js';
 // (4/24) a total corrected by hand empties the base and IVA read with the old one: one rule with the chat and the Worker
 import { ivaCleared, clearedWhat } from './assistant/invoices.js';
-import { runningVersion } from './update.js?v4n4vywo9b';
-import { shrinkImage } from './ai.js?v4n4vywo9b';
-import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?v4n4vywo9b';
+import { runningVersion } from './update.js?vxtw9w6gt3';
+import { shrinkImage } from './ai.js?vxtw9w6gt3';
+import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?vxtw9w6gt3';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -456,6 +457,19 @@ function RemovedSettings({ S, toast }) {
   </section>`;
 }
 
+// The name the app and the assistant call him (site/assistant/owner.js); asked at first start, changed here
+function MyName({ user, toast }) {
+  const now = typedName(user);
+  const [name, setName] = useState(now); const [busy, setBusy] = useState(false);
+  const changed = !!cleanName(name) && cleanName(name) !== now;
+  async function save() {
+    if (!changed || busy) return; setBusy(true);
+    try { await db.setMyName(name); toast(t('Saved')); } catch (e) { toast((e && e.message) || t('Could not save. Try again.')); }
+    setBusy(false);
+  }
+  return html`<${Field} label=${t('Your name')}><div class="pair"><input class="input" style="flex:1 1 auto;min-width:0;" value=${name} maxlength="40" autocomplete="given-name" aria-label=${t('Your name')} placeholder=${t('First name')} onInput=${e => setName(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') save(); }} /><button class="btn" style="flex:0 0 auto;" disabled=${!changed || busy} onClick=${save}>${t('Save')}</button></div><//>`;
+}
+
 export function Settings({ S, onClose, toast }) {
   // The chosen appearance is kept here so the button follows the tap at once. It used to be read back from storage on the
   // next redraw, and the only thing that caused a redraw was the "Saved" message appearing or going away seconds later.
@@ -487,6 +501,7 @@ export function Settings({ S, onClose, toast }) {
     ${isAdmin && html`<section class="card"><h3 class="eyebrow">Admin</h3><p class="muted" style="margin:0 0 10px;">Who can use Casa OS, what each account spends, monthly limits.</p><button class="btn soft" style="width:100%;" onClick=${() => setAdminOpen(true)}>Open the admin page</button></section>`}
     <section class="card"><h3 class="eyebrow">${t('Preferences')}</h3>
       <div class="form" style="gap:14px;">
+        <${MyName} user=${S.user} toast=${toast} />
         <${Field} label=${t('Language')}><${Chips} options=${[{ value: 'en', label: 'English' }, { value: 'fr', label: 'Français' }, { value: 'es', label: 'Español' }]} value=${getLang()} onChange=${l => { setLang(l); toast(t('Saved')); }} /><//>
         <${Field} label=${t('Appearance')}><${Chips} options=${[{ value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }, { value: 'auto', label: t('Match phone') }]} value=${theme} onChange=${v => { localStorage.setItem('casa.theme', v); applyTheme(); setTheme(v); }} /><//>
       </div>

@@ -42,7 +42,7 @@ const cfg = fs.readFileSync(path.join(ROOT, 'site', 'config.js'), 'utf8');
 const SB = cfg.match(/SUPABASE_URL:\s*'([^']+)'/)[1], WORKER = cfg.match(/WORKER_URL:\s*'([^']+)'/)[1];
 const WS = '00000000-0000-4000-8000-0000000000b1', SOL = '00000000-0000-4000-8000-0000000000c1', ROCA = '00000000-0000-4000-8000-0000000000c2';
 const PLUS = n => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const USER = { id: '00000000-0000-4000-8000-0000000000a1', email: 'owner@example.com', user_metadata: { full_name: 'Olive Owner' }, aud: 'authenticated', role: 'authenticated' };
+const USER = { id: '00000000-0000-4000-8000-0000000000a1', email: 'owner@example.com', user_metadata: { full_name: 'Olive Owner', display_name: 'Olive' }, aud: 'authenticated', role: 'authenticated' };
 const tables = {
   members: [{ id: 'm1', workspace_id: WS, email: USER.email, role: 'owner', user_id: USER.id, workspaces: { id: WS, name: 'Ibiza villas', owner_id: USER.id } }],
   houses: [{ id: SOL, workspace_id: WS, name: 'Villa Sol', short_name: 'Sol', accent: '#2F5D74', sort_order: 0, photo_path: WS + '/houses/sol.png' }, { id: ROCA, workspace_id: WS, name: 'Can Roca', short_name: 'Roca', accent: '#6F7A48', sort_order: 1 }],

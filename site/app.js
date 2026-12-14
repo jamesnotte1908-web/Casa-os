@@ -1,20 +1,20 @@
 window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
 // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
-import { html, render } from './h.js?vprzkm1zjq';
+import { html, render } from './h.js?vw9ta4yz0e';
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { fmtFull, today, ACCENTS } from './lib.js?vprzkm1zjq';
-import * as db from './db.js?vprzkm1zjq';
-import { workerConfigured, shrinkForUpload } from './ai.js?vprzkm1zjq';
-import { useToast, Chips, Field, Guard } from './ui.js?vprzkm1zjq';
-import { Today, Calendar, Todo, Accounts } from './screens.js?vprzkm1zjq';
-import { Operations, StayOps, ensureStayTasks } from './ops.js?vprzkm1zjq';
-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vprzkm1zjq';
-import { Chat } from './chat.js?vprzkm1zjq';
-import { Chat2 } from './chat2.js?vprzkm1zjq';
-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vprzkm1zjq';
-import { t, getLang, startAutoTranslate } from './i18n.js?vprzkm1zjq';
-import './theme.js?vprzkm1zjq';
-import { openVillas } from './villas.js?vprzkm1zjq';
+import { fmtFull, today, ACCENTS } from './lib.js?vw9ta4yz0e';
+import * as db from './db.js?vw9ta4yz0e';
+import { workerConfigured, shrinkForUpload } from './ai.js?vw9ta4yz0e';
+import { useToast, Chips, Field, Guard } from './ui.js?vw9ta4yz0e';
+import { Today, Calendar, Todo, Accounts } from './screens.js?vw9ta4yz0e';
+import { Operations, StayOps, ensureStayTasks } from './ops.js?vw9ta4yz0e';
+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vw9ta4yz0e';
+import { Chat } from './chat.js?vw9ta4yz0e';
+import { Chat2 } from './chat2.js?vw9ta4yz0e';
+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vw9ta4yz0e';
+import { t, getLang, startAutoTranslate } from './i18n.js?vw9ta4yz0e';
+import './theme.js?vw9ta4yz0e';
+import { openVillas } from './villas.js?vw9ta4yz0e';
 import { cleanName, typedName, googleFirstName } from './assistant/owner.js';
 
 const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
@@ -53,10 +53,10 @@ function App() {
     setErr(null);
     db.loadAll(ws.id).then(d => {
       if (!alive) return; setData(d);
-      // what the loading screen shows next time this workspace opens: its own name and villa photo, under its own key
-      // (a late answer after a switch still lands on its own workspace)
+      // what the loading screen shows next time this workspace opens: its own name and villa photo, under its own key;
+      // a photo link that answers after he left this workspace or signed out writes nothing (review of 14 December)
       const h = d.houses[0], name = d.houses.length === 1 ? h.name : ws.name, keep = url => splashKeep(ws.id, JSON.stringify({ name, url }));
-      if (h && h.photo_path) db.signedUrl(h.photo_path, 7 * 86400).then(keep, () => keep(null)); else keep(null);
+      if (h && h.photo_path) db.signedUrl(h.photo_path, 7 * 86400).then(url => { if (alive) keep(url); }, () => { if (alive) keep(null); }); else keep(null);
     }).catch(e => setErr(e.message));
     const apply = (table, payload) => setData(d => { if (!d) return d; const key = table === 'ai_log' ? 'ailog' : table; if (!d[key]) { return Object.assign({}, d, { [key]: db.applyChange([], payload) }); } return Object.assign({}, d, { [key]: db.applyChange(d[key], payload) }); });
     const offLocal = db.onLocalWrite(apply);

@@ -1,7 +1,7 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
-import { uid, fmtDay } from './lib.js?vprzkm1zjq';
-import { t } from './i18n.js?vprzkm1zjq';
+import { uid, fmtDay } from './lib.js?vw9ta4yz0e';
+import { t } from './i18n.js?vw9ta4yz0e';
 import { cleanName } from './assistant/owner.js';
 
 const cfg = window.CASA_CONFIG || {};
@@ -21,7 +21,10 @@ export async function signInWithGoogle() {
 // on this phone never sees them. "casa.splash" alone is the one value kept for every account before 14 December 2026.
 export const SPLASH = 'casa.splash.';
 export function forgetSplash() {
-  try { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k === 'casa.splash' || (k && k.startsWith(SPLASH))) localStorage.removeItem(k); } } catch (e) { /* storage blocked: nothing kept there */ }
+  try {   // the keys first, then the removals: the order of the keys may change as they go (Safari)
+    const keys = []; for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+    keys.filter(k => k === 'casa.splash' || (k && k.startsWith(SPLASH))).forEach(k => localStorage.removeItem(k));
+  } catch (e) { /* storage blocked: nothing kept there */ }
 }
 export async function signOut() {
   forgetSplash();

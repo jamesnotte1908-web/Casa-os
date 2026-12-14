@@ -1678,7 +1678,8 @@ X('fr-w1-app his own expense is its own card, then "Why was part of it kept?" ag
   X('r9c-4 money of no stay of 17,500, All villas, no villa on the card: Confirm says "Pick a villa first" and writes nothing; with the villa set it is income of that villa', () => onScreen(async app => { const k = kit(app);
     const of175 = () => app.db.bookings.filter(b => b.source === 'income' && !b.deleted_at && b.rent_cents === 1750000);
     const money = more => card('record_payment', Object.assign({ booking_id: null, no_stay: true, amount: 17500, date: T, method: 'transfer', payment_label: 'Balance' }, more || {}), 'Received 17,500');
-    await k.show(money()); await k.confirm(); await app.sleep(200);
+    // wait for the notice, not a fixed 200 ms: under the full suite's load it can come later (a flake on 14 December 2026)
+    await k.show(money()); await k.confirm(); await app.until(() => /Pick a villa first/.test(k.toast() || ''), 'the notice').catch(() => {}); await app.sleep(50);
     const said = k.toast(), none = of175().length === 0; if (k.cur() && app.cardButton(k.cur(), /^Discard$/)) await k.discard();
     await k.show(money({ house_id: HOUSE })); await k.confirm(); await app.until(() => of175().length > 0, 'the income written').catch(() => {});
     const got = of175(); for (const b of got) b.deleted_at = new Date().toISOString();

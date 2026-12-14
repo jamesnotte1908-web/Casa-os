@@ -172,7 +172,8 @@ test('starter case 11: a new message never removes or replaces a waiting card', 
 test('starter case 12: a figure in the reply must come from a lookup; an invented one gets one correction, then a safe sentence', async () => {
   const ok = await t.say('How much did Villa Sol make this year?', [
     () => calls([use('get_totals', { period: 'this_year', villa_id: f.villa.sol })]),
-    body => { assert.match(result(body), /income booked \(3 stays\): 24500\.00 EUR/); return text('Villa Sol has €24,500 booked this year and a net of 19,396.80 €.'); }]);
+    body => { assert.match(result(body), /income booked \(3 confirmed stays arriving in this period; a stay that is still an option is not counted here until it is confirmed\): 24500\.00 EUR/);
+      assert.match(result(body), /money received in this period: [\d.]+ EUR \(its own line, not part of net; money on any stay that is not cancelled counts here, an option's included/, 'James, 14 December 2026: "0 stays" read as "no stays on record"'); return text('Villa Sol has €24,500 booked this year and a net of 19,396.80 €.'); }]);
   assert.equal(ok.reply, 'Villa Sol has €24,500 booked this year and a net of 19,396.80 €.');
   assert.deepEqual(ok.proposals, []);
   let checked = '';

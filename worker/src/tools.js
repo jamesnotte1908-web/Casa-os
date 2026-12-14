@@ -163,10 +163,11 @@ const handlers = {
     const r = await ctx.rpc('get_totals', { p_workspace: ctx.ws, p_from: period.from, p_to: period.to, p_house: house ? house.id : null, p_group: group });
     const t = r.totals; const m = c => money(ctx.turn, c);
     const lines = ['Totals for ' + period.label + ' (' + period.from + ' to ' + period.to + '), ' + (house ? house.name : 'all villas') + '. Calculated by the database; copy these figures, do not combine them.',
-      'income booked (' + t.stays + (t.stays === 1 ? ' stay' : ' stays') + '): ' + m(t.booked_cents), 'agency commission: ' + m(t.commission_cents),
+      // (James, 14 December 2026: "income booked (0 stays)" became "no stays on record" while his stays were all options)
+      'income booked (' + t.stays + ' confirmed ' + (t.stays === 1 ? 'stay' : 'stays') + ' arriving in this period; a stay that is still an option is not counted here until it is confirmed): ' + m(t.booked_cents), 'agency commission: ' + m(t.commission_cents),
       'extras charged to guests: ' + m(t.extras_price_cents) + ' | extras cost: ' + m(t.extras_cost_cents), 'expenses: ' + m(t.expenses_cents),
       'NET (booked - commission + extras charged - extras cost - expenses): ' + m(t.net_cents),
-      'money received in this period: ' + m(t.received_cents) + ' (its own line, not part of net)',
+      'money received in this period: ' + m(t.received_cents) + ' (its own line, not part of net; money on any stay that is not cancelled counts here, an option\'s included, so it can come before the income it belongs to)',
       'still owed today, what should still reach him (all confirmed stays, any period; an agency stay counts the rent less its commission): ' + m(t.owed_cents)];
     if (r.groups.length) { lines.push('BY ' + group.toUpperCase() + ':'); r.groups.forEach(g => lines.push('- ' + g.label + ': ' + (group === 'category' ? 'expenses ' + m(g.expenses_cents) : 'booked ' + m(g.booked_cents) + ', commission ' + m(g.commission_cents) + (group === 'agency' ? '' : ', expenses ' + m(g.expenses_cents) + ', net ' + m(g.net_cents) + ', received ' + m(g.received_cents))))); }
     return { text: lines.map(flat).join('\n') };

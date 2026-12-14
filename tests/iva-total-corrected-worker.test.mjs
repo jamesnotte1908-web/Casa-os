@@ -79,6 +79,12 @@ test('the new assistant: a new total empties base, IVA and rate on the card and 
   assert.deepEqual(p.patch, { gross_cents: 13000, net_cents: null, vat_cents: null, vat_bps: null }, 'null, never 0');
   const rows = Object.fromEntries(p.card.rows.map(x => [x.key, [x.old, x.new]]));
   assert.deepEqual(rows, { amount: [12100, 13000], base: [10000, null], iva: [2100, null], iva_pct: [2100, null] });
+  // James, 14 December 2026: the card emptied them while the reply said "the base (100) and IVA (21) stay as they were".
+  // The card now says why, and the model is told in the same words, so its reply cannot say the opposite.
+  assert.equal(p.warnings.length, 1, JSON.stringify(p.warnings));
+  assert.match(p.warnings[0], /^Base 100(\.00)? EUR and IVA 21(\.00)? EUR were for the old total and do not make the new total of 130(\.00)? EUR, so the card empties them\. Say so to the owner/);
+  assert.ok(r.texts.some(x => x.includes('The card carries these notes: ' + p.warnings[0])), 'the model reads the same note');
+  assert.deepEqual(d.proposals[0].warnings, [], 'no note when the total does not change');
   const c = await t.confirm(p.id);
   assert.ok(c.ok, JSON.stringify(c));
   assert.deepEqual(await now(), { g: 13000, n: null, v: null, b: null, description: 'Tools' });

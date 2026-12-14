@@ -80,7 +80,7 @@ test('payments: record, update, delete', async () => {
   const start = await lines();
   await walk('propose_payment.record', 'The Müllers paid another 2000 by transfer',
     [() => use('find_stays', { query: 'Müller' }), x => rec('propose_payment', 'record', first(x), { amount: '2000', method: 'transfer' })],
-    { applied: async () => assert.deepEqual(await lines(), start.concat([['Other', 200000, true]])), undone: async () => assert.deepEqual(await lines(), start) });
+    { applied: async () => assert.deepEqual(await lines(), start.concat([['Balance', 200000, true]])), undone: async () => assert.deepEqual(await lines(), start) });
   const lineId = x => (x[x.length - 1].match(/- id (\S+) \| Deposit/) || [])[1];
   await walk('propose_payment.update', 'The Müller deposit was actually 3500',
     [() => use('find_stays', { query: 'Müller' }), x => use('get_stay', { stay_id: first(x) }), x => rec('propose_payment', 'update', lineId(x), { amount: '3500' })],
@@ -255,4 +255,34 @@ test('live layout: columns that are NOT NULL with a default take their default w
   const row = await one('select source, status, house_id, guest_name, rent_cents::int r, (departure > arrival) as ok_dates, jsonb_array_length(payments) n from bookings where id = $1', [ci.result.id]);
   assert.deepEqual([row.source, row.house_id, row.guest_name, row.ok_dates, row.n], ['income', f.villa.sol, 'Neighbour', true, 1]);
   assert.ok((await t.stack.rpc(f.owner.token, 'undo_proposal', { p_id: ci.proposals ? ci.proposals[0].id : inc.proposals[0].id })).ok);
+});
+
+test('a stay moved by a week keeps its 7 nights: the card says 7, not "(was 7) 7" (James, 14 December 2026); a change of length still shows the old figure', async () => {
+  const r = await turn('Move the Riccis to the week after', [() => use('find_stays', { query: 'Ricci' }), x => rec('propose_stay', 'update', first(x), { arrival: '2027-07-21', departure: '2027-07-28' })]);
+  assert.equal(r.proposals.length, 1, r.texts.join('\n'));
+  const n1 = r.proposals[0].card.rows.find(x => x.key === 'nights');
+  assert.deepEqual([n1.old, n1.new], [null, 7]);
+  await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: r.proposals[0].id });
+  const r2 = await turn('The Riccis leave a day later', [() => use('find_stays', { query: 'Ricci' }), x => rec('propose_stay', 'update', first(x), { departure: '2027-07-22' })]);
+  assert.equal(r2.proposals.length, 1, r2.texts.join('\n'));
+  const n2 = r2.proposals[0].card.rows.find(x => x.key === 'nights');
+  assert.deepEqual([n2.old, n2.new], [7, 8]);
+  await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: r2.proposals[0].id });
+});
+
+test('money for a stay with no label: the first line is the Deposit, a later one the Balance, as the forms name them (James, 14 December 2026: "4,000 rent" showed "For: Other")', async () => {
+  const label = async (who, amount) => {
+    const r = await turn('Got ' + amount + ' rent from the ' + who, [() => use('find_stays', { query: who }), x => rec('propose_payment', 'record', first(x), { amount: String(amount) })]);
+    assert.equal(r.proposals.length, 1, r.texts.join('\n'));
+    const p = r.proposals[0]; await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: p.id });
+    return [p.patch.label, p.card.rows.find(x => x.key === 'label').new];
+  };
+  const lines = async id => ((await one('select payments from bookings where id = $1', [id])).payments || []).length;
+  assert.ok(await lines(f.stay.muller) > 0, 'the Müllers already have a payment line');
+  assert.deepEqual(await label('Müller', 1500), ['Balance', 'Balance']);
+  let none = null;
+  for (const [k, id] of Object.entries(f.stay)) if (!none && await lines(id) === 0) none = k;
+  assert.ok(none, 'a stay with no payment line in the fixtures');
+  const guest = (await one('select guest_name from bookings where id = $1', [f.stay[none]])).guest_name;
+  assert.deepEqual(await label(guest, 1500), ['Deposit', 'Deposit']);
 });

@@ -783,7 +783,7 @@ async function stay(ctx, c) {
   if (departure <= arrival) return no('departure ' + departure + ' must be after arrival ' + arrival + '. If the owner moved the whole stay, set both dates.');
   if (patch.arrival && patch.arrival.slice(0, 4) !== before.arrival.slice(0, 4)) { const wrongYear = yearProblem(ctx, arrival, departure, [patch.rent_cents, patch.deposit_cents]); if (wrongYear) return no(wrongYear); }
   const bad = moneyCheck(ctx, [['rent', patch.rent_cents === 0 ? null : patch.rent_cents], ['deposit', patch.deposit_cents]], LIMITS.maxRentCents); if (bad) return no(bad);
-  if (patch.arrival || patch.departure || patch.house_id) { const cl = await overlaps(ctx, house, arrival, departure, c.targetId); if (cl.length) warnings.push('These dates clash with ' + cl.map(x => x.guest + ', ' + x.arrival + ' to ' + x.departure).join('; ') + '.'); rows.push(row(tool, 'nights', 'int', diffDays(before.arrival, before.departure), diffDays(arrival, departure), 'Nights')); }
+  if (patch.arrival || patch.departure || patch.house_id) { const cl = await overlaps(ctx, house, arrival, departure, c.targetId); if (cl.length) warnings.push('These dates clash with ' + cl.map(x => x.guest + ', ' + x.arrival + ' to ' + x.departure).join('; ') + '.'); const n0 = diffDays(before.arrival, before.departure), n1 = diffDays(arrival, departure); rows.push(row(tool, 'nights', 'int', n0 === n1 ? null : n0, n1, 'Nights')); }
   if (before.status === 'cancelled' && !patch.status) warnings.push('This stay is cancelled.');
   if (D) return { table: 'bookings', target: c.targetId, before, patch, rows, warnings: warnings.concat(D.warnings), subject, fromDoc: true, onStored: () => { D.used = true; } };
   return { table: 'bookings', target: c.targetId, before, patch, rows, warnings, subject };
@@ -885,7 +885,9 @@ async function payment(ctx, c) {
       const taken = new Set(ctx.proposals.filter(p => p.tool === tool && p.target_id === c.targetId && p.patch && p.patch.payment_id).map(p => p.patch.payment_id));
       const open = lines.filter(l => !l.received && Number(l.amount) === v.amount && !taken.has(l.id));
       const line = open[0] || null;
-      const label = line ? (line.label || 'Payment') : (v.label || 'Other');
+      // no label given: as the forms do, the first payment line is the Deposit and a later one the Balance (James, 14 December
+      // 2026: "4,000 rent" showed "For: Other")
+      const label = line ? (line.label || 'Payment') : (v.label || (lines.length ? 'Balance' : 'Deposit'));
       const warnings = docWarnings.slice();
       const owed = s.row && Number.isFinite(Number(s.row.owed_cents)) ? Number(s.row.owed_cents) : null;
       if (before.status === 'cancelled') warnings.push('This stay is cancelled.');
@@ -1057,11 +1059,15 @@ async function expense(ctx, c) {
   // up to the total. Base or IVA copied unchanged from find_expenses are not new ones; new ones must make the new total.
   // A rate he states with the new total stays ("130, IVA at 10%": it was refused again and again, base and IVA being the
   // old ones); one only copied back from find_expenses goes with the base and IVA.
+  let ivaNote = null;
   if ('gross_cents' in patch) {
     const rateHis = typeof v.iva_pct === 'number' && rateSaid(ctx.ownerText, v.iva_pct / 100);
     if (!('net_cents' in patch) && !('vat_cents' in patch) && (rateHis || !('vat_bps' in patch))) {
       const gone = ivaCleared(before, patch.gross_cents, rateHis);
       for (const [key, col, type] of [['base', 'net_cents', 'money'], ['iva', 'vat_cents', 'money'], ['iva_pct', 'vat_bps', 'percent']]) if (col in gone) set(key, col, type, null);
+      // (James, 14 December 2026: the card emptied them, and the reply said "the base (100) and IVA (21) stay as they were")
+      const went = [['Base', 'net_cents'], ['IVA', 'vat_cents']].filter(([, col]) => col in gone && before[col] !== null && before[col] !== undefined);
+      if (went.length) ivaNote = went.map(([w, col]) => w + ' ' + eur(Number(before[col]))).join(' and ') + (went.length > 1 ? ' were' : ' was') + ' for the old total and ' + (went.length > 1 ? 'do' : 'does') + ' not make the new total of ' + eur(patch.gross_cents) + ', so the card empties ' + (went.length > 1 ? 'them' : 'it') + '. Say so to the owner; if he has the corrected invoice, ask for its base and IVA.';
     } else {
       const now = col => col in patch ? patch[col] : (before[col] === null || before[col] === undefined ? null : Number(before[col]));
       const nb = now('net_cents'), ni = now('vat_cents');
@@ -1070,7 +1076,7 @@ async function expense(ctx, c) {
   }
   if (v.villa !== undefined) { const nv = villaFor(ctx, v, true, before.house_id); if (nv.reject) return nv; set('villa', 'house_id', 'ref', nv.id, villaName(ctx, before.house_id), villaName(ctx, nv.id)); }
   if (!rows.length) return no('Nothing to change: the expense already has these values.');
-  return { table: 'expenses', target: c.targetId, before, patch, rows, warnings: [], subject };
+  return { table: 'expenses', target: c.targetId, before, patch, rows, warnings: ivaNote ? [ivaNote] : [], subject };
 }
 
 // ------------------------------------------------------------------ jobs and prep tasks

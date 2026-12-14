@@ -1,17 +1,17 @@
 // Booking form, expense form, detail sheets, clash resolution, settings.
-import { html } from './h.js?vw9ta4yz0e';
-import { DefaultTasksSettings } from './ops.js?vw9ta4yz0e';
+import { html } from './h.js?v9ydwmzzgi';
+import { DefaultTasksSettings } from './ops.js?v9ydwmzzgi';
 import { useState, useEffect } from 'preact/hooks';
-import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?vw9ta4yz0e';
-import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?vw9ta4yz0e';
-import { t, getLang, setLang } from './i18n.js?vw9ta4yz0e';
-import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?vw9ta4yz0e';
-import { AdminPage } from './admin.js?vw9ta4yz0e';
+import { CATS, cat, fmt, parseMoney, applyBps, addDays, diff, fmtDay, fmtFull, fmtEs, tint, guestColor, ACCENTS, today, stayMoney, dayOf, moneyFigures } from './lib.js?v9ydwmzzgi';
+import { Sheet, Chips, Field, Confirm, DateField, fitText } from './ui.js?v9ydwmzzgi';
+import { t, getLang, setLang } from './i18n.js?v9ydwmzzgi';
+import { ContactsSettings, NotesSettings, UsageSettings } from './settings2.js?v9ydwmzzgi';
+import { AdminPage } from './admin.js?v9ydwmzzgi';
 function plainErr(e) { const m = String(e && e.message || e); if (/this villa (is closed|has a history|still has stays to come)/i.test(m)) return db.plainError(e); if (/bookings_check|departure/i.test(m)) return t('The last night must come after the first night.'); if (/row-level security|permission/i.test(m)) return t('You can look but not change things here — ask the owner for edit rights.'); return m; }
-import { applyTheme } from './theme.js?vw9ta4yz0e';
-import * as db from './db.js?vw9ta4yz0e';
-import { DepositSection } from './deposit-ui.js?vw9ta4yz0e';
-import { depositsOn } from './deposits.js?vw9ta4yz0e';
+import { applyTheme } from './theme.js?v9ydwmzzgi';
+import * as db from './db.js?v9ydwmzzgi';
+import { DepositSection } from './deposit-ui.js?v9ydwmzzgi';
+import { depositsOn } from './deposits.js?v9ydwmzzgi';
 // "Mark received": one write, shared with the chat's Confirm (site/assistant/payments.js)
 import { markLineReceived, lineOffer } from './assistant/payments.js';
 // a payment line read as the sums read it: the stay's sheet opens with a line whose amount or day cannot be read
@@ -19,9 +19,9 @@ import { lineOf } from './assistant/totals.js';
 import { cleanName, typedName } from './assistant/owner.js';
 // (4/24) a total corrected by hand empties the base and IVA read with the old one: one rule with the chat and the Worker
 import { ivaCleared, clearedWhat } from './assistant/invoices.js';
-import { runningVersion } from './update.js?vw9ta4yz0e';
-import { shrinkImage } from './ai.js?vw9ta4yz0e';
-import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?vw9ta4yz0e';
+import { runningVersion } from './update.js?v9ydwmzzgi';
+import { shrinkImage } from './ai.js?v9ydwmzzgi';
+import { isClosed, openVillas, closingOn, pickable, staysAhead, becomesAhead, noHistory } from './villas.js?v9ydwmzzgi';
 
 const catOptions = Object.keys(CATS).map(k => ({ value: k, label: CATS[k].l }));
 
@@ -464,7 +464,7 @@ function MyName({ user, toast }) {
   const changed = !!cleanName(name) && cleanName(name) !== now;
   async function save() {
     if (!changed || busy) return; setBusy(true);
-    try { await db.setMyName(name); toast(t('Saved')); } catch (e) { toast((e && e.message) || t('Could not save. Try again.')); }
+    try { await db.setMyName(name); toast(t('Saved')); } catch (e) { toast(t('Could not save. Try again.')); }
     setBusy(false);
   }
   return html`<${Field} label=${t('Your name')}><div class="pair"><input class="input" style="flex:1 1 auto;min-width:0;" value=${name} maxlength="40" autocomplete="given-name" aria-label=${t('Your name')} placeholder=${t('First name')} onInput=${e => setName(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') save(); }} /><button class="btn" style="flex:0 0 auto;" disabled=${!changed || busy} onClick=${save}>${t('Save')}</button></div><//>`;

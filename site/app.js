@@ -1,20 +1,20 @@
 window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
 // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
-import { html, render } from './h.js?vw9ta4yz0e';
+import { html, render } from './h.js?v9ydwmzzgi';
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { fmtFull, today, ACCENTS } from './lib.js?vw9ta4yz0e';
-import * as db from './db.js?vw9ta4yz0e';
-import { workerConfigured, shrinkForUpload } from './ai.js?vw9ta4yz0e';
-import { useToast, Chips, Field, Guard } from './ui.js?vw9ta4yz0e';
-import { Today, Calendar, Todo, Accounts } from './screens.js?vw9ta4yz0e';
-import { Operations, StayOps, ensureStayTasks } from './ops.js?vw9ta4yz0e';
-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vw9ta4yz0e';
-import { Chat } from './chat.js?vw9ta4yz0e';
-import { Chat2 } from './chat2.js?vw9ta4yz0e';
-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vw9ta4yz0e';
-import { t, getLang, startAutoTranslate } from './i18n.js?vw9ta4yz0e';
-import './theme.js?vw9ta4yz0e';
-import { openVillas } from './villas.js?vw9ta4yz0e';
+import { fmtFull, today, ACCENTS } from './lib.js?v9ydwmzzgi';
+import * as db from './db.js?v9ydwmzzgi';
+import { workerConfigured, shrinkForUpload } from './ai.js?v9ydwmzzgi';
+import { useToast, Chips, Field, Guard } from './ui.js?v9ydwmzzgi';
+import { Today, Calendar, Todo, Accounts } from './screens.js?v9ydwmzzgi';
+import { Operations, StayOps, ensureStayTasks } from './ops.js?v9ydwmzzgi';
+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?v9ydwmzzgi';
+import { Chat } from './chat.js?v9ydwmzzgi';
+import { Chat2 } from './chat2.js?v9ydwmzzgi';
+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?v9ydwmzzgi';
+import { t, getLang, startAutoTranslate } from './i18n.js?v9ydwmzzgi';
+import './theme.js?v9ydwmzzgi';
+import { openVillas } from './villas.js?v9ydwmzzgi';
 import { cleanName, typedName, googleFirstName } from './assistant/owner.js';
 
 const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
@@ -93,11 +93,21 @@ const splashKeep = (k, v) => { try { localStorage.setItem(db.SPLASH + k, v); } c
 function YourName({ guess, onDone }) {
   // the box starts with the Google first name, for him to keep or change
   const [name, setName] = useState(guess || ''); const [busy, setBusy] = useState(false); const [error, setError] = useState(null);
+  // Before asking, the app asks Supabase for the login as it is now: this phone's copy can be an hour old, and a name
+  // typed since in another browser would otherwise be asked again and the Google guess saved over it at one tap.
+  const [checked, setChecked] = useState(false);
+  useEffect(() => {
+    let on = true;
+    db.freshUser().then(u => { if (!on) return; if (u && typedName(u)) onDone(u); else setChecked(true); }, () => { if (on) setChecked(true); });
+    return () => { on = false; };
+  }, []);
   const ok = !!cleanName(name) && !busy;
   async function save() {
     if (!ok) return; setBusy(true); setError(null);
-    try { onDone(await db.setMyName(name)); } catch (e) { setError((e && e.message) || t('Could not save. Try again.')); setBusy(false); }
+    // the server's own words are in English ("Load failed" in Safari offline): the person is told in his language
+    try { onDone(await db.setMyName(name)); } catch (e) { setError(t('Could not save. Try again.')); setBusy(false); }
   }
+  if (!checked) return html`<${Splash} id=${splashGet('last')} />`;
   return html`<div class="auth"><div class="box">
     <div class="brand" style="font-size:30px;">${t('Your name')}</div>
     <p class="muted" style="margin:0;">${t('What should Casa OS call you? You can change it later in Settings.')}</p>

@@ -1,7 +1,7 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
-import { uid, fmtDay } from './lib.js?vw9ta4yz0e';
-import { t } from './i18n.js?vw9ta4yz0e';
+import { uid, fmtDay } from './lib.js?v9ydwmzzgi';
+import { t } from './i18n.js?v9ydwmzzgi';
 import { cleanName } from './assistant/owner.js';
 
 const cfg = window.CASA_CONFIG || {};
@@ -41,6 +41,10 @@ export async function setMyName(name) {
   if (error) throw error;
   return data && data.user;
 }
+// The login as Supabase has it now, not the copy this phone kept at sign-in (up to an hour old): a name typed since on
+// another phone or in another browser shows here first. A refresh, not getUser: it also keeps the new copy on the phone,
+// which Supabase hands back each time the app comes back on screen (with the old copy the app asked again, offline).
+export async function freshUser() { const { data, error } = await sb.auth.refreshSession(); if (error) throw error; return data && data.user; }
 export async function token() { const { data } = await sb.auth.getSession(); return data.session ? data.session.access_token : null; }
 
 // The one place a database error becomes words a person can act on. (ops.js called this before it existed,

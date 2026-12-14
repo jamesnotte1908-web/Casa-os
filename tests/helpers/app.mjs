@@ -31,6 +31,9 @@ export async function bootApp(opts) {
   }, o.tables);
   const log = { writes: [], intake: [], storage: [], opened: [], errors: [], rpc: [], chat: [] };
   const me = JSON.parse(JSON.stringify(o.user || USER));   // the signed-in login (o.user: another one, e.g. with no typed name)
+  // what this phone kept of the login when it signed in; o.serverUser: the login as Supabase has it now (e.g. a name
+  // typed since on another phone), which is what /auth/v1/user answers
+  const kept = JSON.parse(JSON.stringify(o.user || USER)); if (o.serverUser) Object.assign(me, JSON.parse(JSON.stringify(o.serverUser)));
   const files = new Map();
   let seq = 0;
   const uuid = () => '00000000-0000-4000-8000-' + String(++seq).padStart(12, '0');
@@ -100,6 +103,8 @@ export async function bootApp(opts) {
         if ((init.method || 'GET').toUpperCase() === 'PUT') { const b = JSON.parse(init.body || '{}'); log.auth = (log.auth || []).concat([b]); if (o.failAuth) return J({ msg: o.failAuth }, 500); me.user_metadata = Object.assign({}, me.user_metadata, b.data || {}); }
         return J(me);
       }
+      // a token refresh hands back a new session with the login as the server has it (a name typed since on another phone)
+      if (url.startsWith(SB + '/auth/v1/token')) return J({ access_token: 'test-token', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: me });
       if (url.startsWith(SB + '/auth/v1/')) return J({});
       if (url.startsWith(SB + '/storage/v1/object/sign/')) return J({ signedURL: '/object/sign/' + url.split('/object/sign/')[1] + '?token=t' });
       if (url.startsWith(SB + '/storage/v1/object/')) {
@@ -144,7 +149,7 @@ export async function bootApp(opts) {
 
   // a signed-in session, the workspace and the tab, as the site stores them
   const ref = new URL(SB).hostname.split('.')[0];
-  if (!o.signedOut) win.localStorage.setItem('sb-' + ref + '-auth-token', JSON.stringify({ access_token: 'test-token', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: me }));
+  if (!o.signedOut) win.localStorage.setItem('sb-' + ref + '-auth-token', JSON.stringify({ access_token: 'test-token', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: kept }));
   win.localStorage.setItem('casa.ws', WS); win.localStorage.setItem('casa.tab', o.tab); win.localStorage.setItem('casa.house.' + WS, o.house); win.localStorage.setItem('casa.lang', o.lang);
   for (const [k, v] of Object.entries(o.storage || {})) win.localStorage.setItem(k, v);   // what an earlier session left on the phone
   win.localStorage.setItem('casa.greet.' + USER.id, new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())); // no greeting bubble in tests

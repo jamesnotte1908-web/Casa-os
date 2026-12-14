@@ -36,7 +36,8 @@ test('old chat: one tap copies every message, in order, with who said it and the
   let at = -1;
   for (const want of order) { const i = text.indexOf(want); assert.ok(i > at, 'in order: "' + want + '"\n' + text); at = i; }
   assert.match(text, /Casa: Shall I remember: “Bob is the gardener”\?\n {4}\[Yes\] \[No\]/, 'the buttons offered are in the copy');
-  assert.match(text, /--- (Today|Sat 13 December|.*13.*) ---/, 'the day line is in the copy');
+  // (the messages are dated 13 December 2026, so the line reads Today, Yesterday or the date, depending on the day the test runs)
+  assert.match(text, /\n--- (Today|Yesterday|.*13 Dec.*) ---\n/, 'the day line is in the copy');
   assert.doesNotMatch(text, /Copy chat/, 'the button itself is not part of the conversation');
   assert.match(text, /Me: \(answering: Is the 5,000 € rent, or the security deposit\?\)\n {4}Rent/, 'an answer to a question says which question, and is his');
   assert.match(text, /Casa: Still owed:\n {4}- Smith: 2,000\n {4}- Müller: 500/, 'line breaks in a reply stay');

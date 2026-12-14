@@ -285,4 +285,9 @@ test('money for a stay with no label: the first line is the Deposit, a later one
   assert.ok(none, 'a stay with no payment line in the fixtures');
   const guest = (await one('select guest_name from bookings where id = $1', [f.stay[none]])).guest_name;
   assert.deepEqual(await label(guest, 1500), ['Deposit', 'Deposit']);
+  // two sums for that stay in one message: a Deposit and a Balance, not two Deposits (review of v75)
+  const two = await turn('Got 1500 and later 2000 rent from the ' + guest, [() => use('find_stays', { query: guest }), x => [rec('propose_payment', 'record', first(x), { amount: '1500' }), rec('propose_payment', 'record', first(x), { amount: '2000' })]]);
+  assert.equal(two.proposals.length, 2, two.texts.join('\n'));
+  assert.deepEqual(two.proposals.map(p => p.patch.label), ['Deposit', 'Balance']);
+  for (const p of two.proposals) await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: p.id });
 });

@@ -58,9 +58,9 @@ before(async () => {
 after(async () => { if (t) await t.close(); });
 const set = obj => Object.entries(obj).map(([field, value]) => ({ field, value: String(value) }));
 const now = async () => (await t.stack.sql('select gross_cents::int g, net_cents::int n, vat_cents::int v, vat_bps b, description from expenses where id = $1', [id])).rows[0];
-async function change(words, fields) {
+async function change(words, fields, query = 'Ferreteria Sa Riba') {
   const texts = [];
-  const r = await t.say(words, [() => calls([use('find_expenses', { query: 'Ferreteria Sa Riba' })]),
+  const r = await t.say(words, [() => calls([use('find_expenses', { query })]),
     body => { texts.push(...lastResults(body).map(x => String(x.content))); return calls([use('propose_expense', { action: 'update', target_id: idsIn(texts[texts.length - 1])[0], set: set(fields), summary: 'Change the Sa Riba invoice' })]); },
     body => { texts.push(...lastResults(body).map(x => String(x.content))); return text('Here is the card.'); }]);
   r.texts = texts; return r;
@@ -82,8 +82,9 @@ test('the new assistant: a new total empties base, IVA and rate on the card and 
   // James, 14 December 2026: the card emptied them while the reply said "the base (100) and IVA (21) stay as they were".
   // The card now says why, and the model is told in the same words, so its reply cannot say the opposite.
   assert.equal(p.warnings.length, 1, JSON.stringify(p.warnings));
-  assert.match(p.warnings[0], /^Base 100(\.00)? EUR and IVA 21(\.00)? EUR were for the old total and do not make the new total of 130(\.00)? EUR, so the card empties them\. Say so to the owner/);
-  assert.ok(r.texts.some(x => x.includes('The card carries these notes: ' + p.warnings[0])), 'the model reads the same note');
+  assert.match(p.warnings[0], /^Base 100(\.00)? EUR and IVA 21(\.00)? EUR were for the old total and do not make the new total of 130(\.00)? EUR, so the card empties them, with the IVA rate \(21%\)\.$/);
+  // the card speaks to him; what to do about it is told to the model only (review of v75)
+  assert.ok(r.texts.some(x => x.includes('The card carries these notes: ' + p.warnings[0] + ' Say so to the owner; if he has the corrected invoice, ask for its base and IVA.')), 'the model reads the same note, and what to do');
   assert.deepEqual(d.proposals[0].warnings, [], 'no note when the total does not change');
   const c = await t.confirm(p.id);
   assert.ok(c.ok, JSON.stringify(c));
@@ -99,6 +100,19 @@ test('the new assistant: a new total empties base, IVA and rate on the card and 
   const bad = await change('Sa Riba: total 130, base 110', { amount: '130', base: '110' });
   assert.deepEqual(bad.proposals, []);
   assert.match(bad.texts.join('\n'), /does not equal the new total/);
+});
+
+test('a rate alone, emptied by a new total, is named on the card too, so the reply cannot say it stays (review of v75)', async () => {
+  await t.stack.sql(`insert into expenses (workspace_id, house_id, category, vendor, description, gross_cents, net_cents, vat_cents, vat_bps, method, date, invoice_number, source, created_by)
+    values ($1, $2, 'maintenance_repairs', 'Vivers Can Roig', 'Plants', 8000, null, null, 1000, 'card', '2026-11-21', 'CR-7', 'photo', $3)`, [f.ws, f.villa.sol, f.owner.id]);
+  const r = await change('Can Roig was 85, not 80', { amount: '85' }, 'Vivers Can Roig');
+  assert.equal(r.proposals.length, 1, r.texts.join('\n'));
+  const p = r.proposals[0];
+  assert.deepEqual(p.patch, { gross_cents: 8500, vat_bps: null });
+  assert.equal(p.warnings.length, 1, JSON.stringify(p.warnings));
+  assert.match(p.warnings[0], /^The IVA rate \(10%\) went with the old total of 80(\.00)? EUR, so the card empties it\.$/);
+  assert.ok(r.texts.some(x => x.includes(p.warnings[0] + ' Say so to the owner')), r.texts.join('\n'));
+  await t.stack.rpc(f.owner.token, 'dismiss_proposal', { p_id: p.id });
 });
 
 // round 2: "110, IVA at 10%" was refused again and again (the old base and IVA do not make 110, and the model gave none);

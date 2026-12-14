@@ -32,6 +32,11 @@ export async function startFakeAnthropic(handler) {
       if (body.messages[0].role !== 'user') return bad('messages: first message must use the "user" role');
       if (body.messages[body.messages.length - 1].role === 'assistant') return bad('This model does not support assistant message prefill.');
       for (const t of body.tools || []) if (t.strict && (t.input_schema.additionalProperties !== false)) return bad('tools: strict tools need additionalProperties: false');
+      // The first live call (14 December 2026) was refused with exactly this for our 10 strict tools, so the new assistant
+      // answered nothing. Casa OS sends none (site/assistant/registry.js); a strict tool coming back fails every chat test.
+      if ((body.tools || []).some(t => t.strict)) return bad('The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools.');
+      // a test can make the reading schema refused the same way (state.refuseFormat), to check the photo reader's fallback
+      if (state.refuseFormat && body.output_config && body.output_config.format) return bad('The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools.');
       // tool_result blocks must answer the tool_use blocks of the message before, all in one user message
       for (let i = 1; i < body.messages.length; i++) {
         const prev = body.messages[i - 1], cur = body.messages[i];
@@ -46,7 +51,7 @@ export async function startFakeAnthropic(handler) {
     });
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
-  return { url: 'http://127.0.0.1:' + server.address().port, requests, set: h => { state.handler = h; requests.length = 0; }, close: () => new Promise(r => server.close(r)) };
+  return { url: 'http://127.0.0.1:' + server.address().port, requests, set: h => { state.handler = h; requests.length = 0; }, refuseFormat: on => { state.refuseFormat = !!on; }, close: () => new Promise(r => server.close(r)) };
 }
 
 // helpers for scripted models: read the tool results the Worker sent back in the last message

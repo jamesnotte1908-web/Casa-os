@@ -460,7 +460,6 @@ function recordToolDefinition(name) {
   return {
     name,
     description: t.description,
-    strict: true,
     input_schema: {
       type: 'object',
       properties: {
@@ -488,13 +487,17 @@ function recordToolDefinition(name) {
 }
 
 // The complete tool list for the model, in one fixed order so the prompt cache holds: 7 read tools, then 10 write tools.
+// No tool is "strict". On 14 December 2026, the first live call, the API refused our 10 strict tools with "The compiled
+// grammar is too large" and the new assistant answered nothing at all. Strict only guaranteed the shape of the input,
+// and the Worker checks every input itself (parseCall below, propose.js, the ask_choice check in chat.js): a wrong
+// shape goes back to the model as REJECTED with what to fix.
 let cached = null;
 export function claudeTools() {
   if (cached) return cached;
-  const strict = d => ({ name: d.name, description: d.description, strict: true, input_schema: d.input_schema });
-  cached = READ_TOOLS.map(d => ({ name: d.name, description: d.description, input_schema: d.input_schema }))
+  const plain = d => ({ name: d.name, description: d.description, input_schema: d.input_schema });
+  cached = READ_TOOLS.map(plain)
     .concat(RECORD_TOOL_NAMES.map(recordToolDefinition))
-    .concat([strict(MESSAGE_TOOL), strict(EXPORT_TOOL), strict(ASK_TOOL)]);
+    .concat([plain(MESSAGE_TOOL), plain(EXPORT_TOOL), plain(ASK_TOOL)]);
   return cached;
 }
 
@@ -559,12 +562,15 @@ export function parseCall(toolName, input) {
   if (!action) errors.push('action must be one of: ' + t.actions.join(', '));
   const targetId = clean(inp.target_id);
   const values = {};
+  // (the tools are not strict, so the shape is checked here: a list of { field, value }, each value one piece of text)
+  if (inp.set !== undefined && inp.set !== null && !Array.isArray(inp.set)) errors.push('set must be a list of { "field": ..., "value": ... } entries');
   const set = Array.isArray(inp.set) ? inp.set : [];
   for (const item of set) {
     const name = clean(item && item.field).toLowerCase();
     const def = t.fields[name];
     if (!def) { errors.push('"' + name + '" is not a field of ' + toolName + '. Fields: ' + Object.keys(t.fields).join(', ')); continue; }
     if (Object.prototype.hasOwnProperty.call(values, name)) { errors.push('"' + name + '" is set twice; set each field once'); continue; }
+    if (item.value !== null && typeof item.value === 'object') { errors.push('"' + name + '" must be one value written as text, not a list or an object'); continue; }
     const r = parseField(def, item.value);
     if (!r.ok) errors.push('"' + name + '" ' + r.error + ' (you sent "' + clean(item.value).slice(0, 60) + '")');
     else values[name] = r.value;
@@ -589,25 +595,6 @@ export function confirmLabel(tool, action) {
   if (tool === MESSAGE_TOOL.name) return MESSAGE_TOOL.confirm;
   if (tool === EXPORT_TOOL.name) return EXPORT_TOOL.confirm;
   const t = TOOLS[tool]; return t ? (t.confirm[action] || 'Confirm') : 'Confirm';
-}
-
-// What the strict-tool budget test counts (limits per request: 20 strict tools, 24 optional parameters, 16 union types).
-export function strictBudget() {
-  const tools = claudeTools().filter(t => t.strict);
-  let optional = 0, unions = 0;
-  const walk = s => {
-    if (!s || typeof s !== 'object') return;
-    if (Array.isArray(s.type)) unions += 1;
-    if (s.anyOf) { unions += 1; s.anyOf.forEach(walk); }
-    if (s.type === 'object' || s.properties) {
-      const props = Object.keys(s.properties || {}); const req = s.required || [];
-      optional += props.filter(p => !req.includes(p)).length;
-      props.forEach(p => walk(s.properties[p]));
-    }
-    if (s.items) walk(s.items);
-  };
-  tools.forEach(t => walk(t.input_schema));
-  return { strictTools: tools.length, optional, unions, total: claudeTools().length };
 }
 
 // ------------------------------------------------------------------ the forms, mapped

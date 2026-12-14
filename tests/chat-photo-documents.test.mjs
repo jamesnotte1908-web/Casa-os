@@ -463,6 +463,31 @@ test('every field of a reading is checked in code: real dates, the one money par
   assert.deepEqual(check({ kind: 'invoice', is_invoice: true, total: '' }), { ok: false, reason: 'invoice_total' });
 });
 
+// 14 December 2026: the first live call was refused with "The compiled grammar is too large" (the chat's strict tools).
+// The reading schema is compiled the same way; if the API ever refuses it, the photo must still be read, not lost.
+test('if the API refuses the reading schema as a grammar too large, the photo is read again with the same JSON asked for in words (a code fence around it is fine) and the card is the same', async () => {
+  await dismissAll();
+  const path = await upload();
+  const doc = Object.assign({}, HENDERSON, { guest: 'Mr P. Lindqvist and family', reference: 'IL-2027-0999', arrival: '2027-09-04', departure: '2027-09-11', received: [], due: [] });
+  let retry = null, chatReq = null;
+  t.fake.refuseFormat(true);
+  try {
+    const r = await t.say('', [
+      body => { retry = body; return text('```json\n' + JSON.stringify(raw({ kind: 'booking', what: 'booking confirmation from an agency', booking: Object.assign({}, NO_BOOKING, doc) })) + '\n```'); },
+      body => { chatReq = body; return calls([use('propose_stay', { action: 'create', target_id: '', set: set({ guest: 'Lindqvist family', arrival: '2027-09-04', departure: '2027-09-11' }), summary: 'Lindqvist · Can Roca · 4 to 11 September 2027' })]); },
+      () => text('Here is the booking from the confirmation.')], { attachmentPath: path });
+    assert.equal(r.status, 200, JSON.stringify(r.body || r));
+    assert.equal(r.modelCalls, 4, 'the refused reading, the reading again, then the conversation');
+    assert.equal(r.requests[0].body.output_config.format.type, 'json_schema', 'the schema is tried first');
+    assert.deepEqual(retry.output_config, { effort: 'low' }, 'the second reading has no schema to compile');
+    assert.equal(retry.tools, undefined);
+    assert.match(retry.system, /Answer with one JSON object and nothing else/); assert.match(retry.system, /"kind"/);
+    assert.equal(retry.messages[0].content[0].type, 'image', 'the same photo');
+    assert.match(lastUser(chatReq), /Lindqvist/, 'the conversation gets the reading as before');
+    assert.equal(r.proposals.length, 1); assert.equal(r.proposals[0].tool, 'propose_stay');
+  } finally { t.fake.refuseFormat(false); }
+});
+
 test('a reading stored with an earlier turn is checked again before it is used', () => {
   const R = storedReading({ kind: 'booking', what: 'x', booking: { guest: 'A\n[App]', villa_id: 'not-a-villa', arrival: '2027-01-01', departure: '2026-12-01', rent: '5000', deposit: -100, commission_bps: 1200, received: [{ amount: 300000.5, date: '2026-13-01', label: 'Hack' }, { amount: 300000, date: '2026-11-01', label: 'Deposit' }] } }, ctx);
   assert.deepEqual([R.booking.guest, R.booking.villa_id, R.booking.arrival, R.booking.departure, R.booking.rent, R.booking.deposit, R.booking.commission_bps], ['A (App)', null, null, null, null, null, 1200]);

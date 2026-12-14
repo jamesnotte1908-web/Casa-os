@@ -24,7 +24,7 @@ test('the request is shaped for claude-sonnet-5-5 and for the cache', async () =
   assert.deepEqual(b.tool_choice, { type: 'auto' });
   assert.deepEqual(b.output_config, { effort: 'medium' });
   assert.equal(b.max_tokens, 16000);
-  assert.equal(b.tools.length, 17); assert.equal(b.tools.filter(x => x.strict).length, 10);
+  assert.equal(b.tools.length, 17); assert.equal(b.tools.filter(x => x.strict).length, 0, 'no strict tool: the live API refused our 10 as a grammar too large (14 December 2026)');
   assert.equal(b.system[0].text, RULES); assert.deepEqual(b.system[0].cache_control, { type: 'ephemeral' });
   assert.equal(b.system[1].cache_control, undefined, 'the changing map sits after the cache breakpoint');
   assert.match(b.system[1].text, /TODAY: 2026-11-29 \(Sunday\)/); assert.match(b.system[1].text, /Can Roca .* Villa Sol .* Casa Blanca/s);

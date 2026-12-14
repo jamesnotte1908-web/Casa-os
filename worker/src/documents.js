@@ -19,7 +19,7 @@
 //   other     anything else                              no card: the assistant says what it is and asks
 // A figure that cannot be read, or that disagrees with a figure it must agree with, is left empty and named. Never repaired.
 // Money dated after today is not money received (a scheduled transfer, a payment still to come): it is named, never kept.
-import { callClaude, usageOf } from './anthropic.js';
+import { callClaude, usageOf, grammarRefused } from './anthropic.js';
 import { parseMoney, toolMoney, applyBps } from '../../site/assistant/money.js';
 import { isDate, diffDays } from '../../site/assistant/dates.js';
 import { LIMITS, CATEGORIES, EXPENSE_METHODS, PAYMENT_METHODS } from '../../site/assistant/constants.js';
@@ -433,19 +433,35 @@ export function appNote(R, known) {
 }
 
 // ------------------------------------------------------------------ the call
+// The JSON object in the model's text: the whole text, or (when it was asked for in words) what sits between the first
+// { and the last }, so a code fence or a stray word around it does not lose the reading. Throws when there is none.
+export function jsonIn(t) {
+  const s = String(t || '');
+  try { return JSON.parse(s); } catch (e) {
+    const a = s.indexOf('{'), b = s.lastIndexOf('}');
+    if (a < 0 || b <= a) throw e;
+    return JSON.parse(s.slice(a, b + 1));
+  }
+}
 // Returns { ok, reading, text, usage } or { ok: false, reason, status?, usage? }.
 export async function readDocument(env, ctx, path, model) {
   const file = await loadAttachment(env, ctx, path);
   if (!file.ok) return file;
-  const res = await callClaude(env, {
-    model, effort: 'low', max_tokens: 8000, system: SYSTEM,
-    format: { type: 'json_schema', schema: SCHEMA },
-    messages: [{ role: 'user', content: [file.block, { type: 'text', text: 'Read this document and return its fields.' }] }]
-  });
+  const req = { model, effort: 'low', max_tokens: 8000, system: SYSTEM,
+    messages: [{ role: 'user', content: [file.block, { type: 'text', text: 'Read this document and return its fields.' }] }] };
+  let res;
+  try { res = await callClaude(env, Object.assign({ format: { type: 'json_schema', schema: SCHEMA } }, req)); }
+  catch (e) {
+    // The API refused the chat's strict tools as a grammar too large on the first live call (14 December 2026). If it ever
+    // refuses this schema the same way, the same JSON is asked for in words: every field is checked in code either way
+    // (checkReading), so a reading that does not fit is refused there, never filed.
+    if (!grammarRefused(e)) throw e;
+    res = await callClaude(env, Object.assign({}, req, { system: SYSTEM + '\n\nAnswer with one JSON object and nothing else: no words before or after it, no code fence. It must match this JSON Schema exactly, every property present:\n' + JSON.stringify(SCHEMA) }));
+  }
   const usage = usageOf(res.model || model, res.usage);
   if (res.stop_reason === 'refusal' || res.stop_reason === 'max_tokens') return { ok: false, reason: 'unreadable', usage };
   let raw = null;
-  try { raw = JSON.parse((res.content || []).filter(b => b.type === 'text').map(b => b.text).join('')); } catch (e) { return { ok: false, reason: 'unreadable', usage }; }
+  try { raw = jsonIn((res.content || []).filter(b => b.type === 'text').map(b => b.text).join('')); } catch (e) { return { ok: false, reason: 'unreadable', usage }; }
   const r = checkReading(raw, ctx);
   if (!r.ok) return { ok: false, reason: r.reason, usage };
   return { ok: true, reading: r.reading, text: readingText(r.reading, ctx), usage };

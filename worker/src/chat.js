@@ -279,8 +279,8 @@ export async function handleChat(env, req, user, body, ectx, emit) {
         const name = String(call.name || ''); const tool = toolOf(call);
         let out;
         if (tool === ASK_TOOL.name) {
-          const q = String((call.input && call.input.question) || '').trim().slice(0, 300);
-          const options = (Array.isArray(call.input && call.input.options) ? call.input.options : []).map(o => String(o).trim().slice(0, 120)).filter(Boolean);
+          const q = typeof (call.input && call.input.question) === 'string' ? call.input.question.trim().slice(0, 300) : '';
+          const options = (Array.isArray(call.input && call.input.options) ? call.input.options : []).filter(o => typeof o === 'string' || typeof o === 'number').map(o => String(o).trim().slice(0, 120)).filter(Boolean);
           const unique = [...new Set(options)];
           if (!q || unique.length < LIMITS.askOptionsMin || unique.length > LIMITS.askOptionsMax) out = { text: 'REJECTED: ask_choice needs one question and ' + LIMITS.askOptionsMin + ' to ' + LIMITS.askOptionsMax + ' different options. With a single possible answer, or an open question such as an amount or a name, ask in plain text instead.', isError: true };
           else if (question) out = { text: 'REJECTED: only one question per turn. The first one was shown.', isError: true };

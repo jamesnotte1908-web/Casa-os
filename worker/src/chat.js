@@ -280,9 +280,14 @@ export async function handleChat(env, req, user, body, ectx, emit) {
         let out;
         if (tool === ASK_TOOL.name) {
           const q = typeof (call.input && call.input.question) === 'string' ? call.input.question.trim().slice(0, 300) : '';
-          const options = (Array.isArray(call.input && call.input.options) ? call.input.options : []).filter(o => typeof o === 'string' || typeof o === 'number').map(o => String(o).trim().slice(0, 120)).filter(Boolean);
+          const given = Array.isArray(call.input && call.input.options) ? call.input.options : [];
+          // (not strict: a button that is not text is refused with the whole question, never dropped silently, since the
+          // dropped one may have been the right stay)
+          const shapeOk = given.every(o => typeof o === 'string' || typeof o === 'number');
+          const options = shapeOk ? given.map(o => String(o).trim().slice(0, 120)).filter(Boolean) : [];
           const unique = [...new Set(options)];
-          if (!q || unique.length < LIMITS.askOptionsMin || unique.length > LIMITS.askOptionsMax) out = { text: 'REJECTED: ask_choice needs one question and ' + LIMITS.askOptionsMin + ' to ' + LIMITS.askOptionsMax + ' different options. With a single possible answer, or an open question such as an amount or a name, ask in plain text instead.', isError: true };
+          if (!shapeOk) out = { text: 'REJECTED: ask_choice options must be a list of short texts, one per button. Nothing was shown; ask again with each option written as text.', isError: true };
+          else if (!q || unique.length < LIMITS.askOptionsMin || unique.length > LIMITS.askOptionsMax) out = { text: 'REJECTED: ask_choice needs one question and ' + LIMITS.askOptionsMin + ' to ' + LIMITS.askOptionsMax + ' different options. With a single possible answer, or an open question such as an amount or a name, ask in plain text instead.', isError: true };
           else if (question) out = { text: 'REJECTED: only one question per turn. The first one was shown.', isError: true };
           else if (needlessStayQuestion(ctx, q, unique)) { ctx.turn.refused = true; out = { text: 'REJECTED: ' + needlessStayQuestion(ctx, q, unique), isError: true }; }
           else { question = { text: q, options: unique }; ended = true; out = { text: 'The question is shown to the owner with buttons. Your turn is over; wait for his answer.' }; }

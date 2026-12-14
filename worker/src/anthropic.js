@@ -54,7 +54,8 @@ export async function callClaude(env, params) {
 }
 
 // The API refuses a schema it cannot compile into a grammar ("The compiled grammar is too large", 14 December 2026).
-export const grammarRefused = e => e instanceof Anthropic.BadRequestError && /grammar/i.test(String(e.message || ''));
+// The docs give a second wording for the same limit: "Schema is too complex for compilation".
+export const grammarRefused = e => e instanceof Anthropic.BadRequestError && /grammar|too complex for compilation/i.test(String(e.message || ''));
 
 // Errors from the API, turned into something the owner can read. Most specific first.
 export function describeApiError(e) {

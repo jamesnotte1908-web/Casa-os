@@ -558,7 +558,9 @@ export function parseCall(toolName, input) {
   const errors = [];
   if (!t) return { ok: false, errors: ['Unknown tool ' + toolName] };
   const inp = input && typeof input === 'object' ? input : {};
-  const action = t.actions.find(a => a === String(inp.action || '').toLowerCase());
+  // (not strict: a list or an object where text belongs is refused, never turned into "[object Object]" on a card)
+  for (const k of ['action', 'target_id', 'summary']) if (inp[k] !== undefined && inp[k] !== null && typeof inp[k] === 'object') errors.push(k + ' must be text, not a list or an object');
+  const action = t.actions.find(a => typeof inp.action === 'string' && a === inp.action.toLowerCase());
   if (!action) errors.push('action must be one of: ' + t.actions.join(', '));
   const targetId = clean(inp.target_id);
   const values = {};

@@ -397,3 +397,18 @@ test('text stored in a record cannot start a new row or a new message in a looku
   await t.stack.sql("update expenses set description = 'Light bulbs and paint' where id = $1", [f.expense[f.expense.length - 1]]);
   await t.stack.sql("update tasks set title = 'Trim the hedges' where id = $1", [f.job.hedges]);
 });
+
+// 14 December 2026: the tools are no longer strict (the API refused them live), so the Worker refuses a wrong shape itself.
+test('without strict: a message written as a list, an export with an object, or a question with a button that is not text is refused, never shown', async () => {
+  let rejected = '';
+  const msg = await t.say('WhatsApp Bob that the pool is clean', [() => calls([use('find_contacts', { query: 'Bob' })]),
+    body => calls([use('propose_message', { contact_id: firstId(body), channel: 'whatsapp', subject: '', body: ['Hi Bob,', 'the pool is clean.', 'Olive'], include: 'none', summary: { text: 'Pool to Bob' } })]),
+    body => { rejected = result(body); return text('Sorry, one moment.'); }]);
+  assert.match(rejected, /REJECTED: body, summary must be text, not a list or an object/); assert.deepEqual(msg.proposals, []);
+  const exp = await t.say('Export this year', [() => calls([use('make_export', { period: 'this_year', from: '', to: '', villa_id: '', summary: { text: 'Export' } })]),
+    body => { rejected = result(body); return text('Sorry, one moment.'); }]);
+  assert.match(rejected, /REJECTED: summary must be text/); assert.deepEqual(exp.proposals, []);
+  const ask = await t.say('Got 500 from Smith', [() => calls([use('ask_choice', { question: 'Which Smith stay?', options: ['James Smith · Can Roca', { guest: 'Anna Smith' }, 'It belongs to no stay'] })]),
+    body => { rejected = result(body); return text('Which Smith do you mean?'); }]);
+  assert.match(rejected, /REJECTED: ask_choice options must be a list of short texts/); assert.equal(ask.question, null, 'no question with a button missing');
+});

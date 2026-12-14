@@ -1214,8 +1214,12 @@ async function note(ctx, c) {
 }
 
 // ------------------------------------------------------------------ message and export (nothing is written)
+// (the tools are not strict: a list or an object where text belongs is refused, never written into a message or a card)
+const notText = (a, keys) => keys.filter(k => a[k] !== undefined && a[k] !== null && typeof a[k] === 'object');
 async function message(ctx, input) {
   const a = input && typeof input === 'object' ? input : {};
+  const odd = notText(a, ['contact_id', 'channel', 'subject', 'body', 'include', 'summary']);
+  if (odd.length) return no(odd.join(', ') + ' must be text, not a list or an object. Write the message as one piece of text.');
   const s = seenId(ctx, a.contact_id, ['contact'], 'find_contacts'); if (s.reject) return s;
   const who = s.row; const channel = String(a.channel || '').toLowerCase();
   if (!['whatsapp', 'email'].includes(channel)) return no('channel must be whatsapp or email.');
@@ -1241,6 +1245,8 @@ async function message(ctx, input) {
 }
 async function exportFile(ctx, input) {
   const a = input && typeof input === 'object' ? input : {};
+  const odd = notText(a, ['period', 'from', 'to', 'villa_id', 'summary']);
+  if (odd.length) return no(odd.join(', ') + ' must be text, not a list or an object.');
   const period = resolvePeriod(a.period, ctx.today, a.from, a.to); if (period.error) return no(period.error);
   let house = null;
   if (a.villa_id) { const v = resolveVilla(ctx, a.villa_id); if (!v) return no('villa_id must be a villa id from the list of villas, or an empty string for all villas.'); house = v; }

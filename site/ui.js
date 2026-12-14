@@ -1,8 +1,8 @@
 // Shared bits: sheets, chips, fields, confirm.
-import { html } from './h.js?vykok25o4g';
+import { html } from './h.js?vh3glnu6xs';
 import { useState, useEffect } from 'preact/hooks';
-import { today } from './lib.js?vykok25o4g';
-import { t, getLang } from './i18n.js?vykok25o4g';
+import { today } from './lib.js?vh3glnu6xs';
+import { t, getLang } from './i18n.js?vh3glnu6xs';
 import { mailLinks } from './assistant/cards.js';
 
 // A tap beside a sheet closes it, as in any app. One exception: a sheet in which something has been typed or chosen.

@@ -106,7 +106,7 @@ Read on 29 November 2026. Links are in section 15.
 | 1 | Fetch data when it is needed, through tools, and keep only light references in the prompt. | Anthropic, context engineering | Replace the 26,000-character record dump with read tools. The prompt carries a small map: villas, agencies, owner, language, date. |
 | 2 | Keep the tool set small with clear boundaries. Shopify found boundaries clear up to about 20 tools, blurred from 20 to 50, and unmanageable above 50, and its system prompt turned into a pile of special cases. OpenAI's guide suggests fewer than 20 functions at the start of a turn. | Shopify Sidekick; OpenAI function-calling guide; Anthropic, writing tools | 17 tools, one per kind of thing. Today's single tool with 28 kinds is the same mistake in reverse: one schema where every field is optional, so the model can fill the wrong ones. |
 | 3 | Treat tool descriptions as the main lever: what it does, when to use it, when not to, what each parameter means. | Anthropic, define tools; OpenAI "intern test" | Write each description as you would brief a new assistant. Include when not to use it. |
-| 4 | Enforce schemas at generation time. Strict tools guarantee shape and types, not that the value is correct. Limits per request: 20 strict tools, 24 optional parameters, 16 union-typed parameters. Every object needs `additionalProperties: false`. Number and length limits are not enforced. | Anthropic, strict tool use and structured outputs | Strict on write tools only. Almost no optional fields (section 8.4). A unit test counts tools, optional and union parameters and fails the build over budget. Values are still validated in code. |
+| 4 | Enforce schemas at generation time. Strict tools guarantee shape and types, not that the value is correct. Limits per request: 20 strict tools, 24 optional parameters, 16 union-typed parameters. Every object needs `additionalProperties: false`. Number and length limits are not enforced. | Anthropic, strict tool use and structured outputs | No strict tools after all: on the first live call (14 December 2026) the API refused our ten strict write tools as "The compiled grammar is too large", well inside these limits. Every value is validated in code, and a wrong shape goes back to the model as REJECTED (section 8.4). |
 | 5 | Make invalid states impossible to express, and never ask the model for a value the code already has. | OpenAI function-calling guide | Enums for fields and statuses. Rule 6 above. |
 | 6 | Return short, human-readable results, cap them, and say how to narrow. Write errors as instructions with an example of a correct call. | Anthropic, writing tools | Read tools return names with ids, ten rows by default, then "12 more, narrow by date". Validation errors tell the model what to fix or what to ask. |
 | 7 | Give guidance at the point of use, attached to tool results, so the system prompt stays small and cacheable. | Shopify, just-in-time instructions | When `find_stays` returns two Smiths, the result itself says "ask which one". |
@@ -184,7 +184,7 @@ const body = {
 
 ### 8.4 The tools
 
-Seven read tools (not strict, validated by the Worker) and ten write tools (strict). Seventeen in total.
+Seventeen tools: seven read tools and ten write tools, none of them strict; the Worker validates every input. (Until 14 December 2026 the ten write tools were strict. On the first live call the API refused them: "The compiled grammar is too large". See `tests/no-strict-tools.test.mjs`.)
 
 | Tool | Does | Replaces today's kinds |
 |---|---|---|

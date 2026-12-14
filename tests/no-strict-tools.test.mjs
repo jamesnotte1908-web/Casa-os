@@ -34,3 +34,24 @@ test('a reading asked for in words is found inside a code fence or a stray sente
   assert.throws(() => jsonIn('I cannot read this document.'));
   assert.throws(() => jsonIn(''));
 });
+
+test('without strict, an action, target or summary that is a list or an object is refused, never shown as "[object Object]"', () => {
+  const base = { action: 'create', target_id: '', set: [{ field: 'guest', value: 'Lindqvist' }], summary: 'x' };
+  const summary = parseCall('propose_stay', Object.assign({}, base, { summary: { line: 'Lindqvist · Can Roca' } }));
+  assert.equal(summary.ok, false); assert.match(summary.errors.join(' '), /summary must be text/);
+  const action = parseCall('propose_stay', Object.assign({}, base, { action: ['create'] }));
+  assert.equal(action.ok, false); assert.match(action.errors.join(' '), /action must be text/);
+  const target = parseCall('propose_stay', Object.assign({}, base, { target_id: { id: 'x' } }));
+  assert.equal(target.ok, false); assert.match(target.errors.join(' '), /target_id must be text/);
+  assert.equal(parseCall('propose_stay', base).ok, true, 'the right shape still passes');
+});
+
+test('the photo reader also falls back on the documented second wording of the grammar limit, and only on that', async () => {
+  const { grammarRefused } = await import('../worker/src/anthropic.js');
+  const { default: Anthropic } = await import('@anthropic-ai/sdk');
+  const err = message => new Anthropic.BadRequestError(400, { type: 'error', error: { type: 'invalid_request_error', message } }, message, new Headers());
+  assert.equal(grammarRefused(err('The compiled grammar is too large, which would cause performance issues.')), true);
+  assert.equal(grammarRefused(err('Schema is too complex for compilation.')), true);
+  assert.equal(grammarRefused(err('messages: at least one message is required')), false, 'any other refusal is still an error');
+  assert.equal(grammarRefused(new Error('The compiled grammar is too large')), false, 'only a refusal from the API');
+});

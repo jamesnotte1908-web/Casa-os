@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { chatStack } from './helpers/chat.mjs';
 import { text } from './stack/fake-anthropic.mjs';
 import { fakeNet, call, toolReply, intakeBody, USER } from './helpers/worker.mjs';
-import { cleanName, typedName } from '../site/assistant/owner.js';
+import { cleanName, typedName, googleFirstName } from '../site/assistant/owner.js';
 
 test('the typed name: trimmed, one line, at most 40 characters; nothing typed is no name', () => {
   assert.equal(cleanName('  James \n Notte '), 'James Notte');
@@ -13,6 +13,14 @@ test('the typed name: trimmed, one line, at most 40 characters; nothing typed is
   assert.equal(typedName({ user_metadata: { full_name: 'James Notte Ibiza' } }), '', 'the Google name is not a typed name');
   assert.equal(typedName({ user_metadata: { display_name: ' Jaume ' } }), 'Jaume');
   assert.equal(typedName(null), '');
+});
+
+test('the box at first start holds the first name on the Google account, never the email', () => {
+  assert.equal(googleFirstName({ email: 'ibiza.villas@example.com', user_metadata: { given_name: 'James', full_name: 'Ibiza James Notte' } }), 'James', 'given_name first');
+  assert.equal(googleFirstName({ user_metadata: { full_name: '  James  Notte ' } }), 'James');
+  assert.equal(googleFirstName({ user_metadata: { name: 'Maria Lopez' } }), 'Maria');
+  assert.equal(googleFirstName({ email: 'ibiza.villas@example.com', user_metadata: {} }), '', 'no Google name: empty, not the email');
+  assert.equal(googleFirstName(null), '');
 });
 
 test('the old assistant: the name he typed, over the Google name', async () => {

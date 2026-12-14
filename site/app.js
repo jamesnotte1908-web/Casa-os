@@ -1,21 +1,21 @@
 window.addEventListener('error', e => { if (/import|module|export|does not provide/i.test(String(e.message))) { const r = document.getElementById('root'); if (r) r.innerHTML = '<div class="auth"><div class="box"><div class="brand" style="font-size:26px">A file failed to load</div><p class="muted" id="casa-import-error">' + String(e.message).replace(/</g, '&lt;') + '</p><p class="muted">Re-upload the whole site folder and hard-refresh.</p></div></div>'; } });
 // Casa OS — app shell: sign-in, first-run setup, workspace data, realtime, tabs.
-import { html, render } from './h.js?vxtw9w6gt3';
+import { html, render } from './h.js?vprzkm1zjq';
 import { useState, useEffect, useMemo } from 'preact/hooks';
-import { fmtFull, today, ACCENTS } from './lib.js?vxtw9w6gt3';
-import * as db from './db.js?vxtw9w6gt3';
-import { workerConfigured, shrinkForUpload } from './ai.js?vxtw9w6gt3';
-import { useToast, Chips, Field, Guard } from './ui.js?vxtw9w6gt3';
-import { Today, Calendar, Todo, Accounts } from './screens.js?vxtw9w6gt3';
-import { Operations, StayOps, ensureStayTasks } from './ops.js?vxtw9w6gt3';
-import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vxtw9w6gt3';
-import { Chat } from './chat.js?vxtw9w6gt3';
-import { Chat2 } from './chat2.js?vxtw9w6gt3';
-import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vxtw9w6gt3';
-import { t, getLang, startAutoTranslate } from './i18n.js?vxtw9w6gt3';
-import './theme.js?vxtw9w6gt3';
-import { openVillas } from './villas.js?vxtw9w6gt3';
-import { cleanName, typedName } from './assistant/owner.js';
+import { fmtFull, today, ACCENTS } from './lib.js?vprzkm1zjq';
+import * as db from './db.js?vprzkm1zjq';
+import { workerConfigured, shrinkForUpload } from './ai.js?vprzkm1zjq';
+import { useToast, Chips, Field, Guard } from './ui.js?vprzkm1zjq';
+import { Today, Calendar, Todo, Accounts } from './screens.js?vprzkm1zjq';
+import { Operations, StayOps, ensureStayTasks } from './ops.js?vprzkm1zjq';
+import { runningVersion, checkForUpdate, fetchIndex } from './update.js?vprzkm1zjq';
+import { Chat } from './chat.js?vprzkm1zjq';
+import { Chat2 } from './chat2.js?vprzkm1zjq';
+import { BookingForm, ExpenseForm, BookingDetail, ExpenseDetail, ClashSheet, Settings } from './forms.js?vprzkm1zjq';
+import { t, getLang, startAutoTranslate } from './i18n.js?vprzkm1zjq';
+import './theme.js?vprzkm1zjq';
+import { openVillas } from './villas.js?vprzkm1zjq';
+import { cleanName, typedName, googleFirstName } from './assistant/owner.js';
 
 const TABS = () => [['today', t('Today')], ['ops', t('Operations')], ['chat', t('Chat')], ['calendar', t('Calendar')], ['tasks', t('To do')], ['money', t('Accounts')]];
 
@@ -75,7 +75,7 @@ function App() {
   if (spaces === null) return html`<${Splash} id=${splashGet('last')} />`;
   if (!ws && access === undefined) return html`<${Splash} />`;
   if (!ws && access && access.invited === false) return html`<${NotInvited} user=${user} />`;
-  if (!typedName(user)) return html`<${YourName} onDone=${u => { if (u) setUser(u); }} />`;
+  if (!typedName(user)) return html`<${YourName} guess=${googleFirstName(user)} onDone=${u => { if (u) setUser(u); }} />`;
   if (!ws) return html`<${Onboarding} user=${user} onDone=${w => { const full = Object.assign({ role: 'owner' }, w); setSpaces([full]); setWs(full); }} />`;
   if (!data) return err ? html`<div class="auth"><div class="box"><div class="brand" style="font-size:28px;">Could not load</div><p class="muted" style="margin:0;">${err}</p><button class="btn" onClick=${() => location.reload()}>Try again</button><button class="btn soft" onClick=${async () => { await db.signOut(); location.reload(); }}>Sign out</button></div></div>` : html`<${Splash} id=${ws.id} />`;
   return html`<${Shell} user=${user} ws=${ws} spaces=${spaces} data=${data} toast=${setToast} setWs=${w => { setData(null); setWs(w); }} />${toast && html`<div class="toast">${toast}</div>`}`;
@@ -88,9 +88,11 @@ function App() {
 const splashGet = k => { try { return localStorage.getItem(db.SPLASH + k); } catch (e) { return null; } };
 const splashKeep = (k, v) => { try { localStorage.setItem(db.SPLASH + k, v); } catch (e) { /* storage full or blocked: the plain screen shows */ } };
 // Asked once after sign-in, while the app has no name for him: the one he types is what the app and the assistant call
-// him (James, 14 December 2026: the first word of his Google name or email showed "Ibiza"). Settings changes it.
-function YourName({ onDone }) {
-  const [name, setName] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(null);
+// him (James, 14 December 2026: the first word of his Google name or email showed "Ibiza"). The box starts with the first
+// name on his Google account; asked once, and Settings changes it later.
+function YourName({ guess, onDone }) {
+  // the box starts with the Google first name, for him to keep or change
+  const [name, setName] = useState(guess || ''); const [busy, setBusy] = useState(false); const [error, setError] = useState(null);
   const ok = !!cleanName(name) && !busy;
   async function save() {
     if (!ok) return; setBusy(true); setError(null);

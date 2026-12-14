@@ -1,14 +1,14 @@
 // Today, Calendar, To do, Accounts.
-import { html } from './h.js?vxtw9w6gt3';
+import { html } from './h.js?vprzkm1zjq';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?vxtw9w6gt3';
-import { Chips, KpiRows, DateField, fitText } from './ui.js?vxtw9w6gt3';
-import { clashesFor, statusWord } from './forms.js?vxtw9w6gt3';
-import * as db from './db.js?vxtw9w6gt3';
-import { turnoverFor, stayBundle } from './ops.js?vxtw9w6gt3';
-import { t, tr } from './i18n.js?vxtw9w6gt3';
-import { DepositsCard, DepositAlerts } from './deposit-ui.js?vxtw9w6gt3';
-import { isClosed, openVillas, villaOfPeriod } from './villas.js?vxtw9w6gt3';
+import { CATS, cat, fmt, addDays, diff, fmtDay, fmtFull, monName, monthEnd, pad, tint, guestColor, shortName, periodRange, csvForExpenses, download, quickParse, today, barPct, INCOME_STATUS, moneyFigures, owedStays } from './lib.js?vprzkm1zjq';
+import { Chips, KpiRows, DateField, fitText } from './ui.js?vprzkm1zjq';
+import { clashesFor, statusWord } from './forms.js?vprzkm1zjq';
+import * as db from './db.js?vprzkm1zjq';
+import { turnoverFor, stayBundle } from './ops.js?vprzkm1zjq';
+import { t, tr } from './i18n.js?vprzkm1zjq';
+import { DepositsCard, DepositAlerts } from './deposit-ui.js?vprzkm1zjq';
+import { isClosed, openVillas, villaOfPeriod } from './villas.js?vprzkm1zjq';
 // a payment line read as the sums read it (Still owed: an amount that is no number, a day that is no day)
 import { lineOf } from './assistant/totals.js';
 import { typedName } from './assistant/owner.js';

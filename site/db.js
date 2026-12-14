@@ -1,7 +1,7 @@
 // Supabase: auth, data, realtime, storage. Everything the app persists goes through here.
 import { createClient } from '@supabase/supabase-js';
-import { uid, fmtDay } from './lib.js?vxtw9w6gt3';
-import { t } from './i18n.js?vxtw9w6gt3';
+import { uid, fmtDay } from './lib.js?vprzkm1zjq';
+import { t } from './i18n.js?vprzkm1zjq';
 import { cleanName } from './assistant/owner.js';
 
 const cfg = window.CASA_CONFIG || {};

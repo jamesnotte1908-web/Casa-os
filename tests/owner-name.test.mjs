@@ -9,12 +9,14 @@ after(() => app.close());
 const type = async (input, value) => { input.value = value; input.dispatchEvent(new app.win.Event('input', { bubbles: true })); await sleep(30); };
 const hero = () => ((app.$('.hero-title') || {}).textContent || '').trim();
 
-test('no name typed yet: asked once after sign-in, Continue needs a name, then the app calls him by it', async () => {
+test('no name typed yet: asked once after sign-in with the Google first name filled in; he changes it; the app calls him by it', async () => {
   const input = await app.until(() => app.$('.auth input[aria-label="Your name"]'), 'the name question');
   assert.ok(!app.$('.shell'), 'asked before the app opens');
-  assert.equal(input.value, '', 'no guess put in for him');
+  assert.equal(input.value, 'Ibiza', 'the first name on his Google account, never the email (James: "auto fills it out")');
   const go = () => app.byText('.auth button', /^Continue$/);
-  assert.ok(go().disabled, 'nothing typed: Continue does nothing');
+  assert.ok(!go().disabled, 'filled in: Continue takes it as it is');
+  await type(input, '');
+  assert.ok(go().disabled, 'emptied: Continue does nothing');
   await type(input, '   ');
   assert.ok(go().disabled, 'spaces are no name');
   await type(input, ' James ');
